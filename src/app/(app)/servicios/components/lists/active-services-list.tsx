@@ -3,20 +3,28 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import type { ServiceRecord, Vehicle, User } from "@/types";
 import { ServiceListCard } from "../cards/service-list-card";
 import { DailyEarnings } from "../shared/daily-earnings";
+import { OrdersBoard } from "./orders-board";
 import { serviceService } from "@/lib/services";
 import { dayQueryBounds, isActiveOnDay } from "@/lib/services/service-search.service";
 import { mxDayKey, parseAnyDate } from "@/lib/date-mx";
-import { Loader2 } from "lucide-react";
+import { AlertTriangle, LayoutList, Loader2, SquareKanban, type LucideIcon } from "lucide-react";
 import { usePermissions } from "@/hooks/usePermissions";
 import { serviceAbilities } from "@/lib/service-permissions";
+import { cn } from "@/lib/utils";
 
 /** Cada cuánto se revisa si ya cambió el día de CDMX (y se reintenta un listener caído). */
 const DAY_CHECK_MS = 60_000;
+
+export type ActiveOrdersView = "lista" | "tablero";
+
+const VIEWS: { value: ActiveOrdersView; label: string; icon: LucideIcon }[] = [
+  { value: "lista", label: "Lista", icon: LayoutList },
+  { value: "tablero", label: "Tablero", icon: SquareKanban },
+];
 
 interface ActiveServicesListProps {
   vehicles: Vehicle[];
@@ -24,6 +32,34 @@ interface ActiveServicesListProps {
   currentUser: User | null;
   onView: (service: ServiceRecord) => void;
   onShowTicket: (service: ServiceRecord) => void;
+  /** Vista elegida (vive en `?vista=` de la página). */
+  view: ActiveOrdersView;
+  onViewChange: (view: ActiveOrdersView) => void;
+}
+
+function ViewToggle({ view, onChange }: { view: ActiveOrdersView; onChange: (view: ActiveOrdersView) => void }) {
+  return (
+    <div role="group" aria-label="Vista de las órdenes" className="inline-flex shrink-0 self-start rounded-md bg-muted p-1 sm:self-auto">
+      {VIEWS.map(({ value, label, icon: Icon }) => {
+        const active = view === value;
+        return (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChange(value)}
+            className={cn(
+              "inline-flex h-touch items-center gap-1.5 rounded-sm px-3.5 text-sm ring-offset-background transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:h-8",
+              active ? "bg-card font-semibold text-foreground shadow-sm" : "font-medium text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <Icon className="h-4 w-4" aria-hidden />
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 const STATUS_ORDER: Record<string, number> = {
@@ -51,6 +87,8 @@ export function ActiveServicesList({
   currentUser,
   onView,
   onShowTicket,
+  view,
+  onViewChange,
 }: ActiveServicesListProps) {
   const router = useRouter();
   const showProfit = serviceAbilities(usePermissions(), currentUser?.role).viewProfits;
@@ -152,49 +190,66 @@ export function ActiveServicesList({
   const hasData = allServices.length > 0;
 
   return (
-    <>
+    <div className="space-y-6">
       <DailyEarnings services={allServices} showProfit={showProfit} />
-      <Card>
-        <CardHeader>
-          <CardTitle>Servicios Activos del Día</CardTitle>
-          <CardDescription>En taller, agendados para hoy, autorizados (esperando pintura y piezas) y entregados hoy.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {listenFailed && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
+      <section aria-labelledby="active-orders-title" className="space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0 space-y-1">
+            <h2 id="active-orders-title" className="text-2xl font-bold tracking-tight text-foreground">
+              Órdenes del día
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              En taller, agendadas para hoy, autorizadas (esperando pintura y piezas) y entregadas hoy.
+            </p>
+          </div>
+          <ViewToggle view={view} onChange={onViewChange} />
+        </div>
+        {listenFailed && (
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning-soft px-4 py-3 text-sm text-warning"
+            role="status"
+          >
+            <span className="flex min-w-0 items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               <span>
                 {hasData
                   ? "No se pudo actualizar la lista; se muestran los últimos datos."
                   : "No se pudo cargar la lista de órdenes."}{" "}
                 Se reintentará en un momento.
               </span>
-              <Button type="button" size="sm" variant="outline" onClick={retryListeners} className="bg-background">
-                Reintentar
-              </Button>
-            </div>
-          )}
-          {sorted.length > 0 ? (
-            sorted.map((s) => (
-              <ServiceListCard
-                key={s.id}
-                service={s}
-                vehicle={vehicles.find((v) => v.id === s.vehicleId)}
-                personnel={personnel}
-                currentUser={currentUser}
-                onEdit={() => handleEdit(s.id)}
-                onView={() => onView(s)}
-                onShowTicket={() => onShowTicket(s)}
-              />
-            ))
+            </span>
+            <Button type="button" size="sm" variant="outline" onClick={retryListeners}>
+              Reintentar
+            </Button>
+          </div>
+        )}
+        {sorted.length > 0 ? (
+          view === "tablero" ? (
+            <OrdersBoard services={sorted} vehicles={vehicles} personnel={personnel} />
           ) : (
-            !(listenFailed && !hasData) && (
-              <p className="text-center text-muted-foreground py-10">
-                No hay servicios activos para hoy.
-              </p>
-            )
-          )}
-        </CardContent>
-      </Card>
-    </>
+            <div className="space-y-3">
+              {sorted.map((s) => (
+                <ServiceListCard
+                  key={s.id}
+                  service={s}
+                  vehicle={vehicles.find((v) => v.id === s.vehicleId)}
+                  personnel={personnel}
+                  currentUser={currentUser}
+                  onEdit={() => handleEdit(s.id)}
+                  onView={() => onView(s)}
+                  onShowTicket={() => onShowTicket(s)}
+                />
+              ))}
+            </div>
+          )
+        ) : (
+          !(listenFailed && !hasData) && (
+            <p className="rounded-lg border border-dashed border-border-strong py-10 text-center text-sm text-muted-foreground">
+              No hay servicios activos para hoy.
+            </p>
+          )
+        )}
+      </section>
+    </div>
   );
 }

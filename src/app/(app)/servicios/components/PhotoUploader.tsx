@@ -132,16 +132,20 @@ export function PhotoUploader({
         type="button"
         variant="outline"
         size="sm"
-        className="mt-2"
+        className="h-touch w-full gap-2 sm:h-9 sm:w-auto"
         onClick={() => fileInputRef.current?.click()}
         disabled={isDisabled}
+        aria-busy={isUploading || undefined}
       >
         {isUploading ? (
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
         ) : (
-          <Camera className="mr-2 h-4 w-4" />
+          <Camera className="h-4 w-4" aria-hidden />
         )}
-        Añadir Foto ({photosLength}/{maxPhotos})
+        {isUploading ? "Subiendo…" : "Añadir foto"}
+        <span className="font-normal tabular-nums text-subtle-foreground">
+          {photosLength}/{maxPhotos}
+        </span>
       </Button>
 
       <input

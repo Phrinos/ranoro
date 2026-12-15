@@ -5,6 +5,7 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui/toast";
 import { useRouter, useParams, useSearchParams, notFound } from "next/navigation";
+import Link from "next/link";
 import { serviceService, inventoryService, agendaService, ServiceOrderError } from "@/lib/services";
 import { Loader2, ArrowLeft, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
@@ -361,6 +362,21 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
     // currentUser solo hace falta para el borrador; su identidad cambia con cada snapshot del usuario.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serviceId, currentUserId]);
+
+  // En vivo, después del getDoc (QA H-4 del Corte 21): la tarjeta «Antes del ingreso», los estados que ofrece el selector
+  // y la promesa siguen a la orden de Firestore cuando el cliente confirma en su portal u otra sesión cobra el anticipo.
+  // Solo se refresca el espejo de lo guardado; el formulario y la fila de guardados no se tocan (al guardar decide la
+  // mezcla de tres vías). `savedStatus` tampoco: de él salen la solo lectura y el autoguardado, y una entrega o
+  // cancelación de otra sesión no debe apagarlos con cambios sin guardar en pantalla. Un error o un documento borrado
+  // no cambian lo que ya se ve.
+  const loadedOrderId = initialData?.id ?? null;
+  useEffect(() => {
+    if (!serviceId || loadedOrderId !== serviceId) return;
+    return serviceService.onServiceRecordUpdate(serviceId, (fresh) => {
+      setSavedRecord(fresh);
+      setBodyworkMeta(pickBodyworkMeta(fresh));
+    });
+  }, [serviceId, loadedOrderId]);
 
   // Catálogos para las partidas: no bloquean el primer pintado.
   useEffect(() => {
@@ -887,13 +903,13 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
     }
   };
 
-  const handleWithdrawIntake = async (): Promise<void> => {
+  const handleWithdrawIntake = async (shown: ServiceRecord): Promise<void> => {
     if (!orderId || !actor || !canManageIntake) {
       toast({ title: "Sin permiso", description: "Tu rol no puede retirar la propuesta de ingreso.", variant: "destructive" });
       return;
     }
-    // El editor no escucha la orden en vivo: si el cliente ya confirmó o rechazó en su portal, se avisa antes de retirar.
-    const shown = savedRecord;
+    // `shown` es la orden al abrir la confirmación, no `savedRecord`: este ya sigue a Firestore en vivo y la comparación
+    // dejaría de ver que el cliente confirmó o rechazó en su portal con el diálogo abierto.
     const latest = await refreshSavedOrder(orderId);
     if (
       latest &&
@@ -939,51 +955,80 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
   if (isMissing) notFound();
 
   const pageTitle = (
-    <div className="flex items-center gap-2">
-      <Button
-        variant="ghost"
-        size="icon"
-        onClick={() => {
-          // Estado, cita y recepción solo se guardan con «Guardar»: no salir en silencio si quedan pendientes.
-          if (autosave.hasUnsavedChanges && !window.confirm("Hay cambios sin guardar en esta orden. ¿Salir de todos modos?")) return;
-          router.back();
-        }}
-        className="h-8 w-8 text-muted-foreground mr-1"
-      >
-        <ArrowLeft className="h-5 w-5" />
-      </Button>
-      <span>
-        {isEditMode ? `Editar ${formMode === "quote" ? "Cotización" : "Servicio"} #${folio}` : `Nuevo Servicio`}
-      </span>
-      {isEditMode && abilities.deleteQuote && currentStatus === "Cotizacion" && (
-        <div className="ml-4">
-          <ConfirmDialog
-            triggerButton={
-              <Button
-                variant="outline"
-                size="sm"
-                type="button"
-                className="text-destructive border-destructive/20 hover:bg-destructive/10"
-              >
-                <Trash2 className="mr-2 h-3.5 w-3.5" />
-                Borrar cotización
-              </Button>
-            }
-            title="¿Borrar la cotización?"
-            description="Se borra para siempre, con su enlace público. Solo se puede con cotizaciones sin cobros; una orden se cancela con motivo."
-            onConfirm={handleDeleteQuote}
-            confirmText="Borrar cotización"
-          />
+    <div className="flex w-full flex-col gap-2">
+      <nav aria-label="Migas de pan" className="text-sm text-subtle-foreground">
+        <ol className="flex flex-wrap items-center gap-1.5">
+          <li>
+            <Link
+              href="/servicios"
+              onClick={(e) => {
+                // Igual que «Regresar»: no salir en silencio si quedan cambios sin guardar.
+                if (autosave.hasUnsavedChanges && !window.confirm("Hay cambios sin guardar en esta orden. ¿Salir de todos modos?")) e.preventDefault();
+              }}
+              className="rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Órdenes
+            </Link>
+          </li>
+          <li aria-hidden>/</li>
+          <li aria-current="page" className="tabular-nums">{isEditMode ? `#${folio}` : "Nueva"}</li>
+        </ol>
+      </nav>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Regresar"
+            onClick={() => {
+              // Estado, cita y recepción solo se guardan con «Guardar»: no salir en silencio si quedan pendientes.
+              if (autosave.hasUnsavedChanges && !window.confirm("Hay cambios sin guardar en esta orden. ¿Salir de todos modos?")) return;
+              router.back();
+            }}
+            className="-ml-2 size-touch shrink-0 text-muted-foreground md:size-control"
+          >
+            <ArrowLeft className="h-5 w-5" aria-hidden />
+          </Button>
+          <h1 className="type-display min-w-0 text-2xl md:text-3xl">
+            {isEditMode ? (
+              <>
+                {formMode === "quote" ? "Cotización" : "Orden"} <span className="whitespace-nowrap">#{folio}</span>
+              </>
+            ) : (
+              "Nueva orden"
+            )}
+          </h1>
         </div>
-      )}
+        {isEditMode && abilities.deleteQuote && currentStatus === "Cotizacion" && (
+          <div>
+            <ConfirmDialog
+              triggerButton={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  className="border-destructive/30 text-destructive hover:bg-destructive-soft hover:text-destructive"
+                >
+                  <Trash2 className="mr-2 h-4 w-4" aria-hidden />
+                  Borrar cotización
+                </Button>
+              }
+              title="¿Borrar la cotización?"
+              description="Se borra para siempre, con su enlace público. Solo se puede con cotizaciones sin cobros; una orden se cancela con motivo."
+              onConfirm={handleDeleteQuote}
+              confirmText="Borrar cotización"
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 
   // ── Render ──
   if (isLoading) {
     return (
-      <div className="flex h-screen w-full items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      <div role="status" aria-label="Cargando la orden" className="flex min-h-96 w-full items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" aria-hidden />
       </div>
     );
   }

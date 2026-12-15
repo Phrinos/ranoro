@@ -4,7 +4,7 @@
 import React, { useMemo, useState } from "react";
 import Image from "next/image";
 import { useFormContext } from "react-hook-form";
-import { CalendarClock, CheckCircle2, History, Loader2, Paintbrush, X } from "lucide-react";
+import { AlertTriangle, CalendarClock, History, Loader2, Paintbrush, X } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -12,8 +12,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { cn } from "@/lib/utils";
 import { BODYWORK_STAGES, getBodyPanel, getBodyworkStage, stageNumber } from "@/lib/bodywork";
+import { PromiseMeter } from "@/components/orders/promise";
 import { addBusinessDaysMX } from "@/lib/business-days";
 import { formatDayKey, formatMx, isDayKey, parseAnyDate } from "@/lib/date-mx";
 import {
@@ -26,9 +26,10 @@ import {
 import { useWorkshopConfig } from "@/lib/workshop/use-workshop-config";
 import type { PhotoCategory, ServiceFormValues } from "@/schemas/service-form";
 import { PhotoUploader } from "../PhotoUploader";
-import { PROMISE_TONE_CLASSES, type BodyworkOrderMeta } from "../cards/bodywork-summary";
+import type { BodyworkOrderMeta } from "../cards/bodywork-summary";
 
 const LONG_DAY = "EEEE d 'de' MMMM 'de' yyyy";
+const SHORT_DAY = "EEE d 'de' MMM";
 const MAX_PHOTOS_PER_SIDE = 10;
 
 const formatInstant = (iso: unknown): string => {
@@ -47,26 +48,24 @@ export interface TabBodyworkProps {
 
 export function TabBodywork({ meta, isReadOnly, canManagePromise, onFixPromise, onReschedulePromise }: TabBodyworkProps) {
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-      <div className="xl:col-span-7 space-y-6">
-        <StageCard meta={meta} isReadOnly={isReadOnly} />
-        <PanelPhotos isReadOnly={isReadOnly} />
-      </div>
-      <div className="xl:col-span-5">
-        <PromiseCard
-          meta={meta}
-          canManage={canManagePromise && !isReadOnly}
-          onFixPromise={onFixPromise}
-          onReschedulePromise={onReschedulePromise}
-        />
-      </div>
+    // En móvil: etapa, fecha compromiso y fotos. Desde xl la fecha va a la derecha y ocupa las dos filas.
+    <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12 xl:grid-rows-[auto_1fr]">
+      <StageCard meta={meta} isReadOnly={isReadOnly} className="xl:col-span-7" />
+      <PromiseCard
+        meta={meta}
+        canManage={canManagePromise && !isReadOnly}
+        onFixPromise={onFixPromise}
+        onReschedulePromise={onReschedulePromise}
+        className="xl:col-span-5 xl:row-span-2"
+      />
+      <PanelPhotos isReadOnly={isReadOnly} className="xl:col-span-7" />
     </div>
   );
 }
 
 // ── Etapa ────────────────────────────────────────────────────────────────────
 
-function StageCard({ meta, isReadOnly }: { meta: BodyworkOrderMeta; isReadOnly?: boolean }) {
+function StageCard({ meta, isReadOnly, className }: { meta: BodyworkOrderMeta; isReadOnly?: boolean; className?: string }) {
   const { watch, setValue } = useFormContext<ServiceFormValues>();
   const stageId = watch("bodyworkStage");
   const status = watch("status");
@@ -76,10 +75,10 @@ function StageCard({ meta, isReadOnly }: { meta: BodyworkOrderMeta; isReadOnly?:
   const log = [...(meta.stageLog ?? [])].reverse();
 
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-lg">
-          <Paintbrush className="h-5 w-5 text-primary" aria-hidden /> Etapa del trabajo
+    <Card className={className}>
+      <CardHeader className="p-4 pb-3 sm:p-5 sm:pb-3">
+        <CardTitle className="flex items-center gap-2">
+          <Paintbrush className="h-5 w-5 text-muted-foreground" aria-hidden /> Etapa del trabajo
         </CardTitle>
         <CardDescription>
           {inShop
@@ -89,41 +88,17 @@ function StageCard({ meta, isReadOnly }: { meta: BodyworkOrderMeta; isReadOnly?:
               : "La etapa arranca en Recepción cuando el vehículo pasa a «En Taller»."}
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
-        <ol className="grid grid-cols-5 sm:grid-cols-10 gap-1" aria-label="Avance de la orden">
-          {BODYWORK_STAGES.map((stage, i) => {
-            const n = i + 1;
-            const done = current > 0 && n < current;
-            const active = n === current;
-            return (
-              <li key={stage.id} className="flex flex-col items-center gap-1 text-center" aria-current={active ? "step" : undefined}>
-                <span
-                  className={cn(
-                    "flex h-7 w-7 items-center justify-center rounded-full border text-xs font-bold",
-                    active && "bg-primary text-primary-foreground border-primary",
-                    done && "bg-primary/15 text-primary border-primary/40",
-                    !active && !done && "bg-muted text-muted-foreground"
-                  )}
-                >
-                  {done ? <CheckCircle2 className="h-4 w-4" aria-hidden /> : n}
-                </span>
-                <span className={cn("text-[10px] leading-tight", active ? "font-bold text-foreground" : "text-muted-foreground")}>
-                  {stage.label}
-                </span>
-              </li>
-            );
-          })}
-        </ol>
-
+      {/* La línea de etapas ya va arriba de las pestañas (service-editor): aquí solo el selector y la bitácora. */}
+      <CardContent className="space-y-5 p-4 pt-0 sm:p-5 sm:pt-0">
         {inShop && !isReadOnly && (
-          <div className="flex flex-col sm:flex-row sm:items-end gap-2">
-            <div className="flex-1 space-y-1">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+            <div className="flex-1 space-y-1.5">
               <Label htmlFor="bodywork-stage-select">Etapa actual</Label>
               <Select
                 value={stageId ?? ""}
                 onValueChange={(v) => setValue("bodyworkStage", v as ServiceFormValues["bodyworkStage"], { shouldDirty: true })}
               >
-                <SelectTrigger id="bodywork-stage-select" className="bg-card">
+                <SelectTrigger id="bodywork-stage-select" className="h-touch md:h-control">
                   <SelectValue placeholder="Recepción (al guardar)" />
                 </SelectTrigger>
                 <SelectContent>
@@ -139,6 +114,7 @@ function StageCard({ meta, isReadOnly }: { meta: BodyworkOrderMeta; isReadOnly?:
               <Button
                 type="button"
                 variant="outline"
+                className="h-touch md:h-control"
                 onClick={() =>
                   setValue("bodyworkStage", BODYWORK_STAGES[current].id as ServiceFormValues["bodyworkStage"], { shouldDirty: true })
                 }
@@ -149,21 +125,21 @@ function StageCard({ meta, isReadOnly }: { meta: BodyworkOrderMeta; isReadOnly?:
           </div>
         )}
 
-        <div>
-          <h4 className="flex items-center gap-1.5 text-sm font-semibold mb-2">
-            <History className="h-4 w-4 text-muted-foreground" aria-hidden /> Bitácora de etapas
+        <div className="space-y-2">
+          <h4 className="type-eyebrow flex items-center gap-1.5">
+            <History className="h-3.5 w-3.5" aria-hidden /> Bitácora de etapas
           </h4>
           {log.length === 0 ? (
             <p className="text-sm text-muted-foreground">Aún no hay movimientos.</p>
           ) : (
-            <ul className="space-y-1 text-sm max-h-56 overflow-y-auto pr-1">
+            <ul className="max-h-56 divide-y divide-border overflow-y-auto pr-1 text-sm">
               {log.map((entry, i) => (
-                <li key={`${entry.at}-${i}`} className="flex flex-wrap justify-between gap-x-3 border-b border-border/40 py-1 last:border-0">
-                  <span className="font-medium">
-                    {stageNumber(entry.stage)}. {getBodyworkStage(entry.stage)?.label ?? entry.stage}
+                <li key={`${entry.at}-${i}`} className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 py-2 first:pt-0">
+                  <span className="font-medium text-foreground">
+                    <span className="tabular-nums">{stageNumber(entry.stage)}.</span> {getBodyworkStage(entry.stage)?.label ?? entry.stage}
                   </span>
-                  <span className="text-muted-foreground">
-                    {formatInstant(entry.at)}
+                  <span className="text-subtle-foreground">
+                    <span className="tabular-nums">{formatInstant(entry.at)}</span>
                     {entry.byName ? ` · ${entry.byName}` : ""}
                   </span>
                 </li>
@@ -183,11 +159,13 @@ function PromiseCard({
   canManage,
   onFixPromise,
   onReschedulePromise,
+  className,
 }: {
   meta: BodyworkOrderMeta;
   canManage: boolean;
   onFixPromise?: () => Promise<void>;
   onReschedulePromise?: (input: { extraBusinessDays: number; reason: string }) => Promise<void>;
+  className?: string;
 }) {
   const { watch } = useFormContext<ServiceFormValues>();
   const { config } = useWorkshopConfig();
@@ -218,76 +196,76 @@ function PromiseCard({
     }
   };
 
+  const rule = `${PROMISE_BUSINESS_DAYS} días hábiles (lunes a sábado, sin festivos de ley ni días de cierre) desde que el vehículo ingresa al taller. Queda fija; solo se mueve con motivo.`;
+  const startedAt = parseAnyDate(meta.promiseStartedAt);
+
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-lg">
-          <CalendarClock className="h-5 w-5 text-primary" aria-hidden /> Fecha compromiso
-        </CardTitle>
-        <CardDescription>
-          {PROMISE_BUSINESS_DAYS} días hábiles (lunes a sábado, sin festivos de ley ni días de cierre) desde que el vehículo
-          ingresa al taller. Queda fija; solo se mueve con motivo.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <Card className={className}>
+      <CardContent className="space-y-4 p-4 sm:p-5">
+        <h3 className="sr-only">Fecha compromiso</h3>
         {hasPromise(meta) ? (
           <>
-            <div className="space-y-1">
-              <p className="text-xl font-black first-letter:uppercase">{formatDayKey(meta.promisedDeliveryDate as string, LONG_DAY)}</p>
-              {promise && (
-                <span className={cn("inline-block rounded-md border px-2 py-0.5 text-sm font-semibold", PROMISE_TONE_CLASSES[promise.tone])}>
-                  {promise.label}
-                </span>
-              )}
-              {meta.promiseStartedAt && (
-                <p className="text-xs text-muted-foreground">
-                  Ingresó el {formatInstant(meta.promiseStartedAt)}
-                  {meta.promisedBusinessDays ? ` · ${meta.promisedBusinessDays} días hábiles` : ""}
-                </p>
-              )}
-            </div>
+            <PromiseMeter
+              dateKey={meta.promisedDeliveryDate as string}
+              startedLabel={startedAt ? `Ingresó el ${formatMx(startedAt, SHORT_DAY)}, ${formatMx(startedAt, "HH:mm")}` : null}
+              businessDays={meta.promisedBusinessDays}
+              status={promise}
+              note={rule}
+            />
             {canManage && !closed && onReschedulePromise && (
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(true)}>
+              <Button type="button" variant="outline" className="h-touch w-full sm:w-auto md:h-control" onClick={() => setDialogOpen(true)}>
+                <CalendarClock className="mr-2 h-4 w-4" aria-hidden />
                 Cambiar fecha con motivo
               </Button>
             )}
           </>
-        ) : closed ? (
-          <p className="text-sm text-muted-foreground">Esta orden no tiene fecha compromiso.</p>
-        ) : status !== "En Taller" ? (
-          <p className="text-sm text-muted-foreground">
-            Se fija cuando el vehículo ingresa al taller: al guardar la orden como «En Taller».
-          </p>
         ) : (
-          <div className="space-y-2">
-            <p className="text-sm">
-              Esta orden ingresó sin registrar la fecha compromiso.
-              {fixPreview && <> Si registras el ingreso hoy, quedaría el <strong>{formatDayKey(fixPreview, LONG_DAY)}</strong>.</>}
-            </p>
-            {canManage && onFixPromise && (
-              <Button type="button" onClick={() => void handleFix()} disabled={busy}>
-                {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Registrar ingreso hoy
-              </Button>
+          <div className="space-y-3">
+            <p className="type-eyebrow">Fecha compromiso</p>
+            {closed ? (
+              <p className="text-sm text-muted-foreground">Esta orden no tiene fecha compromiso.</p>
+            ) : status !== "En Taller" ? (
+              <p className="text-sm text-muted-foreground">
+                Se fija cuando el vehículo ingresa al taller: al guardar la orden como «En Taller».
+              </p>
+            ) : (
+              <>
+                <div className="flex gap-2 rounded-lg border border-warning/25 bg-warning-soft p-3 text-sm text-foreground">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
+                  <p>
+                    Esta orden ingresó sin registrar la fecha compromiso.
+                    {fixPreview && <> Si registras el ingreso hoy, quedaría el <strong>{formatDayKey(fixPreview, LONG_DAY)}</strong>.</>}
+                  </p>
+                </div>
+                {canManage && onFixPromise && (
+                  <Button type="button" className="h-touch w-full sm:w-auto md:h-control" onClick={() => void handleFix()} disabled={busy}>
+                    {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
+                    Registrar ingreso hoy
+                  </Button>
+                )}
+              </>
             )}
+            <p className="text-xs text-subtle-foreground">{rule}</p>
           </div>
         )}
 
         {log.length > 0 && (
-          <div>
-            <h4 className="flex items-center gap-1.5 text-sm font-semibold mb-2">
-              <History className="h-4 w-4 text-muted-foreground" aria-hidden /> Cambios de fecha
+          <div className="space-y-2 border-t pt-4">
+            <h4 className="type-eyebrow flex items-center gap-1.5">
+              <History className="h-3.5 w-3.5" aria-hidden /> Cambios de fecha
             </h4>
             <ul className="space-y-2 text-sm">
               {log.map((entry, i) => (
-                <li key={`${entry.at}-${i}`} className="rounded-md border border-border/50 p-2">
-                  <p className="font-medium">
-                    {entry.previousDate && isDayKey(entry.previousDate) ? formatDayKey(entry.previousDate, "dd/MM/yyyy") : "—"} →{" "}
+                <li key={`${entry.at}-${i}`} className="space-y-0.5 rounded-md border p-3">
+                  <p className="font-medium tabular-nums text-foreground">
+                    {entry.previousDate && isDayKey(entry.previousDate) ? formatDayKey(entry.previousDate, "dd/MM/yyyy") : "—"}{" "}
+                    <span aria-hidden>→</span>
+                    <span className="sr-only">a</span>{" "}
                     {entry.newDate ? `${formatDayKey(entry.newDate, "dd/MM/yyyy")} (+${entry.extraBusinessDays})` : "retirada"}
                   </p>
                   <p className="text-muted-foreground">{entry.reason}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {formatInstant(entry.at)}
+                  <p className="text-xs text-subtle-foreground">
+                    <span className="tabular-nums">{formatInstant(entry.at)}</span>
                     {entry.byName ? ` · ${entry.byName}` : ""}
                   </p>
                 </li>
@@ -422,7 +400,7 @@ const OTHER_PANEL = "other";
 
 type PanelSection = { key: string; panel: string; itemId: string | null; label: string };
 
-function PanelPhotos({ isReadOnly }: { isReadOnly?: boolean }) {
+function PanelPhotos({ isReadOnly, className }: { isReadOnly?: boolean; className?: string }) {
   const { watch, getValues, setValue } = useFormContext<ServiceFormValues>();
   const serviceId = watch("id") ?? "";
   const items = watch("serviceItems");
@@ -486,46 +464,66 @@ function PanelPhotos({ isReadOnly }: { isReadOnly?: boolean }) {
   };
 
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-lg">Fotos antes y después por pieza</CardTitle>
+    <Card className={className}>
+      <CardHeader className="p-4 pb-3 sm:p-5 sm:pb-3">
+        <CardTitle>Fotos antes y después por pieza</CardTitle>
         <CardDescription>El daño al recibir y el acabado al terminar, pieza por pieza.</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-3 p-4 pt-0 sm:p-5 sm:pt-0">
         {sections.length === 0 ? (
           <p className="text-sm text-muted-foreground">Agrega las piezas en la pestaña «Piezas» para documentar sus fotos.</p>
         ) : (
           sections.map((section) => (
-            <section key={section.key} className="rounded-lg border border-border/60 p-3" aria-label={section.label}>
-              <h4 className="font-semibold mb-2">{section.label}</h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <section key={section.key} className="rounded-lg border p-3 sm:p-4" aria-label={section.label}>
+              <h4 className="mb-3 break-words text-base font-bold leading-snug">{section.label}</h4>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {(["before", "after"] as const).map((side) => {
                   const photos = photosOf(section, side);
+                  const sideLabel = SIDE_LABELS[side];
                   return (
-                    <div key={side} className="space-y-2">
-                      <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{SIDE_LABELS[side]}</p>
+                    <div
+                      key={side}
+                      role="group"
+                      aria-label={`${sideLabel}: ${photos.length} ${photos.length === 1 ? "foto" : "fotos"}`}
+                      className="space-y-2"
+                    >
                       {photos.length > 0 ? (
-                        <div className="grid grid-cols-3 gap-1.5">
-                          {photos.map((url) => (
-                            <div key={url} className="relative aspect-square overflow-hidden rounded-md bg-muted">
-                              <a href={url} target="_blank" rel="noreferrer" className="block h-full w-full">
-                                <Image src={url} alt={`${section.label}, ${SIDE_LABELS[side].toLowerCase()}`} fill sizes="160px" style={{ objectFit: "cover" }} />
+                        <ul className="grid grid-cols-3 gap-2">
+                          {photos.map((url, index) => (
+                            <li key={url} className="relative aspect-4/3 overflow-hidden rounded-md bg-muted">
+                              <a
+                                href={url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="block h-full w-full rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                              >
+                                <Image src={url} alt={`${section.label}, ${sideLabel.toLowerCase()}`} fill sizes="160px" style={{ objectFit: "cover" }} />
                               </a>
+                              {index === 0 && (
+                                <span
+                                  aria-hidden
+                                  className="pointer-events-none absolute bottom-1 left-1 rounded-sm bg-card/90 px-1.5 py-0.5 text-xs font-medium text-foreground"
+                                >
+                                  {sideLabel} · <span className="tabular-nums">{photos.length}</span>
+                                </span>
+                              )}
                               {!isReadOnly && (
                                 <button
                                   type="button"
                                   onClick={() => removePhoto(section, side, url)}
-                                  className="absolute right-1 top-1 rounded-full bg-black/60 p-0.5 text-white hover:bg-black/80"
-                                  aria-label={`Quitar foto de ${section.label} (${SIDE_LABELS[side].toLowerCase()})`}
+                                  className="absolute right-1 top-1 flex size-8 items-center justify-center rounded-full border bg-card/90 text-foreground shadow-xs transition-colors hover:bg-destructive-soft hover:text-destructive focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                                  aria-label={`Quitar foto de ${section.label} (${sideLabel.toLowerCase()})`}
                                 >
-                                  <X className="h-3.5 w-3.5" />
+                                  <X className="h-4 w-4" aria-hidden />
                                 </button>
                               )}
-                            </div>
+                            </li>
                           ))}
-                        </div>
+                        </ul>
                       ) : (
-                        <p className="text-xs text-muted-foreground">Sin fotos.</p>
+                        <div className="flex h-24 items-center justify-center rounded-md border border-dashed border-border-strong text-xs text-subtle-foreground">
+                          {sideLabel}
+                        </div>
                       )}
                       {!isReadOnly && (
                         <PhotoUploader

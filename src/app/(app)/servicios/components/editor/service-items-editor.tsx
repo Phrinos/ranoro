@@ -11,7 +11,7 @@ import {
   CardDescription,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, ShoppingCart } from "lucide-react";
+import { Car, Plus, Wrench } from "lucide-react";
 import type { InventoryItem, InventoryCategory, Supplier, ServiceTypeRecord, User } from "@/types";
 import type { ServiceFormValues, ServiceItem } from "@/schemas/service-form";
 import { FormField, FormItem } from "@/components/ui/form";
@@ -114,9 +114,9 @@ export function ServiceItemsEditor({
   }, [stableItems, setValue]);
 
   return (
-    <Card className="h-full flex flex-col">
-      <CardHeader>
-        <CardTitle>{isBodywork ? "Piezas" : "Trabajos y Refacciones"}</CardTitle>
+    <Card className="flex h-full flex-col">
+      <CardHeader className="p-4 sm:p-5">
+        <CardTitle>{isBodywork ? "Piezas" : "Trabajos y refacciones"}</CardTitle>
         <CardDescription>
           {isBodywork
             ? "Una partida por pieza: qué se le hace, su precio y los materiales que usa."
@@ -124,10 +124,10 @@ export function ServiceItemsEditor({
         </CardDescription>
       </CardHeader>
 
-      <CardContent className="flex flex-col grow space-y-4 pt-0">
-        <div className="grow space-y-4">
-          {fields.length > 0 ? (
-            <React.Suspense fallback={<div className="animate-pulse h-32 bg-muted rounded-lg" />}>
+      <CardContent className="flex grow flex-col gap-3 p-4 pt-0 sm:p-5 sm:pt-0">
+        {fields.length > 0 ? (
+          <React.Suspense fallback={<div className="h-32 animate-pulse rounded-lg bg-muted" />}>
+            <div className="space-y-3">
               {fields.map((field, index) =>
                 isBodywork ? (
                   <BodyworkItemCard
@@ -143,65 +143,63 @@ export function ServiceItemsEditor({
                     suppliers={suppliers}
                   />
                 ) : (
-                <ServiceItemCard
-                  key={field.id}
-                  serviceIndex={index}
-                  removeServiceItem={remove}
-                  isReadOnly={isReadOnly}
-                  isCollapsed={editingItemIndex !== index}
-                  onToggleCollapse={() => setEditingItemIndex(editingItemIndex === index ? null : index)}
-                  inventoryItems={inventoryItems}
-                  serviceTypes={serviceTypes}
-                  technicians={technicians}
-                  mode={mode}
-                  onNewInventoryItemCreated={onNewInventoryItemCreated}
-                  categories={categories}
-                  suppliers={suppliers}
-                />
+                  <ServiceItemCard
+                    key={field.id}
+                    serviceIndex={index}
+                    removeServiceItem={remove}
+                    isReadOnly={isReadOnly}
+                    isCollapsed={editingItemIndex !== index}
+                    onToggleCollapse={() => setEditingItemIndex(editingItemIndex === index ? null : index)}
+                    inventoryItems={inventoryItems}
+                    serviceTypes={serviceTypes}
+                    technicians={technicians}
+                    mode={mode}
+                    onNewInventoryItemCreated={onNewInventoryItemCreated}
+                    categories={categories}
+                    suppliers={suppliers}
+                  />
                 )
               )}
-            </React.Suspense>
-          ) : (
-            <div className="flex flex-col items-center justify-center h-24 text-center text-muted-foreground border-2 border-dashed rounded-lg">
-              <ShoppingCart className="h-8 w-8 mb-2 opacity-30" />
-              <p className="text-sm font-medium">{isBodywork ? "Sin piezas añadidas" : "Sin trabajos añadidos"}</p>
             </div>
-          )}
-        </div>
+          </React.Suspense>
+        ) : (
+          <div className="flex flex-col items-center justify-center gap-2 rounded-lg bg-muted/60 px-4 py-6 text-center text-muted-foreground">
+            {isBodywork ? <Car className="h-6 w-6" aria-hidden /> : <Wrench className="h-6 w-6" aria-hidden />}
+            <p className="text-sm font-medium">{isBodywork ? "Sin piezas añadidas" : "Sin trabajos añadidos"}</p>
+          </div>
+        )}
 
-        <div className="mt-4 flex flex-col gap-4 border-t pt-4">
-          {!isReadOnly && (
-            <div className="flex justify-end">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="bg-card"
-                onClick={() => {
-                  append(
-                    isBodywork
-                      ? newBodyworkItem()
-                      : ({ id: `item_${nanoid(6)}`, name: "", itemName: "", sellingPrice: 0, suppliesUsed: [] } as ServiceItem)
-                  );
-                  setEditingItemIndex(fields.length);
-                }}
-              >
-                <PlusCircle className="mr-2 h-4 w-4" />
-                {isBodywork ? "Añadir pieza" : "Añadir Trabajo"}
-              </Button>
-            </div>
-          )}
+        {!isReadOnly && (
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-touch w-full border-dashed border-border-strong bg-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+            onClick={() => {
+              append(
+                isBodywork
+                  ? newBodyworkItem()
+                  : ({ id: `item_${nanoid(6)}`, name: "", itemName: "", sellingPrice: 0, suppliesUsed: [] } as ServiceItem)
+              );
+              setEditingItemIndex(fields.length);
+            }}
+          >
+            <Plus className="mr-2 h-4 w-4" aria-hidden />
+            {isBodywork ? "Añadir pieza" : "Añadir trabajo"}
+          </Button>
+        )}
 
+        <div className="mt-1 border-t pt-4">
           <FormField
             control={control}
             name="notes"
             render={({ field }) => (
               <FormItem>
-                <Label>Notas Adicionales del Servicio</Label>
+                <Label htmlFor="service-notes">Notas adicionales del servicio</Label>
                 <Textarea
+                  id="service-notes"
                   placeholder="Observaciones generales sobre el servicio..."
                   {...field}
-                  className="min-h-[100px] bg-card"
+                  className="min-h-24"
                   disabled={isReadOnly}
                   value={typeof field.value === "string" ? field.value : ""}
                 />

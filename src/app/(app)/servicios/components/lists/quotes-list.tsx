@@ -9,7 +9,7 @@ import { serviceService } from "@/lib/services";
 import { useTableManager } from "@/hooks/useTableManager";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ChevronLeft, ChevronRight, FileText, Loader2, Search, X } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight, FileText, Loader2, Search, X } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const QUOTE_SEARCH_KEYS = ["id", "vehicleIdentifier", "customerName", "serviceItems.name"];
@@ -64,29 +64,29 @@ export function QuotesList({ vehicles, personnel, currentUser, onView }: QuotesL
   return (
     <div className="space-y-4">
       {/* Toolbar */}
-      <div className="flex flex-col sm:flex-row gap-2">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            aria-label="Buscar cotizaciones"
-            placeholder="Buscar por placa, cliente..."
-            value={tm.searchTerm}
-            onChange={(e) => tm.onSearchTermChange(e.target.value)}
-            className="pl-9 pr-8 h-10 bg-background"
-          />
-          {tm.searchTerm && (
-            <button
-              type="button"
-              aria-label="Limpiar búsqueda"
-              onClick={() => tm.onSearchTermChange("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Input
+          aria-label="Buscar cotizaciones"
+          placeholder="Buscar por placa, cliente..."
+          value={tm.searchTerm}
+          onChange={(e) => tm.onSearchTermChange(e.target.value)}
+          className="w-full sm:max-w-sm sm:flex-1"
+          leftIcon={<Search className="h-4 w-4 text-subtle-foreground" aria-hidden />}
+          rightIcon={
+            tm.searchTerm ? (
+              <button
+                type="button"
+                aria-label="Limpiar búsqueda"
+                onClick={() => tm.onSearchTermChange("")}
+                className="-mr-1 flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <X className="h-4 w-4" aria-hidden />
+              </button>
+            ) : undefined
+          }
+        />
         <Select value={tm.sortOption} onValueChange={tm.onSortOptionChange}>
-          <SelectTrigger className="h-10 w-full sm:w-[200px] bg-background">
+          <SelectTrigger className="w-full sm:w-[200px]">
             <SelectValue placeholder="Ordenar por..." />
           </SelectTrigger>
           <SelectContent>
@@ -99,13 +99,19 @@ export function QuotesList({ vehicles, personnel, currentUser, onView }: QuotesL
       </div>
 
       {listenFailed && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
-          <span>
-            {allActive.length > 0
-              ? "No se pudo actualizar la lista; se muestran los últimos datos."
-              : "No se pudieron cargar las cotizaciones."}
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning-soft px-4 py-3 text-sm text-warning"
+          role="status"
+        >
+          <span className="flex min-w-0 items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            <span>
+              {allActive.length > 0
+                ? "No se pudo actualizar la lista; se muestran los últimos datos."
+                : "No se pudieron cargar las cotizaciones."}
+            </span>
           </span>
-          <Button type="button" size="sm" variant="outline" onClick={retry} className="bg-background">
+          <Button type="button" size="sm" variant="outline" onClick={retry}>
             Reintentar
           </Button>
         </div>
@@ -130,23 +136,23 @@ export function QuotesList({ vehicles, personnel, currentUser, onView }: QuotesL
               />
             ))}
           </div>
-          <div className="flex items-center justify-between pt-2">
-            <p className="text-sm text-muted-foreground">{tm.paginationSummary}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <p className="text-sm tabular-nums text-muted-foreground">{tm.paginationSummary}</p>
             <div className="flex gap-2">
-              <Button size="sm" variant="outline" onClick={tm.goToPreviousPage} disabled={!tm.canGoPrevious} className="bg-background">
-                <ChevronLeft className="h-4 w-4" /> Anterior
+              <Button size="sm" variant="outline" onClick={tm.goToPreviousPage} disabled={!tm.canGoPrevious} className="h-touch sm:h-9">
+                <ChevronLeft className="h-4 w-4" aria-hidden /> Anterior
               </Button>
-              <Button size="sm" variant="outline" onClick={tm.goToNextPage} disabled={!tm.canGoNext} className="bg-background">
-                Siguiente <ChevronRight className="h-4 w-4" />
+              <Button size="sm" variant="outline" onClick={tm.goToNextPage} disabled={!tm.canGoNext} className="h-touch sm:h-9">
+                Siguiente <ChevronRight className="h-4 w-4" aria-hidden />
               </Button>
             </div>
           </div>
         </>
       ) : listenFailed && allActive.length === 0 ? null : (
-        <div className="flex flex-col items-center justify-center py-16 text-center text-muted-foreground border-2 border-dashed rounded-xl">
-          <FileText className="h-12 w-12 mb-3 opacity-20" />
-          <h3 className="text-lg font-semibold text-foreground">Sin cotizaciones</h3>
-          <p className="text-sm mt-1">Crea una nueva cotización para comenzar.</p>
+        <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border-strong py-16 text-center">
+          <FileText className="mb-3 h-10 w-10 text-subtle-foreground" aria-hidden />
+          <p className="text-lg font-semibold text-foreground">Sin cotizaciones</p>
+          <p className="mt-1 text-sm text-muted-foreground">Crea una nueva cotización para comenzar.</p>
         </div>
       )}
     </div>

@@ -22,7 +22,6 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DatePicker } from "@/components/ui/date-picker";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
 import {
   Trash2, Plus, Minus, PackagePlus, Package, ShoppingBag,
@@ -38,8 +37,8 @@ import { InventorySearchDialog } from "@/components/shared/InventorySearchDialog
 import { ItemDialog, type ItemFormValues } from "@/app/(app)/punto-de-venta/components/dialogs/item-dialog";
 import { createInventoryItemFromForm } from "../new-inventory-item";
 
-const inputCls = "bg-white border-slate-200 focus:border-primary h-10";
-const selectCls = "bg-white border-slate-200 h-10";
+// Columnas de la lista de artículos; en pantallas angostas la lista se desplaza a lo ancho dentro del diálogo.
+const ITEM_GRID = "grid min-w-2xl grid-cols-[minmax(0,2fr)_7.5rem_7rem_5.5rem_6.5rem_2.5rem_2.75rem] items-center gap-x-1";
 
 interface ServicePurchaseDialogProps {
   open: boolean;
@@ -222,65 +221,52 @@ export function ServicePurchaseDialog({
         }}
       >
         {/* max-w-6xl for more horizontal space — no X button */}
-        <DialogContent hideClose className="max-w-6xl max-h-[92vh] p-0 overflow-hidden">
-          <div className="flex h-full min-h-[560px]">
+        <DialogContent hideClose className="max-h-[92vh] max-w-6xl overflow-y-auto p-0 md:overflow-hidden">
+          <div className="flex h-full flex-col md:min-h-[560px] md:flex-row">
 
             {/* ══ LEFT: Products list ═════════════════════════════════════ */}
-            <div className="flex-1 flex flex-col border-r overflow-hidden">
+            <div className="flex min-w-0 flex-1 flex-col overflow-hidden border-b md:border-b-0 md:border-r">
 
               {/* Header with two action buttons */}
-              <div className="px-5 py-4 border-b bg-muted/20">
-                <div className="flex items-start justify-between gap-3">
+              <div className="border-b bg-muted/40 px-4 py-4 sm:px-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
-                    <h3 className="font-bold text-base">Artículos de la Compra</h3>
-                    <p className="text-xs text-muted-foreground mt-0.5">
+                    <h3 className="text-base font-bold">Artículos de la compra</h3>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
                       {!hasItems ? "Sin artículos" : `${fields.length} artículo${fields.length > 1 ? "s" : ""}`}
                       {hasItems && (
-                        <span className="ml-2 text-amber-600 font-medium">
+                        <span className="ml-2 font-medium text-warning">
                           · Activa el switch por ítem para cargarlo al servicio
                         </span>
                       )}
                     </p>
                   </div>
-                  <div className="flex gap-2 shrink-0">
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      size="sm"
-                      onClick={() => setIsSearchOpen(true)}
-                      className="gap-1.5 shadow-sm"
-                    >
-                      <Search className="h-3.5 w-3.5" /> Agregar Inventario
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    <Button type="button" variant="outline" size="sm" onClick={() => setIsSearchOpen(true)} className="gap-1.5">
+                      <Search className="h-3.5 w-3.5" aria-hidden /> Agregar inventario
                     </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setIsCreateOpen(true)}
-                      className="gap-1.5 shadow-sm border-emerald-300 text-emerald-700 hover:bg-emerald-50"
-                    >
-                      <PlusCircle className="h-3.5 w-3.5" /> Crear Producto
+                    <Button type="button" variant="outline" size="sm" onClick={() => setIsCreateOpen(true)} className="gap-1.5">
+                      <PlusCircle className="h-3.5 w-3.5" aria-hidden /> Crear producto
                     </Button>
                   </div>
                 </div>
               </div>
 
               {/* Scrollable items */}
-              <ScrollArea className="flex-1">
+              <div className="min-h-0 flex-1 overflow-auto">
                 {!hasItems ? (
                   <div
-                    className="flex flex-col items-center justify-center h-52 gap-3 text-muted-foreground cursor-pointer hover:bg-muted/20 transition-colors mx-5 my-6 rounded-xl border-2 border-dashed"
+                    className="mx-4 my-6 flex h-52 cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border-strong text-muted-foreground transition-colors hover:bg-muted/60 sm:mx-5"
                     onClick={() => setIsSearchOpen(true)}
                   >
-                    <ShoppingBag className="h-10 w-10 opacity-20" />
+                    <ShoppingBag className="h-10 w-10 text-subtle-foreground" aria-hidden />
                     <p className="text-sm font-medium">Haz clic para buscar artículos en el inventario</p>
-                    <p className="text-xs opacity-60">O usa "Crear Producto" para uno nuevo</p>
+                    <p className="text-xs text-subtle-foreground">O usa "Crear Producto" para uno nuevo</p>
                   </div>
                 ) : (
                   <div>
                     {/* ── Column headers — fixed layout ── */}
-                    <div className="grid px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground bg-muted/30 border-b"
-                      style={{ gridTemplateColumns: "2fr 120px 110px 90px 100px 40px 44px" }}>
+                    <div className={cn(ITEM_GRID, "type-eyebrow border-b bg-muted/40 px-4 py-2")}>
                       <div>Artículo</div>
                       <div className="text-center">Cantidad</div>
                       <div className="text-right">Costo Unit.</div>
@@ -303,15 +289,15 @@ export function ServicePurchaseDialog({
                           <div
                             key={field.id}
                             className={cn(
-                              "grid px-4 py-2.5 items-center hover:bg-muted/10 group transition-colors",
-                              addToSvc && "bg-primary/[0.02]"
+                              ITEM_GRID,
+                              "group px-4 py-2.5 transition-colors hover:bg-muted/60",
+                              addToSvc && "bg-muted/40"
                             )}
-                            style={{ gridTemplateColumns: "2fr 120px 110px 90px 100px 40px 44px" }}
                           >
                             {/* Artículo */}
                             <div className="flex items-center gap-2 min-w-0 pr-2">
-                              <div className={cn("p-1 rounded shrink-0", addToSvc ? "bg-primary/10" : "bg-blue-50")}>
-                                <Package className={cn("h-3 w-3", addToSvc ? "text-primary" : "text-blue-500")} />
+                              <div className={cn("shrink-0 rounded-sm p-1", addToSvc ? "bg-primary/10 text-foreground" : "bg-info-soft text-info")}>
+                                <Package className="h-3 w-3" aria-hidden />
                               </div>
                               <div className="min-w-0">
                                 <p className="text-sm font-medium truncate">{watchedItems[index]?.itemName || "—"}</p>
@@ -324,14 +310,17 @@ export function ServicePurchaseDialog({
                                 type="button"
                                 variant="outline"
                                 size="icon"
-                                className="h-7 w-7 shrink-0 rounded-lg border-slate-200 hover:bg-red-50 hover:border-red-200 hover:text-red-600"
+                                className="size-7 shrink-0"
                                 onClick={() => adjustQty(index, -1)}
+                                aria-label={`Restar uno a ${watchedItems[index]?.itemName || "el artículo"}`}
                               >
-                                <Minus className="h-3 w-3" />
+                                <Minus className="h-3 w-3" aria-hidden />
                               </Button>
                               <Input
                                 type="number" step="0.001" min="0.001"
-                                className="h-7 text-xs text-center bg-white border-slate-200 px-0 w-12 shrink-0"
+                                size="sm"
+                                className="w-12 shrink-0 [&_input]:h-7 [&_input]:px-0 [&_input]:text-center [&_input]:text-xs"
+                                aria-label={`Cantidad de ${watchedItems[index]?.itemName || "el artículo"}`}
                                 value={qty}
                                 onChange={(e) => form.setValue(`items.${index}.quantity`, Number(e.target.value))}
                               />
@@ -339,20 +328,23 @@ export function ServicePurchaseDialog({
                                 type="button"
                                 variant="outline"
                                 size="icon"
-                                className="h-7 w-7 shrink-0 rounded-lg border-slate-200 hover:bg-emerald-50 hover:border-emerald-200 hover:text-emerald-600"
+                                className="size-7 shrink-0"
                                 onClick={() => adjustQty(index, 1)}
+                                aria-label={`Sumar uno a ${watchedItems[index]?.itemName || "el artículo"}`}
                               >
-                                <Plus className="h-3 w-3" />
+                                <Plus className="h-3 w-3" aria-hidden />
                               </Button>
                             </div>
 
                             {/* Costo unitario */}
                             <div className="flex items-center justify-end">
                               <div className="relative w-full max-w-[100px]">
-                                <span className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground text-[11px]">$</span>
+                                <span className="absolute left-2 top-1/2 z-10 -translate-y-1/2 text-xs text-muted-foreground" aria-hidden>$</span>
                                 <Input
                                   type="number" step="0.01" min="0"
-                                  className="h-7 text-xs text-right bg-white border-slate-200 pl-4 pr-1"
+                                  size="sm"
+                                  className="[&_input]:h-7 [&_input]:pl-4 [&_input]:pr-1 [&_input]:text-right [&_input]:text-xs"
+                                  aria-label={`Costo unitario de ${watchedItems[index]?.itemName || "el artículo"}`}
                                   value={cost}
                                   onChange={(e) => form.setValue(`items.${index}.purchasePrice`, Number(e.target.value))}
                                 />
@@ -367,10 +359,12 @@ export function ServicePurchaseDialog({
                             {/* Precio de venta */}
                             <div className="flex items-center justify-end">
                               <div className="relative w-full max-w-[90px]">
-                                <span className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground text-[11px]">$</span>
+                                <span className="absolute left-2 top-1/2 z-10 -translate-y-1/2 text-xs text-muted-foreground" aria-hidden>$</span>
                                 <Input
                                   type="number" step="0.01" min="0"
-                                  className="h-7 text-xs text-right bg-white border-slate-200 pl-4 pr-1"
+                                  size="sm"
+                                  className="[&_input]:h-7 [&_input]:pl-4 [&_input]:pr-1 [&_input]:text-right [&_input]:text-xs"
+                                  aria-label={`Precio de venta de ${watchedItems[index]?.itemName || "el artículo"}`}
                                   value={sale}
                                   onChange={(e) => form.setValue(`items.${index}.sellingPrice`, Number(e.target.value))}
                                 />
@@ -383,6 +377,7 @@ export function ServicePurchaseDialog({
                                 checked={addToSvc}
                                 onCheckedChange={(v) => toggleItem(index, v)}
                                 className="scale-75"
+                                aria-label={`Cargar ${watchedItems[index]?.itemName || "el artículo"} al servicio`}
                               />
                             </div>
 
@@ -390,10 +385,11 @@ export function ServicePurchaseDialog({
                             <div className="flex justify-center">
                               <Button
                                 type="button" variant="ghost" size="icon"
-                                className="h-7 w-7 text-destructive opacity-0 group-hover:opacity-100 transition-opacity"
+                                className="size-7 text-destructive transition-opacity hover:bg-destructive-soft hover:text-destructive focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100"
                                 onClick={() => handleRemove(index)}
+                                aria-label={`Quitar ${watchedItems[index]?.itemName || "el artículo"} de la compra`}
                               >
-                                <Trash2 className="h-3.5 w-3.5" />
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden />
                               </Button>
                             </div>
                           </div>
@@ -402,35 +398,35 @@ export function ServicePurchaseDialog({
                     </div>
                   </div>
                 )}
-              </ScrollArea>
+              </div>
 
               {/* Total footer */}
               {hasItems && (
-                <div className="border-t px-5 py-3 bg-muted/20 flex items-center justify-between">
-                  <div className="text-xs text-muted-foreground space-y-0.5">
+                <div className="flex items-center justify-between gap-3 border-t bg-muted/40 px-4 py-3 sm:px-5">
+                  <div className="space-y-0.5 text-xs text-muted-foreground">
                     <p>{fields.length} artículo{fields.length > 1 ? "s" : ""}</p>
-                    <p className="text-[11px]">
+                    <p>
                       <span className="inline-flex items-center gap-1">
-                        <span className="w-3 h-3 rounded-sm bg-primary/20 inline-block" />
+                        <span className="inline-block h-3 w-3 rounded-sm border bg-muted" aria-hidden />
                         = se cargará al servicio
                       </span>
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-xs text-muted-foreground">Total de compra</p>
-                    <p className="text-2xl font-black tabular-nums">{formatCurrency(total)}</p>
+                    <p className="type-eyebrow">Total de compra</p>
+                    <p className="type-figure text-2xl">{formatCurrency(total)}</p>
                   </div>
                 </div>
               )}
             </div>
 
             {/* ══ RIGHT: Form ═════════════════════════════════════════════ */}
-            <div className="w-72 xl:w-80 shrink-0 flex flex-col">
-              <div className="px-5 py-4 border-b bg-gradient-to-br from-emerald-50 to-teal-50">
-                <DialogHeader>
+            <div className="flex w-full shrink-0 flex-col md:w-72 xl:w-80">
+              <div className="border-b px-4 py-4 sm:px-5">
+                <DialogHeader className="text-left">
                   <DialogTitle className="flex items-center gap-2 text-base">
-                    <div className="p-1.5 rounded-lg bg-emerald-100">
-                      <PackagePlus className="h-4 w-4 text-emerald-600" />
+                    <div className="rounded-md bg-muted p-1.5 text-foreground">
+                      <PackagePlus className="h-4 w-4" aria-hidden />
                     </div>
                     Datos de Compra
                   </DialogTitle>
@@ -449,15 +445,15 @@ export function ServicePurchaseDialog({
                   }}
                   className="flex flex-col flex-1"
                 >
-                  <div className="flex-1 px-4 py-4 space-y-3 overflow-y-auto">
+                  <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
 
                     {/* Fecha */}
                     <FormField control={form.control} name="purchaseDate" render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Fecha *</FormLabel>
+                        <FormLabel className="type-eyebrow">Fecha *</FormLabel>
                         <FormControl>
                           <DatePicker date={field.value} onDateChange={(d) => field.onChange(d ?? new Date())}
-                            className="bg-white border-slate-200 h-10 w-full" />
+                            className="h-control w-full" />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -466,10 +462,10 @@ export function ServicePurchaseDialog({
                     {/* Proveedor */}
                     <FormField control={form.control} name="supplierId" render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Proveedor *</FormLabel>
+                        <FormLabel className="type-eyebrow">Proveedor *</FormLabel>
                         <Select onValueChange={field.onChange} value={field.value}>
                           <FormControl>
-                            <SelectTrigger className={selectCls}><SelectValue placeholder="Seleccionar..." /></SelectTrigger>
+                            <SelectTrigger><SelectValue placeholder="Seleccionar..." /></SelectTrigger>
                           </FormControl>
                           <SelectContent>
                             {suppliers.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
@@ -482,8 +478,8 @@ export function ServicePurchaseDialog({
                     {/* Folio */}
                     <FormField control={form.control} name="invoiceId" render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Folio / Factura</FormLabel>
-                        <FormControl><Input className={inputCls} {...field} placeholder="FAC-001" /></FormControl>
+                        <FormLabel className="type-eyebrow">Folio / Factura</FormLabel>
+                        <FormControl><Input {...field} placeholder="FAC-001" /></FormControl>
                         <FormMessage />
                       </FormItem>
                     )} />
@@ -491,10 +487,10 @@ export function ServicePurchaseDialog({
                     {/* Método de pago */}
                     <FormField control={form.control} name="paymentMethod" render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Método de Pago *</FormLabel>
+                        <FormLabel className="type-eyebrow">Método de Pago *</FormLabel>
                         <Select onValueChange={field.onChange} value={field.value}>
                           <FormControl>
-                            <SelectTrigger className={selectCls}><SelectValue /></SelectTrigger>
+                            <SelectTrigger><SelectValue /></SelectTrigger>
                           </FormControl>
                           <SelectContent>
                             {PURCHASE_PAYMENT_METHODS.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
@@ -507,10 +503,10 @@ export function ServicePurchaseDialog({
                     {isCredit && (
                       <FormField control={form.control} name="dueDate" render={({ field }) => (
                         <FormItem>
-                          <FormLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Vencimiento *</FormLabel>
+                          <FormLabel className="type-eyebrow">Vencimiento *</FormLabel>
                           <FormControl>
                             <DatePicker date={field.value} onDateChange={field.onChange}
-                              className="bg-white border-slate-200 h-10 w-full" />
+                              className="h-control w-full" />
                           </FormControl>
                           <FormMessage />
                         </FormItem>
@@ -519,13 +515,13 @@ export function ServicePurchaseDialog({
 
                     {/* Destino del servicio */}
                     {serviceItemNames.length > 0 && (
-                      <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 space-y-2">
+                      <div className="space-y-2 rounded-lg border bg-muted/40 p-3">
                         <div className="flex items-center gap-2">
-                          <Link className="h-3.5 w-3.5 text-primary shrink-0" />
-                          <p className="text-xs font-semibold">Trabajo de destino</p>
+                          <Link className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                          <p id="purchase-target-label" className="text-xs font-semibold">Trabajo de destino</p>
                         </div>
                         <Select value={String(targetServiceIndex)} onValueChange={(v) => setTargetServiceIndex(Number(v))}>
-                          <SelectTrigger className="bg-white border-slate-200 h-8 text-xs">
+                          <SelectTrigger className="h-9 text-xs" aria-labelledby="purchase-target-label">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -534,7 +530,7 @@ export function ServicePurchaseDialog({
                             ))}
                           </SelectContent>
                         </Select>
-                        <p className="text-[10px] text-muted-foreground">
+                        <p className="text-xs text-muted-foreground">
                           Usa el switch (Svc) por artículo para elegir cuáles se cargan a este trabajo.
                         </p>
                       </div>
@@ -543,11 +539,11 @@ export function ServicePurchaseDialog({
 
                   {/* Buttons */}
                   <div className="border-t p-4 space-y-2">
-                    <Button type="submit" disabled={isSaving || !hasItems} className="w-full gap-2">
-                      <Receipt className="h-4 w-4" />
+                    <Button type="submit" disabled={isSaving || !hasItems} className="h-touch w-full gap-2 md:h-control">
+                      <Receipt className="h-4 w-4" aria-hidden />
                       {isSaving ? "Registrando..." : "Registrar Compra"}
                     </Button>
-                    <Button type="button" variant="outline" className="w-full" onClick={() => onOpenChange(false)}>
+                    <Button type="button" variant="outline" className="h-touch w-full md:h-control" onClick={() => onOpenChange(false)}>
                       Regresar
                     </Button>
                   </div>

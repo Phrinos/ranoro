@@ -106,17 +106,17 @@ function DepositForm({
       </DialogHeader>
 
       <div className="space-y-4">
-        <dl className="grid grid-cols-2 gap-2 rounded-lg border bg-muted/30 p-3 text-sm">
+        <dl className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-2 rounded-md border bg-background p-3 text-sm">
           <dt className="text-muted-foreground">Total de la orden</dt>
           <dd className="text-right font-medium tabular-nums">{formatCurrency(total)}</dd>
           <dt className="font-semibold">Anticipo (50 %)</dt>
-          <dd className="text-right text-lg font-bold tabular-nums">{formatCurrency(amount)}</dd>
+          <dd className="type-figure text-right text-xl">{formatCurrency(amount)}</dd>
         </dl>
 
         <div className="space-y-1">
           <Label htmlFor="deposit-method">Método de pago</Label>
           <Select value={method} onValueChange={(v) => setMethod(v as DepositPaymentMethod)} disabled={busy}>
-            <SelectTrigger id="deposit-method" className="bg-card">
+            <SelectTrigger id="deposit-method">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -157,7 +157,7 @@ function DepositForm({
           Cancelar
         </Button>
         <Button type="button" onClick={() => void submit()} disabled={busy}>
-          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
           {busy ? "Registrando…" : `Registrar ${formatCurrency(amount)}`}
         </Button>
       </DialogFooter>

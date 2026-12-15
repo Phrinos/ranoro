@@ -73,14 +73,14 @@ export function AppointmentScheduler({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md p-0">
-        <DialogHeader className="p-6 pb-4">
+      <DialogContent className="flex max-h-dvh flex-col gap-0 overflow-hidden p-0 sm:max-w-md">
+        <DialogHeader className="border-b p-4 pr-12 text-left sm:p-6 sm:pr-12">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {intro} Horario del taller: {BUSINESS.hours.text}.
           </DialogDescription>
         </DialogHeader>
-        <div className="px-6 space-y-4">
+        <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:px-6">
           <div className="flex justify-center">
             <NewCalendar
               locale="es-MX"
@@ -96,7 +96,7 @@ export function AppointmentScheduler({
 
           {selectedDay ? (
             <div>
-              <p className="text-sm font-medium text-center mb-2 first-letter:uppercase">
+              <p className="mb-2 text-center text-sm font-semibold first-letter:uppercase">
                 {formatDayKey(selectedDay, "EEEE d 'de' MMMM")}
               </p>
               {slots.length > 0 ? (
@@ -108,26 +108,26 @@ export function AppointmentScheduler({
                       variant={selectedTime === time ? "default" : "outline"}
                       onClick={() => setSelectedTime(time)}
                       aria-pressed={selectedTime === time}
-                      className="w-full"
+                      className="min-h-touch w-full tabular-nums sm:min-h-0"
                     >
                       {slotLabel(time)}
                     </Button>
                   ))}
                 </div>
               ) : (
-                <p className="text-sm text-center text-muted-foreground">Ese día ya no hay horarios disponibles.</p>
+                <p className="text-center text-sm text-muted-foreground">Ese día ya no hay horarios disponibles.</p>
               )}
             </div>
           ) : (
-            <p className="text-sm text-center text-muted-foreground">No hay días disponibles para agendar.</p>
+            <p className="text-center text-sm text-muted-foreground">No hay días disponibles para agendar.</p>
           )}
         </div>
-        <DialogFooter className="p-6 pt-4 border-t">
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isSubmitting}>
+        <DialogFooter className="gap-2 border-t p-4 sm:gap-0 sm:px-6">
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isSubmitting} className="min-h-touch sm:min-h-0">
             Cancelar
           </Button>
-          <Button onClick={handleSubmit} disabled={!selectedDay || !selectedTime || isSubmitting}>
-            {isSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+          <Button onClick={handleSubmit} disabled={!selectedDay || !selectedTime || isSubmitting} className="min-h-touch sm:min-h-0">
+            {isSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> : null}
             Confirmar cita
           </Button>
         </DialogFooter>

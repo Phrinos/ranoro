@@ -6,7 +6,7 @@
 // con el autoguardado. En En Taller, Entregado o Cancelado solo queda el resumen del anticipo.
 import React, { useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
-import { CalendarCheck, ClipboardCheck, Loader2, Paintbrush, Package, Receipt, Save, Wallet } from "lucide-react";
+import { AlertTriangle, CalendarCheck, ClipboardCheck, CloudOff, Loader2, Paintbrush, Package, Receipt, Save, Wallet } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -57,7 +57,8 @@ export interface PreIntakeActions {
   onRegisterDeposit: (request: DepositRequest) => Promise<boolean>;
   onPaintChange: (change: PaintSupplyChange) => Promise<boolean>;
   onProposeIntake: (scheduledAt: Date) => Promise<boolean>;
-  onWithdrawIntake: () => Promise<void>;
+  /** `shown`: la orden como estaba al abrir la confirmación; si el cliente respondió después, no se retira. */
+  onWithdrawIntake: (shown: ServiceRecord) => Promise<void>;
   /** Abre el ticket de la orden; con anticipo y sin entregar, el ticket es el recibo del anticipo. */
   onShowReceipt: () => void;
 }
@@ -81,11 +82,11 @@ export function PreIntakeCard(props: PreIntakeCardProps) {
   const phase = bodyworkPhase(record);
 
   return (
-    <Card className="shadow-xs">
-      <CardHeader className="pb-3">
+    <Card>
+      <CardHeader className="p-4 pb-3 sm:p-5 sm:pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="flex items-center gap-2 text-lg">
-            <ClipboardCheck className="h-5 w-5 text-primary" aria-hidden /> Antes del ingreso
+            <ClipboardCheck className="h-5 w-5 text-muted-foreground" aria-hidden /> Antes del ingreso
           </CardTitle>
           {phase && (
             <Badge variant="outline" className="text-xs">
@@ -99,7 +100,7 @@ export function PreIntakeCard(props: PreIntakeCardProps) {
             : "Resumen del anticipo de la orden."}
         </CardDescription>
       </CardHeader>
-      <CardContent>{operable ? <OperableView {...props} /> : <DepositSummary record={record} />}</CardContent>
+      <CardContent className="p-4 pt-0 sm:p-5 sm:pt-0">{operable ? <OperableView {...props} /> : <DepositSummary record={record} />}</CardContent>
     </Card>
   );
 }
@@ -140,10 +141,15 @@ function DepositSummary({ record }: { record: ServiceRecord }) {
 
 function SummaryItem({ label, value, hint, warn }: { label: string; value: string; hint?: string; warn?: boolean }) {
   return (
-    <div className="rounded-lg border bg-muted/20 p-3">
-      <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt>
-      <dd className="text-lg font-bold tabular-nums">{value}</dd>
-      {hint && <dd className={warn ? "text-xs font-medium text-amber-800" : "text-xs text-muted-foreground"}>{hint}</dd>}
+    <div className="space-y-1 rounded-md border bg-background p-3">
+      <dt className="type-eyebrow">{label}</dt>
+      <dd className="type-figure text-xl">{value}</dd>
+      {hint && (
+        <dd className={warn ? "flex items-start gap-1 text-xs font-medium text-warning" : "text-xs text-muted-foreground"}>
+          {warn && <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />}
+          {hint}
+        </dd>
+      )}
     </div>
   );
 }
@@ -168,15 +174,18 @@ function OperableView(props: PreIntakeCardProps) {
   return (
     <div className="space-y-4">
       {pending && !isReadOnly && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          <span>
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/25 bg-warning-soft px-3 py-2 text-sm text-warning">
+          <span className="flex items-start gap-2">
+            {isSaving ? <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" aria-hidden /> : <CloudOff className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />}
+            <span>
             {isSaving
               ? "Guardando la orden…"
               : "Hay cambios sin guardar. El anticipo y la propuesta de ingreso se calculan con la orden guardada."}
+            </span>
           </span>
           {!isSaving && (
-            <Button type="button" size="sm" variant="outline" className="bg-background" onClick={() => void saveNow()} disabled={savingNow}>
-              {savingNow ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+            <Button type="button" size="sm" variant="outline" onClick={() => void saveNow()} disabled={savingNow}>
+              {savingNow ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> : <Save className="mr-2 h-4 w-4" aria-hidden />}
               Guardar cambios
             </Button>
           )}
@@ -194,7 +203,7 @@ function OperableView(props: PreIntakeCardProps) {
 
 function Section({ icon: Icon, title, children }: { icon: React.ElementType; title: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-lg border p-3 space-y-3" aria-label={title}>
+    <section className="space-y-3 rounded-md border p-3 sm:p-4" aria-label={title}>
       <h4 className="flex items-center gap-1.5 text-sm font-semibold">
         <Icon className="h-4 w-4 text-muted-foreground" aria-hidden /> {title}
       </h4>
@@ -207,7 +216,7 @@ function MoneyRow({ label, value, strong }: { label: string; value: number; stro
   return (
     <div className="flex justify-between gap-2 text-sm">
       <span className={strong ? "font-semibold" : "text-muted-foreground"}>{label}</span>
-      <span className={strong ? "font-bold tabular-nums" : "font-medium tabular-nums"}>{formatCurrency(value)}</span>
+      <span className={strong ? "font-bold tabular-nums text-foreground" : "font-medium tabular-nums"}>{formatCurrency(value)}</span>
     </div>
   );
 }
@@ -241,14 +250,17 @@ function DepositSection({
           <MoneyRow label="Total de la orden" value={total} />
           <MoneyRow label="Saldo al entregar" value={balance} strong />
           {balance < 0 && (
-            <p className="text-xs font-medium text-amber-800">El anticipo es mayor que el total: corrige las piezas antes de entregar.</p>
+            <p className="flex items-start gap-1 text-xs font-medium text-warning">
+              <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+              El anticipo es mayor que el total: corrige las piezas antes de entregar.
+            </p>
           )}
           {record.valuationDateTime && (
             <p className="text-xs text-muted-foreground">Valoración: {formatInstant(record.valuationDateTime)}</p>
           )}
         </div>
         <Button type="button" variant="outline" size="sm" onClick={onShowReceipt}>
-          <Receipt className="mr-2 h-4 w-4" /> Ver recibo
+          <Receipt className="mr-2 h-4 w-4" aria-hidden /> Ver recibo
         </Button>
       </Section>
     );
@@ -271,7 +283,7 @@ function DepositSection({
       {noTotal && <p className="text-xs text-muted-foreground">Agrega las piezas con su precio y guarda la orden para calcular el anticipo.</p>}
       {!isReadOnly &&
         (canCharge ? (
-          <Button type="button" size="sm" onClick={() => setOpen(true)} disabled={pending || noTotal}>
+          <Button type="button" onClick={() => setOpen(true)} disabled={pending || noTotal}>
             Registrar anticipo
           </Button>
         ) : (
@@ -333,7 +345,7 @@ function PaintSection({ record, isReadOnly, canManage, onPaintChange }: PreIntak
           )}
           {editable && paint.orderedAt && !paint.receivedAt && canUndo && (
             <Button type="button" size="sm" variant="ghost" onClick={() => void change("ordered", false)} disabled={busy !== null}>
-              {busy === "ordered" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {busy === "ordered" && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
               Deshacer
             </Button>
           )}
@@ -352,13 +364,13 @@ function PaintSection({ record, isReadOnly, canManage, onPaintChange }: PreIntak
           )}
           {editable && paint.orderedAt && !paint.receivedAt && (
             <Button type="button" size="sm" variant="outline" onClick={() => void change("received", true)} disabled={busy !== null}>
-              {busy === "received" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {busy === "received" && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
               Marcar pintura recibida
             </Button>
           )}
           {editable && paint.receivedAt && canUndo && (
             <Button type="button" size="sm" variant="ghost" onClick={() => void change("received", false)} disabled={busy !== null}>
-              {busy === "received" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {busy === "received" && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
               Deshacer
             </Button>
           )}
@@ -401,12 +413,11 @@ function PaintColorField({ saved, editable, onSave }: { saved: string; editable:
           placeholder="Ej. NH-731P Negro cristal"
           maxLength={60}
           disabled={!editable || busy}
-          className="bg-card"
           autoComplete="off"
         />
         {editable && (
-          <Button type="button" size="sm" variant="outline" className="h-10 shrink-0" onClick={() => void save()} disabled={!changed || busy}>
-            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          <Button type="button" variant="outline" className="shrink-0" onClick={() => void save()} disabled={!changed || busy}>
+            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
             Guardar
           </Button>
         )}
@@ -442,7 +453,7 @@ function PartsSection({ isReadOnly, canManage }: PreIntakeCardProps) {
                   onValueChange={(v) => setValue(`serviceItems.${index}.supplyStatus`, v as SupplyStatus, { shouldDirty: true })}
                   disabled={!editable}
                 >
-                  <SelectTrigger id={id} className="h-9 w-[130px] bg-card">
+                  <SelectTrigger id={id} className="h-9 w-36">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -475,6 +486,7 @@ function IntakeSection({
 }: PreIntakeCardProps & { pending: boolean }) {
   const { config } = useWorkshopConfig();
   const [open, setOpen] = useState(false);
+  const [withdrawFrom, setWithdrawFrom] = useState<ServiceRecord | null>(null);
   const editable = canManage && !isReadOnly;
   const proposed = record.status === "Agendado" && hasDeposit(record);
 
@@ -490,6 +502,8 @@ function IntakeSection({
         </div>
         {editable && (
           <ConfirmDialog
+            open={withdrawFrom !== null}
+            onOpenChange={(next) => setWithdrawFrom(next ? record : null)}
             triggerButton={
               <Button type="button" size="sm" variant="outline">
                 Retirar propuesta de ingreso
@@ -499,7 +513,7 @@ function IntakeSection({
             description="La orden vuelve a «Autorizado» y la cita se quita de la agenda y del portal del cliente. Después puedes proponer otra fecha."
             confirmText="Retirar propuesta"
             cancelText="Volver"
-            onConfirm={onWithdrawIntake}
+            onConfirm={() => onWithdrawIntake(withdrawFrom ?? record)}
           />
         )}
       </Section>
@@ -524,9 +538,14 @@ function IntakeSection({
           </ul>
         </div>
       )}
-      {ready && pending && <p className="text-sm text-amber-800">Guarda los cambios de la orden antes de proponer el ingreso.</p>}
+      {ready && pending && (
+        <p className="flex items-start gap-1.5 text-sm text-warning">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          Guarda los cambios de la orden antes de proponer el ingreso.
+        </p>
+      )}
       {editable && (
-        <Button type="button" size="sm" onClick={() => setOpen(true)} disabled={!ready || pending}>
+        <Button type="button" onClick={() => setOpen(true)} disabled={!ready || pending}>
           Proponer ingreso
         </Button>
       )}

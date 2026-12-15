@@ -14,8 +14,7 @@ import { FormField, FormItem } from "@/components/ui/form";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Trash2, Wrench } from "lucide-react";
+import { AlertCircle, Pencil, Trash2 } from "lucide-react";
 import { capitalizeWords, formatCurrency, cn } from "@/lib/utils";
 import type { ItemFormValues as InventoryItemFormValues } from "../../punto-de-venta/components/dialogs/item-dialog";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
@@ -24,53 +23,6 @@ import { useAuthContext } from "@/lib/contexts/auth-context";
 import { serviceAbilities } from "@/lib/service-permissions";
 import { round2, splitIva } from "@/lib/money";
 import { ServiceSuppliesArray } from "./ServiceSuppliesArray";
-import { Separator } from "@/components/ui/separator";
-
-// Pastel color palette rotating per work item index
-const CARD_PALETTES = [
-  { // 0 — amber
-    card: "bg-amber-50 border-amber-200",
-    header: "bg-amber-100/70",
-    badge: "bg-amber-200 text-amber-800",
-    icon: "text-amber-600",
-    accent: "text-amber-700",
-  },
-  { // 1 — sky
-    card: "bg-sky-50 border-sky-200",
-    header: "bg-sky-100/70",
-    badge: "bg-sky-200 text-sky-800",
-    icon: "text-sky-600",
-    accent: "text-sky-700",
-  },
-  { // 2 — emerald
-    card: "bg-emerald-50 border-emerald-200",
-    header: "bg-emerald-100/70",
-    badge: "bg-emerald-200 text-emerald-800",
-    icon: "text-emerald-600",
-    accent: "text-emerald-700",
-  },
-  { // 3 — violet
-    card: "bg-violet-50 border-violet-200",
-    header: "bg-violet-100/70",
-    badge: "bg-violet-200 text-violet-800",
-    icon: "text-violet-600",
-    accent: "text-violet-700",
-  },
-  { // 4 — rose
-    card: "bg-rose-50 border-rose-200",
-    header: "bg-rose-100/70",
-    badge: "bg-rose-200 text-rose-800",
-    icon: "text-rose-600",
-    accent: "text-rose-700",
-  },
-  { // 5 — orange
-    card: "bg-orange-50 border-orange-200",
-    header: "bg-orange-100/70",
-    badge: "bg-orange-200 text-orange-800",
-    icon: "text-orange-600",
-    accent: "text-orange-700",
-  },
-];
 
 const toNumber = (v: unknown): number => {
   if (typeof v === "number") return Number.isFinite(v) ? v : 0;
@@ -141,188 +93,164 @@ export function ServiceItemCard({
     [serviceTypes]
   );
 
-  const palette = CARD_PALETTES[serviceIndex % CARD_PALETTES.length];
+  const nameId = `service-type-${serviceIndex}`;
+  const itemNameId = `service-item-name-${serviceIndex}`;
+  const priceId = `service-price-${serviceIndex}`;
 
   return (
-    <Card className={cn(
-      "overflow-hidden border transition-all shadow-sm",
-      isCollapsed ? "shadow-xs" : "shadow-md",
-      palette.card
-    )}>
-      {/* Colored header strip */}
-      <div className={cn("px-4 py-3 flex justify-between items-center", palette.header)}>
-        <div className="flex items-center gap-3">
-          <div className={cn("flex items-center gap-2", palette.icon)}>
-            <Wrench className="h-4 w-4" />
-            <span className="font-black text-sm">
-              Trabajo #{serviceIndex + 1}
-            </span>
-          </div>
-          <Badge className={cn("text-[10px] font-bold border-0 shadow-none", palette.badge)}>
-            #{serviceIndex + 1}
-          </Badge>
-          {isCollapsed && (
-            <div className="text-sm border-l pl-3 ml-1 flex items-center gap-2">
-              <span className="font-semibold text-foreground">{String(itemNameStr || "Sin nombre")}</span>
-              <span className="text-muted-foreground">({String(serviceTypeStr || "Tipo no asig.")})</span>
-              {missingFields.length > 0 && (
-                <span className="text-xs font-semibold text-destructive">Falta {missingFields.join(" y ")}</span>
-              )}
-              <span className={cn("font-bold ml-2", palette.accent)}>{formatCurrency(toNumber(sellingPrice))}</span>
-            </div>
+    <Card className="p-4 sm:p-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 space-y-1">
+          <p className="type-eyebrow">Trabajo {serviceIndex + 1}</p>
+          <h4 className="break-words text-base font-bold leading-snug text-foreground">{String(itemNameStr || "Sin nombre")}</h4>
+          <p className="text-sm text-muted-foreground">{String(serviceTypeStr || "Tipo no asignado")}</p>
+          {isCollapsed && missingFields.length > 0 && (
+            <p className="inline-flex items-center gap-1 pt-1 text-xs font-semibold text-destructive">
+              <AlertCircle className="h-3.5 w-3.5" aria-hidden />
+              Falta {missingFields.join(" y ")}
+            </p>
           )}
+          <p className="pt-1.5">
+            <span className="type-figure text-xl text-foreground">{formatCurrency(toNumber(sellingPrice))}</span>
+          </p>
         </div>
-        <div className="flex items-center gap-1">
-          {isCollapsed && !isReadOnly && (
-             <Button
-               type="button"
-               variant="outline"
-               size="sm"
-               className="h-8"
-               onClick={onToggleCollapse}
-             >
-               Editar Trabajo
-             </Button>
-          )}
-          {!isCollapsed && !isReadOnly && onToggleCollapse && (
-             <Button
-               type="button"
-               variant="outline"
-               size="sm"
-               className="h-8 mr-2"
-               onClick={onToggleCollapse}
-             >
-               Minimizar
-             </Button>
-          )}
-          {!isReadOnly && (
+        {!isReadOnly && (
+          <div className="flex shrink-0 items-center gap-2">
+            {isCollapsed && (
+              <Button type="button" variant="outline" className="h-touch md:h-control" onClick={onToggleCollapse} aria-expanded={false}>
+                <Pencil className="mr-2 h-4 w-4" aria-hidden />
+                Editar trabajo
+              </Button>
+            )}
+            {!isCollapsed && onToggleCollapse && (
+              <Button type="button" variant="outline" className="h-touch md:h-control" onClick={onToggleCollapse} aria-expanded>
+                Minimizar
+              </Button>
+            )}
             <Button
               type="button"
               variant="ghost"
               size="icon"
-              className="h-8 w-8 text-destructive"
+              className="size-touch text-destructive hover:bg-destructive-soft hover:text-destructive md:size-control"
               onClick={() => removeServiceItem(serviceIndex)}
-              title="Eliminar Trabajo"
+              title="Eliminar trabajo"
+              aria-label={`Eliminar trabajo #${serviceIndex + 1}`}
             >
-              <Trash2 className="h-4 w-4" />
+              <Trash2 className="h-4 w-4" aria-hidden />
             </Button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {!isCollapsed && (
-        <div className="px-4 pb-4 pt-3">
-          <div className="grid grid-cols-1 md:grid-cols-[1fr_1.5fr_auto] gap-3 items-end mb-4 mt-2">
+        <div className="mt-4 space-y-4 border-t pt-4">
+          <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_9rem]">
             <FormField
               control={control}
-          name={`serviceItems.${serviceIndex}.name`}
-          render={({ field }) => (
-            <FormItem>
-              <Label className={cn(serviceItemErrors?.name && "text-destructive")}>Tipo de Servicio</Label>
-              <Select onValueChange={field.onChange} value={field.value ?? ""} disabled={isReadOnly}>
-                <SelectTrigger
-                  className={cn("bg-card", serviceItemErrors?.name && "border-destructive focus:ring-destructive")}
-                  aria-invalid={!!serviceItemErrors?.name}
-                >
-                  <SelectValue placeholder="Tipo..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {sortedServiceTypes.map((t) => (
-                    <SelectItem key={t.id} value={t.name}>{t.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {serviceItemErrors?.name?.message && (
-                <p className="text-xs font-medium text-destructive">{serviceItemErrors.name.message}</p>
+              name={`serviceItems.${serviceIndex}.name`}
+              render={({ field }) => (
+                <FormItem>
+                  <Label htmlFor={nameId} className={cn(serviceItemErrors?.name && "text-destructive")}>Tipo de servicio</Label>
+                  <Select onValueChange={field.onChange} value={field.value ?? ""} disabled={isReadOnly}>
+                    <SelectTrigger
+                      id={nameId}
+                      className={cn(serviceItemErrors?.name && "border-destructive")}
+                      aria-invalid={!!serviceItemErrors?.name}
+                    >
+                      <SelectValue placeholder="Tipo..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {sortedServiceTypes.map((t) => (
+                        <SelectItem key={t.id} value={t.name}>{t.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {serviceItemErrors?.name?.message && (
+                    <p className="text-xs font-medium text-destructive">{serviceItemErrors.name.message}</p>
+                  )}
+                </FormItem>
               )}
-            </FormItem>
-          )}
-        />
+            />
 
-        <FormField
-          control={control}
-          name={`serviceItems.${serviceIndex}.itemName`}
-          render={({ field }) => (
-            <FormItem>
-              <Label className={cn(serviceItemErrors?.itemName && "text-destructive")}>
-                Nombre del Servicio
-              </Label>
-              <Input
-                placeholder="Descripción específica..."
-                {...field}
-                disabled={isReadOnly}
-                onChange={(e) => field.onChange(capitalizeWords(e.target.value))}
-                className={cn(
-                  "bg-card",
-                  serviceItemErrors?.itemName && "border-destructive focus-visible:ring-destructive"
-                )}
-                aria-invalid={!!serviceItemErrors?.itemName}
-              />
-              {serviceItemErrors?.itemName?.message && (
-                <p className="text-xs font-medium text-destructive">{serviceItemErrors.itemName.message}</p>
+            <FormField
+              control={control}
+              name={`serviceItems.${serviceIndex}.itemName`}
+              render={({ field }) => (
+                <FormItem>
+                  <Label htmlFor={itemNameId} className={cn(serviceItemErrors?.itemName && "text-destructive")}>
+                    Nombre del servicio
+                  </Label>
+                  <Input
+                    placeholder="Descripción específica..."
+                    {...field}
+                    id={itemNameId}
+                    disabled={isReadOnly}
+                    onChange={(e) => field.onChange(capitalizeWords(e.target.value))}
+                    error={!!serviceItemErrors?.itemName}
+                  />
+                  {serviceItemErrors?.itemName?.message && (
+                    <p className="text-xs font-medium text-destructive">{serviceItemErrors.itemName.message}</p>
+                  )}
+                </FormItem>
               )}
-            </FormItem>
-          )}
-        />
+            />
 
-        <Controller
-          control={control}
-          name={`serviceItems.${serviceIndex}.sellingPrice`}
-          render={({ field }) => (
-            <FormItem className="w-36">
-              <Label>Precio Cliente</Label>
-              <Input
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                placeholder="0.00"
-                disabled={isReadOnly}
-                value={field.value ?? ""}
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  field.onChange(raw === "" ? null : parseFloat(raw));
-                }}
-                onBlur={field.onBlur}
-                className="bg-card"
-              />
-            </FormItem>
-          )}
-        />
-      </div>
-
-      <div>
-        <h5 className="text-sm font-medium mb-2">Insumos para este Servicio</h5>
-        <ServiceSuppliesArray
-          serviceIndex={serviceIndex}
-          control={control}
-          inventoryItems={inventoryItems}
-          onNewInventoryItemCreated={onNewInventoryItemCreated}
-          categories={categories}
-          suppliers={suppliers}
-          isReadOnly={isReadOnly}
-        />
-      </div>
-
-      <Separator className="my-4" />
-
-      <div className="text-sm space-y-1">
-        <div className="flex justify-between items-center font-semibold text-base">
-          <span>Total Trabajo:</span>
-          <span className="font-bold">{formatCurrency(sellingPrice as any)}</span>
-        </div>
-        {canViewCosts && (
-          <div className="flex justify-between items-center">
-            <span className="text-muted-foreground">Costo Insumos:</span>
-            <span className="font-medium text-red-600">-{formatCurrency(totalCostOfSupplies)}</span>
+            <Controller
+              control={control}
+              name={`serviceItems.${serviceIndex}.sellingPrice`}
+              render={({ field }) => (
+                <FormItem>
+                  <Label htmlFor={priceId}>Precio al cliente</Label>
+                  <Input
+                    id={priceId}
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    placeholder="0.00"
+                    disabled={isReadOnly}
+                    value={field.value ?? ""}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      field.onChange(raw === "" ? null : parseFloat(raw));
+                    }}
+                    onBlur={field.onBlur}
+                  />
+                </FormItem>
+              )}
+            />
           </div>
-        )}
-        {canViewProfit && (
-          <div className="flex justify-between items-center text-base pt-1 border-t">
-            <span className="font-semibold text-green-700">Utilidad (sin IVA):</span>
-            <span className="font-bold text-lg text-green-600">{formatCurrency(profit)}</span>
+
+          <div>
+            <h5 className="mb-2 text-sm font-semibold">Insumos para este servicio</h5>
+            <ServiceSuppliesArray
+              serviceIndex={serviceIndex}
+              control={control}
+              inventoryItems={inventoryItems}
+              onNewInventoryItemCreated={onNewInventoryItemCreated}
+              categories={categories}
+              suppliers={suppliers}
+              isReadOnly={isReadOnly}
+            />
           </div>
-        )}
-      </div>
+
+          <dl className="space-y-1 border-t pt-3 text-sm">
+            <div className="flex items-center justify-between gap-3 text-base font-semibold">
+              <dt>Total del trabajo</dt>
+              <dd className="type-figure text-lg">{formatCurrency(sellingPrice as any)}</dd>
+            </div>
+            {canViewCosts && (
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted-foreground">Costo de insumos</dt>
+                <dd className="tabular-nums text-muted-foreground">-{formatCurrency(totalCostOfSupplies)}</dd>
+              </div>
+            )}
+            {canViewProfit && (
+              <div className="flex items-center justify-between gap-3 border-t pt-1 text-base">
+                <dt className="font-semibold text-success">Utilidad (sin IVA)</dt>
+                <dd className="type-figure text-lg text-success">{formatCurrency(profit)}</dd>
+              </div>
+            )}
+          </dl>
         </div>
       )}
     </Card>

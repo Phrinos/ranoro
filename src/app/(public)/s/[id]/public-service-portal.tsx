@@ -28,7 +28,7 @@ const TicketPreviewModal = dynamic(
 
 type Notice = { kind: "success" | "error"; text: string };
 
-const VALUATION_INTRO = `Elige el día y la hora en que traerás tu vehículo: revisamos color y piezas y se deja el anticipo del ${Math.round(DEPOSIT_RATE * 100)} %.`;
+const VALUATION_INTRO = `Elige el día y la hora en que traerás tu vehículo: revisamos color y piezas y se deja el anticipo del ${Math.round(DEPOSIT_RATE * 100)}\u00a0%.`;
 
 /** Lo que pinta el ticket de 80 mm, tomado de la vista pública (sin teléfono ni pagos: el anticipo, por su importe). */
 function ticketServiceOf(view: PublicServiceView): ServiceRecord {
@@ -95,73 +95,54 @@ function SignatureModal({
 
   return (
     <Dialog open onOpenChange={(open) => !open && !isSaving && onClose()}>
-      <DialogContent className="sm:max-w-md w-[95vw] rounded-3xl p-0 overflow-hidden flex flex-col max-h-[90vh] shadow-2xl border-0">
-        <div
-          className={cn(
-            "relative p-5 pb-4 border-b",
-            isReception ? "bg-linear-to-b from-primary/10 to-white border-primary/10" : "bg-linear-to-b from-green-500/10 to-white border-green-500/10",
-          )}
-        >
-          <DialogTitle className={cn("text-xl font-black flex items-center gap-2.5", isReception ? "text-primary" : "text-green-700")}>
-            <span className={cn("p-2 rounded-xl shadow-xs", isReception ? "bg-primary/10 text-primary" : "bg-green-500/10 text-green-600")}>
-              {isReception ? <PenTool className="h-5 w-5" aria-hidden /> : <Key className="h-5 w-5" aria-hidden />}
+      <DialogContent className="flex max-h-11/12 w-11/12 flex-col gap-0 overflow-hidden rounded-lg p-0 sm:w-full sm:max-w-md">
+        <div className="border-b p-4 sm:p-5">
+          <DialogTitle className="flex items-center gap-2.5 pr-8">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-foreground" aria-hidden>
+              {isReception ? <PenTool className="h-4 w-4" /> : <Key className="h-4 w-4" />}
             </span>
             {isReception ? "Autorización de ingreso" : "Conformidad de entrega"}
           </DialogTitle>
-          <DialogDescription
-            className={cn(
-              "mt-3 p-3 rounded-xl border font-semibold text-xs leading-relaxed shadow-xs",
-              isReception ? "bg-amber-50/80 text-amber-900 border-amber-100/50" : "bg-blue-50/80 text-blue-900 border-blue-100/50",
-            )}
-          >
+          <DialogDescription className="mt-3 rounded-md border bg-muted p-3 text-xs font-medium leading-relaxed text-foreground">
             {statement}
           </DialogDescription>
         </div>
 
-        <div className="px-5 py-4 overflow-y-auto bg-white flex-1 flex flex-col gap-4">
-          <div className="bg-slate-50 border border-slate-100 rounded-2xl flex flex-col shadow-xs divide-y divide-slate-100">
-            <div className="p-3 px-4 flex items-center gap-3">
-              <div className="bg-white p-2.5 rounded-full border border-slate-200 shadow-xs shrink-0">
-                <CarIcon className="h-4 w-4 text-slate-500" aria-hidden />
-              </div>
-              <p className="flex-1 font-black text-slate-800 text-sm truncate uppercase">{service.vehicleIdentifier || "Vehículo"}</p>
+        <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-5">
+          <dl className="divide-y rounded-lg border">
+            <div className="flex items-center gap-3 px-4 py-3">
+              <dt>
+                <CarIcon className="h-4 w-4 text-subtle-foreground" aria-hidden />
+                <span className="sr-only">Vehículo</span>
+              </dt>
+              <dd className="min-w-0 flex-1 truncate text-sm font-bold uppercase">{service.vehicleIdentifier || "Vehículo"}</dd>
             </div>
-            <div className="p-3 px-4 flex items-center gap-3">
-              <div className="bg-white p-2.5 rounded-full border border-slate-200 shadow-xs shrink-0">
-                <User className="h-4 w-4 text-slate-400" aria-hidden />
-              </div>
-              <p className="flex-1 font-bold text-slate-800 text-sm truncate">{capitalizeWords(service.customerName) || "Cliente"}</p>
+            <div className="flex items-center gap-3 px-4 py-3">
+              <dt>
+                <User className="h-4 w-4 text-subtle-foreground" aria-hidden />
+                <span className="sr-only">Cliente</span>
+              </dt>
+              <dd className="min-w-0 flex-1 truncate text-sm font-semibold">{capitalizeWords(service.customerName) || "Cliente"}</dd>
             </div>
-          </div>
+          </dl>
 
-          <div className="border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50/50 relative overflow-hidden h-[190px] touch-none shadow-inner shrink-0">
-            <div className="absolute top-3 left-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest pointer-events-none">Área de firma</div>
+          <div className="relative h-48 shrink-0 touch-none overflow-hidden rounded-lg border-2 border-dashed border-border-strong bg-card">
+            <p className="type-eyebrow pointer-events-none absolute left-4 top-3">Área de firma</p>
             <SignatureCanvas ref={sigCanvas} penColor="#000" canvasProps={{ className: "w-full h-full cursor-crosshair", "aria-label": "Área de firma" }} />
           </div>
           {error && (
-            <p role="alert" className="text-sm font-medium text-destructive">
+            <p role="alert" className="flex items-center gap-2 text-sm font-medium text-destructive">
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
               {error}
             </p>
           )}
         </div>
 
-        <div className="p-5 border-t border-slate-100 bg-slate-50/50 flex justify-between gap-3 mt-auto">
-          <Button
-            variant="outline"
-            onClick={() => sigCanvas.current?.clear()}
-            disabled={isSaving}
-            className="w-1/3 rounded-xl h-12 shadow-xs bg-white hover:bg-slate-50 text-slate-600 font-bold"
-          >
-            <Eraser className="mr-2 h-4 w-4 text-slate-400" aria-hidden /> Limpiar
+        <div className="mt-auto flex justify-between gap-3 border-t p-4 sm:p-5">
+          <Button variant="outline" onClick={() => sigCanvas.current?.clear()} disabled={isSaving} className="h-touch w-1/3">
+            <Eraser className="mr-2 h-4 w-4" aria-hidden /> Limpiar
           </Button>
-          <Button
-            onClick={handleSave}
-            disabled={isSaving}
-            className={cn(
-              "w-2/3 rounded-xl h-12 text-white font-black shadow-md transition-all active:scale-[0.98]",
-              isReception ? "bg-primary hover:bg-primary/90" : "bg-green-600 hover:bg-green-700",
-            )}
-          >
+          <Button onClick={handleSave} disabled={isSaving} className="h-touch w-2/3">
             {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> : <Save className="mr-2 h-4 w-4" aria-hidden />}
             {isReception ? "Autorizar" : "Firmar"}
           </Button>
@@ -237,24 +218,32 @@ export function PublicServicePortal({
     if (ok) setSignatureType(null);
   };
 
+  // Fondo de página de la línea A: el layout de (public) todavía pinta el suyo.
   return (
-    <>
-      <main className="container mx-auto py-4 sm:py-8 print:max-w-none print:p-0">
+    <div className="min-h-screen bg-background text-foreground">
+      <main className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6 sm:py-10 print:max-w-none print:p-0">
         {notice && (
           <div
             role={notice.kind === "error" ? "alert" : "status"}
             className={cn(
-              "mb-6 flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm font-medium print:hidden",
-              notice.kind === "error" ? "border-red-200 bg-red-50 text-red-800" : "border-green-200 bg-green-50 text-green-800",
+              "mb-5 flex items-start gap-3 rounded-lg border px-4 py-3 text-sm font-medium print:hidden",
+              notice.kind === "error"
+                ? "border-destructive/25 bg-destructive-soft text-destructive"
+                : "border-success/25 bg-success-soft text-success",
             )}
           >
             {notice.kind === "error" ? (
-              <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden />
+              <AlertTriangle className="mt-px h-5 w-5 shrink-0" aria-hidden />
             ) : (
-              <CheckCircle className="h-5 w-5 shrink-0" aria-hidden />
+              <CheckCircle className="mt-px h-5 w-5 shrink-0" aria-hidden />
             )}
-            <p className="flex-1">{notice.text}</p>
-            <button type="button" onClick={() => setNotice(null)} className="shrink-0 rounded-full p-0.5 hover:bg-black/5" aria-label="Cerrar aviso">
+            <p className="flex-1 self-center">{notice.text}</p>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              className="-my-2.5 -mr-2.5 inline-flex size-touch shrink-0 items-center justify-center rounded-full transition-colors hover:bg-foreground/5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label="Cerrar aviso"
+            >
               <X className="h-4 w-4" aria-hidden />
             </button>
           </div>
@@ -316,6 +305,6 @@ export function PublicServicePortal({
       {isTicketOpen && (
         <TicketPreviewModal open onOpenChange={setIsTicketOpen} service={ticketServiceOf(service)} isPublicView />
       )}
-    </>
+    </div>
   );
 }

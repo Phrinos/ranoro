@@ -96,7 +96,7 @@ function ProposeIntakeForm({
   };
 
   return (
-    <DialogContent className="sm:max-w-md p-0">
+    <DialogContent className="max-h-[90dvh] overflow-y-auto p-0 sm:max-w-md">
       <DialogHeader className="p-6 pb-4">
         <DialogTitle>Proponer ingreso</DialogTitle>
         <DialogDescription>
@@ -148,7 +148,7 @@ function ProposeIntakeForm({
           Cancelar
         </Button>
         <Button type="button" onClick={() => void submit()} disabled={!selectedDay || !selectedTime || busy}>
-          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
           Proponer ingreso
         </Button>
       </DialogFooter>

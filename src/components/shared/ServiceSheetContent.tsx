@@ -2,32 +2,39 @@
 // Hoja de la orden que ve el cliente en /s/[id] (Corte 12). Recibe solo la vista en lista blanca de la copia pública
 // (PublicServiceView) y la configuración del taller que leyó el servidor: no abre Firestore ni descarga íconos de
 // terceros. Las acciones (agendar, confirmar, cancelar, firmar) las hace la página y vuelve a pedir la orden.
+// Línea visual A clara (D11, Corte 16); impresa en carta sale en blanco y negro (PRINT_SHEET).
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
   AlertTriangle,
   Ban,
   CalendarCheck,
+  CalendarClock,
   CalendarDays,
-  Car as CarIcon,
+  Camera,
   CheckCircle,
-  Circle,
+  ClipboardCheck,
   FileJson,
+  FileText,
   Loader2,
   MapPin,
   MessageCircle,
+  Package,
   Receipt,
   Signature,
-  User,
+  Wrench,
+  type LucideIcon,
 } from "lucide-react";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { FacebookIcon, InstagramIcon } from "@/components/shared/social-icons";
+import { StageRail } from "@/components/orders/stage-rail";
+import { PromiseMeter } from "@/components/orders/promise";
 import { BUSINESS, PROMO, formatPhoneDisplay, normalizePhone, toWaMe } from "@/lib/constants/business";
 import {
   DEPOSIT_TERMS,
@@ -54,7 +61,7 @@ import {
   depositShown,
   type BodyworkPhase,
 } from "@/lib/bodywork-flow";
-import { formatDayKey, formatMx, isDayKey, parseAnyDate } from "@/lib/date-mx";
+import { formatMx, isDayKey, parseAnyDate } from "@/lib/date-mx";
 import { round2, splitIva } from "@/lib/money";
 import type {
   PublicPhotoReport,
@@ -65,6 +72,7 @@ import type {
   PublicServiceView,
 } from "@/lib/public-service";
 import { displayServiceFolio } from "@/lib/service-folio";
+import { promiseStatus } from "@/lib/service-promise";
 import { capitalizeWords, cn, formatCurrency, formatNumber, getStatusInfo, normalizeDataUrl } from "@/lib/utils";
 import { workshopMapsUrl } from "@/lib/workshop/config";
 
@@ -78,11 +86,27 @@ const formatInstant = (value: string | undefined, pattern: string): string | nul
 };
 
 const DATE_LONG = "d 'de' MMMM 'de' yyyy";
-const DEPOSIT_PERCENT = `${Math.round(DEPOSIT_RATE * 100)} %`;
+// Espacio duro: «50 %» no se parte en dos renglones.
+const DEPOSIT_PERCENT = `${Math.round(DEPOSIT_RATE * 100)}\u00a0%`;
 
 // Impresión en carta, en blanco y negro. globals.css solo deja ver `.printable-content` al imprimir.
 const PRINT_SHEET =
   "printable-content print:bg-white print:text-black print:**:text-black! print:**:bg-transparent! print:**:bg-none! print:**:shadow-none! print:**:border-neutral-300!";
+
+// Tarjetas planas de la línea A (sin sombra).
+const CARD = "rounded-lg border bg-card text-card-foreground";
+// Botones de acción del portal: 44 px en móvil (se tocan con el dedo), 40 px desde sm.
+const TOUCH_ACTION = "w-full min-h-touch sm:w-auto sm:min-h-0";
+
+// El estado de la promesa depende de la hora del navegador: se calcula solo después de hidratar, para que el HTML del
+// servidor y el primer render del cliente sean iguales.
+const subscribeNothing = () => () => {};
+const useHydrated = (): boolean =>
+  useSyncExternalStore(
+    subscribeNothing,
+    () => true,
+    () => false,
+  );
 
 /** El total de la hoja: la suma de las partidas, o el total de la orden si no trae partidas. */
 const orderTotal = (service: PublicServiceView): number => {
@@ -129,81 +153,80 @@ const splitIdentifier = (identifier?: string) => {
   return { title, plate };
 };
 
-function SheetHeader({ service, workshop }: { service: PublicServiceView; workshop: PublicWorkshop }) {
+/** Encabezado de la hoja: taller y folio arriba; el vehículo como título, con cliente y placas debajo. */
+function SheetHeader({
+  service,
+  workshop,
+  showMechanical,
+}: {
+  service: PublicServiceView;
+  workshop: PublicWorkshop;
+  showMechanical: boolean;
+}) {
   const createdAt = formatInstant(service.serviceDate, "dd 'de' MMMM 'de' yyyy");
-  return (
-    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-4">
-      <div className="relative w-[180px] h-[60px]">
-        {workshop.logoUrl ? (
-          <Image
-            src={workshop.logoUrl}
-            unoptimized={skipOptimizer(workshop.logoUrl)}
-            alt={`Logotipo de ${workshop.name}`}
-            fill
-            style={{ objectFit: "contain", objectPosition: "left" }}
-            sizes="180px"
-            priority
-          />
-        ) : (
-          <div className="text-2xl font-black text-slate-800 tracking-tighter">{workshop.name}</div>
-        )}
-      </div>
-      <div className="text-left sm:text-right bg-white px-4 py-2 rounded-xl shadow-xs border border-slate-100 flex flex-col items-start sm:items-end">
-        <p className="text-xs uppercase tracking-widest text-slate-400 font-bold mb-0.5">Orden de servicio</p>
-        <p className="font-black text-xl text-slate-800 leading-none">{displayServiceFolio(service)}</p>
-        {createdAt && <p className="text-xs text-slate-500 mt-1.5 font-medium">{createdAt}</p>}
-      </div>
-    </div>
-  );
-}
-
-function ClientInfo({ service, showMechanical }: { service: PublicServiceView; showMechanical: boolean }) {
   const customerName = capitalizeWords(service.customerName);
   const { title, plate } = splitIdentifier(service.vehicleIdentifier);
   const mileage = showMechanical && typeof service.mileage === "number" ? service.mileage : null;
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 print:grid-cols-2 gap-4">
-      <div className="bg-white rounded-2xl p-5 shadow-xs border border-slate-100 flex items-start gap-4">
-        <div className="bg-slate-50 p-3 rounded-full text-slate-400 shrink-0 border border-slate-100">
-          <User className="w-6 h-6" aria-hidden />
+    <header className="space-y-5 sm:space-y-6">
+      <div className="flex items-start justify-between gap-4">
+        <div className="relative h-12 w-36 shrink-0 sm:h-15 sm:w-45 print:grayscale">
+          {workshop.logoUrl ? (
+            <Image
+              src={workshop.logoUrl}
+              unoptimized={skipOptimizer(workshop.logoUrl)}
+              alt={`Logotipo de ${workshop.name}`}
+              fill
+              style={{ objectFit: "contain", objectPosition: "left" }}
+              sizes="180px"
+              priority
+            />
+          ) : (
+            <p className="text-xl font-bold leading-tight tracking-tight">{workshop.name}</p>
+          )}
         </div>
-        <div className="flex-1">
-          <p className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-0.5">Cliente</p>
-          <p className="font-bold text-slate-800 text-lg leading-tight">{customerName || "Cliente"}</p>
-        </div>
-      </div>
-
-      <div className="bg-white rounded-2xl p-5 shadow-xs border border-slate-100 flex items-start gap-4">
-        <div className="bg-slate-50 p-3 rounded-full text-slate-400 shrink-0 border border-slate-100">
-          <CarIcon className="w-6 h-6" aria-hidden />
-        </div>
-        <div className="flex-1">
-          <p className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-0.5">Vehículo</p>
-          <p className="font-bold text-slate-800 text-lg leading-tight">{title || "Vehículo"}</p>
-          <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-            <Badge variant="outline" className="text-xs font-semibold bg-slate-50 text-slate-600">
-              {plate ?? "Sin placas"}
-            </Badge>
-            {mileage !== null && (
-              <span className="text-xs font-medium text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded-md">
-                {formatNumber(mileage)} km
-              </span>
-            )}
-          </div>
+        <div className="flex min-w-0 flex-col items-end text-right">
+          <p className="type-eyebrow">Orden de servicio</p>
+          <p className="type-figure mt-0.5 text-xl sm:text-2xl">{displayServiceFolio(service)}</p>
+          {createdAt && <p className="mt-1 text-xs text-muted-foreground">{createdAt}</p>}
         </div>
       </div>
-    </div>
+      <div>
+        <h1 className="type-display break-words text-2xl sm:text-3xl">{title || "Tu orden"}</h1>
+        <p className="mt-1.5 flex flex-wrap gap-x-2 text-sm text-muted-foreground sm:text-base">
+          <span className="font-medium text-foreground">{customerName || "Cliente"}</span>
+          <span aria-hidden>·</span>
+          <span>{plate ? `Placas ${plate}` : "Sin placas"}</span>
+          {mileage !== null && (
+            <>
+              <span aria-hidden>·</span>
+              <span className="tabular-nums">{formatNumber(mileage)} km</span>
+            </>
+          )}
+        </p>
+      </div>
+    </header>
   );
 }
+
+/** Cómo se pinta el estado: un ícono en su tono suave; nunca un fondo de color en toda la tarjeta. */
+type StatusTone = "neutral" | "waiting" | "success" | "info" | "destructive";
+
+const STATUS_TONE_CLASSES: Record<StatusTone, string> = {
+  neutral: "bg-muted text-muted-foreground",
+  waiting: "bg-warning-soft text-warning",
+  success: "bg-success-soft text-success",
+  info: "bg-info-soft text-info",
+  destructive: "bg-destructive-soft text-destructive",
+};
 
 type StatusCardInfo = {
   title: string;
   description: string | null;
   badge: { text: string; variant: NonNullable<BadgeProps["variant"]> } | null;
-  cardClass: string;
-  titleClass: string;
-  descClass: string;
+  tone: StatusTone;
+  icon: LucideIcon;
 };
 
 function statusCardInfo(service: PublicServiceView, isBodywork: boolean, phase: BodyworkPhase | null): StatusCardInfo {
@@ -217,17 +240,15 @@ function statusCardInfo(service: PublicServiceView, isBodywork: boolean, phase: 
       title: "Cancelado",
       description: "Esta orden o su cita fue cancelada.",
       badge: { text: "Cancelado", variant: "destructive" },
-      cardClass: "bg-red-50 border-red-200",
-      titleClass: "text-red-800",
-      descClass: "text-red-700",
+      tone: "destructive",
+      icon: Ban,
     };
   }
   if (status === "Agendado") {
     const confirmed = service.appointmentStatus === "Confirmada";
     const tone = {
-      cardClass: confirmed ? "bg-green-50 border-green-200" : "bg-yellow-50 border-yellow-200",
-      titleClass: confirmed ? "text-green-800" : "text-yellow-800",
-      descClass: confirmed ? "text-green-700" : "text-yellow-700",
+      tone: (confirmed ? "success" : "waiting") as StatusTone,
+      icon: confirmed ? CalendarCheck : CalendarClock,
     };
     if (isIntakePhase(phase)) {
       return {
@@ -252,9 +273,8 @@ function statusCardInfo(service: PublicServiceView, isBodywork: boolean, phase: 
       title: BODYWORK_PHASE_LABELS.authorized,
       description: "Te propondremos aquí la fecha de ingreso de tu vehículo para que la confirmes.",
       badge: { text: "Autorizada", variant: "success" },
-      cardClass: "bg-indigo-50 border-indigo-200",
-      titleClass: "text-indigo-800",
-      descClass: "text-indigo-700",
+      tone: "info",
+      icon: Package,
     };
   }
   if (status === "En Taller") {
@@ -263,9 +283,8 @@ function statusCardInfo(service: PublicServiceView, isBodywork: boolean, phase: 
       title: "Tu vehículo está en el taller",
       description: reception ? `Ingresó el ${reception}` : null,
       badge: isBodywork ? null : { text: inShop.label, variant: inShop.color },
-      cardClass: "bg-blue-50 border-blue-200",
-      titleClass: "text-blue-800",
-      descClass: "text-blue-700",
+      tone: "info",
+      icon: Wrench,
     };
   }
   if (status === "Entregado") {
@@ -273,81 +292,51 @@ function statusCardInfo(service: PublicServiceView, isBodywork: boolean, phase: 
       title: "Vehículo entregado",
       description: [reception && `Ingresó: ${reception}`, delivery && `Entregado: ${delivery}`].filter(Boolean).join(" · ") || null,
       badge: { text: "Entregado", variant: "success" },
-      cardClass: "bg-green-50 border-green-200",
-      titleClass: "text-green-800",
-      descClass: "text-green-700",
+      tone: "success",
+      icon: CheckCircle,
     };
   }
   return {
     title: "Cotización",
     description: null,
     badge: null,
-    cardClass: "bg-muted/50",
-    titleClass: "text-foreground",
-    descClass: "text-muted-foreground",
+    tone: "neutral",
+    icon: FileText,
   };
 }
 
-/** Línea de progreso de las etapas de carrocería (D27). */
+// Bloques dentro de la tarjeta de estado, separados por una línea.
+const STATUS_SECTION = "mt-5 border-t pt-5";
+
+/** Etapas de carrocería (D27): el texto «Etapa N de 10» y la línea de las diez etapas. */
 function BodyworkProgress({ stageId }: { stageId: string }) {
   const current = stageNumber(stageId);
   const stage = getBodyworkStage(stageId);
   if (!stage || current === 0) return null;
-  const total = BODYWORK_STAGES.length;
   return (
-    <div className="mt-5 text-left">
-      <p className="text-sm font-semibold text-blue-900">
-        Etapa {current} de {total}: {stage.label}
+    <div className={STATUS_SECTION}>
+      <p className="text-sm font-semibold">
+        Etapa {current} de {BODYWORK_STAGES.length}: {stage.label}
       </p>
-      <div
-        className="mt-2 h-2 w-full rounded-full bg-blue-100 overflow-hidden print:hidden"
-        role="progressbar"
-        aria-valuemin={1}
-        aria-valuemax={total}
-        aria-valuenow={current}
-        aria-valuetext={`Etapa ${current} de ${total}: ${stage.label}`}
-      >
-        <div className="h-full bg-blue-600 transition-all" style={{ width: `${(current / total) * 100}%` }} />
-      </div>
-      <ol className="mt-4 grid grid-cols-2 sm:grid-cols-5 gap-x-3 gap-y-2">
-        {BODYWORK_STAGES.map((s, index) => {
-          const done = index + 1 < current;
-          const active = index + 1 === current;
-          return (
-            <li
-              key={s.id}
-              className={cn(
-                "flex items-center gap-1.5 text-xs",
-                active ? "font-bold text-blue-900" : done ? "text-blue-800" : "text-slate-400",
-              )}
-              aria-current={active ? "step" : undefined}
-            >
-              {done ? (
-                <CheckCircle className="h-3.5 w-3.5 shrink-0 text-blue-600" aria-hidden />
-              ) : (
-                <Circle className={cn("h-3.5 w-3.5 shrink-0", active ? "fill-blue-600 text-blue-600 print:fill-black" : "")} aria-hidden />
-              )}
-              {s.label}
-            </li>
-          );
-        })}
-      </ol>
+      <StageRail stageId={stageId} className="mt-3" />
     </div>
   );
 }
 
 /** Fecha compromiso (D8): se fija cuando el vehículo ingresa al taller; el aviso repite los días hábiles con que se calculó. */
-function PromiseNotice({ service }: { service: PublicServiceView }) {
+function PromiseNotice({ service, closedDates }: { service: PublicServiceView; closedDates?: readonly string[] }) {
+  const hydrated = useHydrated();
   if (!isDayKey(service.promisedDeliveryDate)) return null;
   const days = service.promisedBusinessDays ?? PROMO.maxBusinessDays;
+  const status = hydrated ? promiseStatus(service, new Date(), { closures: closedDates }) : null;
   return (
-    <div className="mt-5 rounded-xl border border-slate-200 bg-white/80 px-4 py-3 text-left">
-      <p className="text-xs font-bold uppercase tracking-widest text-slate-500">Fecha compromiso de entrega</p>
-      <p className="mt-0.5 text-base font-bold text-slate-800 first-letter:uppercase">
-        {formatDayKey(service.promisedDeliveryDate, "EEEE d 'de' MMMM 'de' yyyy")}
-      </p>
-      <p className="mt-0.5 text-xs text-slate-500">{days} días hábiles desde el ingreso de tu vehículo.</p>
-    </div>
+    <PromiseMeter
+      className={STATUS_SECTION}
+      dateKey={service.promisedDeliveryDate}
+      businessDays={days}
+      status={status}
+      note={`${days} días hábiles desde el ingreso de tu vehículo.`}
+    />
   );
 }
 
@@ -357,37 +346,38 @@ function DepositNotice({ service }: { service: PublicServiceView }) {
   if (deposit <= 0) return null;
   const paidAt = formatInstant(service.depositPaidAt, DATE_LONG);
   return (
-    <div className="mt-5 rounded-xl border border-slate-200 bg-white/80 px-4 py-3 text-left">
-      <dl className="space-y-1 text-sm">
-        <div className="flex flex-wrap justify-between gap-x-4">
-          <dt className="text-slate-600">Anticipo recibido</dt>
-          <dd className="font-bold text-slate-800">
-            {formatCurrency(deposit)}
-            {paidAt && <span className="font-medium text-slate-500"> ({paidAt})</span>}
+    <div className={STATUS_SECTION}>
+      <dl className="grid gap-3 text-sm sm:grid-cols-2 sm:gap-6 print:grid-cols-2">
+        <div>
+          <dt className="type-eyebrow">Anticipo recibido</dt>
+          <dd className="mt-1">
+            <span className="type-figure text-xl">{formatCurrency(deposit)}</span>
+            {paidAt && <span className="block text-xs text-muted-foreground">({paidAt})</span>}
           </dd>
         </div>
-        <div className="flex flex-wrap justify-between gap-x-4">
-          <dt className="text-slate-600">Saldo al entregar</dt>
-          <dd className="font-bold text-slate-800">{formatCurrency(round2(orderTotal(service) - deposit))}</dd>
+        <div>
+          <dt className="type-eyebrow">Saldo al entregar</dt>
+          <dd className="type-figure mt-1 text-xl">{formatCurrency(round2(orderTotal(service) - deposit))}</dd>
         </div>
       </dl>
-      <p className="mt-2 text-xs text-slate-500 leading-relaxed">{DEPOSIT_TERMS.short}</p>
+      <p className="mt-3 text-xs leading-relaxed text-subtle-foreground">{DEPOSIT_TERMS.short}</p>
     </div>
   );
 }
 
 /** Cotización y valoración de carrocería: lo que se deja de anticipo en la valoración (D30), estimado sobre el total. */
-function DepositEstimate({ service }: { service: PublicServiceView }) {
+function DepositEstimate({ service, className }: { service: PublicServiceView; className?: string }) {
   const estimate = depositAmountFor(orderTotal(service));
   return (
-    <div className="mt-5 rounded-xl border border-slate-200 bg-white/80 px-4 py-3 text-left">
-      <p className="text-sm font-semibold text-slate-800">Revisamos color y piezas; se deja anticipo del {DEPOSIT_PERCENT}.</p>
+    <div className={className}>
+      <p className="text-sm font-semibold">Revisamos color y piezas; se deja anticipo del {DEPOSIT_PERCENT}.</p>
       {estimate > 0 && (
-        <p className="mt-1 text-sm text-slate-600">
-          Anticipo estimado: <span className="font-bold text-slate-800">{formatCurrency(estimate)}</span>
-        </p>
+        <dl className="mt-2 flex flex-wrap items-baseline gap-x-3 text-sm">
+          <dt className="text-muted-foreground">Anticipo estimado:</dt>
+          <dd className="type-figure text-lg">{formatCurrency(estimate)}</dd>
+        </dl>
       )}
-      <p className="mt-2 text-xs text-slate-500 leading-relaxed">{DEPOSIT_TERMS.short}</p>
+      <p className="mt-2 text-xs leading-relaxed text-subtle-foreground">{DEPOSIT_TERMS.short}</p>
     </div>
   );
 }
@@ -397,19 +387,24 @@ function StatusCard({
   isBodywork,
   phase,
   showMechanical,
+  closedDates,
   isBusy,
   onConfirmClick,
   onCancelAppointment,
   onScheduleClick,
+  children,
 }: {
   service: PublicServiceView;
   isBodywork: boolean;
   phase: BodyworkPhase | null;
   showMechanical: boolean;
+  closedDates?: readonly string[];
   isBusy: boolean;
   onConfirmClick?: () => void;
   onCancelAppointment?: () => void;
   onScheduleClick?: () => void;
+  /** Lo que la hoja agrega al pie de la tarjeta (la invitación a agendar de una cotización). */
+  children?: React.ReactNode;
 }) {
   const info = statusCardInfo(service, isBodywork, phase);
   const status = service.status ?? "";
@@ -423,92 +418,102 @@ function StatusCard({
   const showDeposit = status === "Autorizado" || (isScheduled && isIntake);
   const nextServiceDate = showMechanical && status === "Entregado" ? formatInstant(service.nextServiceInfo?.date, "dd 'de' MMMM 'de' yyyy") : null;
   const nextServiceMileage = service.nextServiceInfo?.mileage;
+  const StatusIcon = info.icon;
 
   return (
     <>
-      <div className={cn("rounded-2xl p-6 md:p-8 text-center shadow-xs border overflow-hidden relative print:break-inside-avoid", info.cardClass)}>
-        <h2 className={cn("text-sm md:text-base font-black tracking-widest uppercase mb-1", info.titleClass)}>{info.title}</h2>
-        {info.description && (
-          <p className={cn("font-medium text-sm md:text-base first-letter:uppercase", info.descClass)}>{info.description}</p>
-        )}
-        {info.badge && (
-          <div className="mt-4 inline-block">
-            <Badge variant={info.badge.variant} className="text-sm px-4 py-1.5 shadow-xs">
-              {info.badge.text}
-            </Badge>
+      <section aria-labelledby="estado-orden" className={cn(CARD, "p-4 sm:p-5 print:break-inside-avoid")}>
+        <div className="flex items-start gap-3 sm:gap-4">
+          <span
+            className={cn("flex size-10 shrink-0 items-center justify-center rounded-full", STATUS_TONE_CLASSES[info.tone])}
+            aria-hidden
+          >
+            <StatusIcon className="size-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <p className="type-eyebrow">Estado de tu orden</p>
+              {info.badge && <Badge variant={info.badge.variant}>{info.badge.text}</Badge>}
+            </div>
+            <h2 id="estado-orden" className="mt-1 text-xl font-bold leading-tight tracking-tight sm:text-2xl">
+              {info.title}
+            </h2>
+            {info.description && (
+              <p className="mt-1 text-sm text-muted-foreground first-letter:uppercase sm:text-base">{info.description}</p>
+            )}
           </div>
-        )}
-        {stageId && <BodyworkProgress stageId={stageId} />}
-        {showPromise && <PromiseNotice service={service} />}
-        {isBodywork && showDeposit && <DepositNotice service={service} />}
-        {isScheduled && phase === "valuation" && <DepositEstimate service={service} />}
-      </div>
-      {isScheduled && (onCancelAppointment || onReschedule || (isPending && onConfirmClick)) && (
-        <div className="flex justify-center items-center gap-4 flex-wrap mt-6 print:hidden">
-          {onCancelAppointment &&
-            (isIntake ? (
-              <ConfirmDialog
-                triggerButton={
-                  <Button variant="destructive" disabled={isBusy}>
-                    <Ban className="mr-2 h-4 w-4" aria-hidden />
-                    Rechazar esta fecha
-                  </Button>
-                }
-                title="¿Rechazar esta fecha de ingreso?"
-                description="El taller te propondrá otra fecha de ingreso. Tu orden sigue autorizada y tu anticipo se conserva."
-                confirmText="Sí, rechazar fecha"
-                cancelText="No, conservarla"
-                onConfirm={onCancelAppointment}
-                isLoading={isBusy}
-              />
-            ) : (
-              <ConfirmDialog
-                triggerButton={
-                  <Button variant="destructive" disabled={isBusy}>
-                    <Ban className="mr-2 h-4 w-4" aria-hidden />
-                    Cancelar cita
-                  </Button>
-                }
-                title="¿Cancelar tu cita?"
-                description="Tu orden vuelve a cotización. Puedes agendar otra cita cuando quieras."
-                confirmText="Sí, cancelar cita"
-                cancelText="No, conservarla"
-                onConfirm={onCancelAppointment}
-                isLoading={isBusy}
-              />
-            ))}
-          {onReschedule && (
-            <Button variant="outline" onClick={onReschedule} disabled={isBusy}>
-              <CalendarDays className="mr-2 h-4 w-4" aria-hidden />
-              Cambiar fecha
-            </Button>
-          )}
-          {isPending && onConfirmClick && (
-            <Button onClick={onConfirmClick} size="lg" disabled={isBusy} className="bg-green-600 hover:bg-green-700">
-              {isBusy ? (
-                <Loader2 className="mr-2 h-5 w-5 animate-spin" aria-hidden />
-              ) : (
-                <CheckCircle className="mr-2 h-5 w-5" aria-hidden />
-              )}
-              {isIntake ? "Confirmar ingreso" : "Confirmar mi cita"}
-            </Button>
-          )}
         </div>
-      )}
-      {nextServiceDate && (
-        <div className="mt-4 bg-linear-to-r from-red-50 to-white border border-red-100 rounded-2xl p-5 text-center shadow-xs relative overflow-hidden">
-          <div className="absolute top-0 left-0 w-1 bg-red-500 h-full" />
-          <div className="flex items-center justify-center gap-2 text-red-600 mb-1">
-            <CalendarCheck className="h-5 w-5" aria-hidden />
-            <h3 className="font-bold tracking-widest text-sm md:text-base uppercase">Próximo servicio</h3>
+        {stageId && <BodyworkProgress stageId={stageId} />}
+        {showPromise && <PromiseNotice service={service} closedDates={closedDates} />}
+        {isBodywork && showDeposit && <DepositNotice service={service} />}
+        {isScheduled && phase === "valuation" && <DepositEstimate service={service} className={STATUS_SECTION} />}
+        {isScheduled && (onCancelAppointment || onReschedule || (isPending && onConfirmClick)) && (
+          <div className={cn(STATUS_SECTION, "flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end print:hidden")}>
+            {onCancelAppointment &&
+              (isIntake ? (
+                <ConfirmDialog
+                  triggerButton={
+                    <Button variant="destructive" disabled={isBusy} className={TOUCH_ACTION}>
+                      <Ban className="mr-2 h-4 w-4" aria-hidden />
+                      Rechazar esta fecha
+                    </Button>
+                  }
+                  title="¿Rechazar esta fecha de ingreso?"
+                  description="El taller te propondrá otra fecha de ingreso. Tu orden sigue autorizada y tu anticipo se conserva."
+                  confirmText="Sí, rechazar fecha"
+                  cancelText="No, conservarla"
+                  onConfirm={onCancelAppointment}
+                  isLoading={isBusy}
+                />
+              ) : (
+                <ConfirmDialog
+                  triggerButton={
+                    <Button variant="destructive" disabled={isBusy} className={TOUCH_ACTION}>
+                      <Ban className="mr-2 h-4 w-4" aria-hidden />
+                      Cancelar cita
+                    </Button>
+                  }
+                  title="¿Cancelar tu cita?"
+                  description="Tu orden vuelve a cotización. Puedes agendar otra cita cuando quieras."
+                  confirmText="Sí, cancelar cita"
+                  cancelText="No, conservarla"
+                  onConfirm={onCancelAppointment}
+                  isLoading={isBusy}
+                />
+              ))}
+            {onReschedule && (
+              <Button variant="outline" onClick={onReschedule} disabled={isBusy} className={TOUCH_ACTION}>
+                <CalendarDays className="mr-2 h-4 w-4" aria-hidden />
+                Cambiar fecha
+              </Button>
+            )}
+            {isPending && onConfirmClick && (
+              <Button onClick={onConfirmClick} disabled={isBusy} className={TOUCH_ACTION}>
+                {isBusy ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+                ) : (
+                  <CheckCircle className="mr-2 h-4 w-4" aria-hidden />
+                )}
+                {isIntake ? "Confirmar ingreso" : "Confirmar mi cita"}
+              </Button>
+            )}
           </div>
-          <p className="text-slate-700 font-semibold mt-1">
+        )}
+        {children}
+      </section>
+      {nextServiceDate && (
+        <section aria-labelledby="proximo-servicio" className={cn(CARD, "p-4 sm:p-5 print:break-inside-avoid")}>
+          <h2 id="proximo-servicio" className="type-eyebrow flex items-center gap-1.5">
+            <CalendarCheck className="h-4 w-4" aria-hidden />
+            Próximo servicio
+          </h2>
+          <p className="mt-1.5 font-semibold">
             Fecha sugerida: {nextServiceDate}
             {typeof nextServiceMileage === "number" && (
-              <span className="text-slate-500 ml-1">/ a los {formatNumber(nextServiceMileage)} km</span>
+              <span className="ml-1 font-normal text-muted-foreground">/ a los {formatNumber(nextServiceMileage)} km</span>
             )}
           </p>
-        </div>
+        </section>
       )}
     </>
   );
@@ -517,87 +522,91 @@ function StatusCard({
 function SheetFooter({ service, workshop }: { service: PublicServiceView; workshop: PublicWorkshop }) {
   const whatsappUrl = toWaMe(workshop.whatsapp);
   const phone = normalizePhone(workshop.phone) ? formatPhoneDisplay(workshop.phone) : null;
-  const linkClass = "p-2 rounded-full text-slate-600 hover:bg-muted hover:text-slate-900";
+  const iconLinkClass =
+    "inline-flex size-touch items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
+  const textLinkClass =
+    "inline-flex min-h-touch items-center font-medium text-muted-foreground transition-colors hover:text-foreground hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring rounded-sm";
   return (
-    <div className="space-y-4">
-      <div className="bg-white rounded-3xl shadow-xs border border-slate-100 print:break-inside-avoid">
-        <div className="p-6 md:p-8 grid grid-cols-1 md:grid-cols-2 print:grid-cols-2 gap-8 items-center">
-          <div className="flex flex-col items-center text-center">
-            {service.serviceAdvisorSignatureDataUrl && (
-              <div className="relative w-40 h-16 shrink-0">
-                <Image
-                  src={normalizeDataUrl(service.serviceAdvisorSignatureDataUrl)}
-                  alt="Firma del asesor"
-                  fill
-                  style={{ objectFit: "contain" }}
-                  sizes="160px"
-                  unoptimized
-                />
-              </div>
-            )}
-            <div className="mt-2">
-              <p className="font-bold text-sm leading-tight">{capitalizeWords(service.serviceAdvisorName) || "Asesor de servicio"}</p>
-              <p className="text-xs text-muted-foreground">Asesor de servicio</p>
+    <footer className={cn(CARD, "p-4 sm:p-6 print:break-inside-avoid")}>
+      <div className="grid grid-cols-1 items-center gap-6 md:grid-cols-2 md:gap-8 print:grid-cols-2">
+        <div className="flex flex-col items-center text-center">
+          {service.serviceAdvisorSignatureDataUrl && (
+            <div className="relative h-16 w-40 shrink-0">
+              <Image
+                src={normalizeDataUrl(service.serviceAdvisorSignatureDataUrl)}
+                alt="Firma del asesor"
+                fill
+                style={{ objectFit: "contain" }}
+                sizes="160px"
+                unoptimized
+              />
             </div>
+          )}
+          <div className="mt-2">
+            <p className="text-sm font-bold leading-tight">{capitalizeWords(service.serviceAdvisorName) || "Asesor de servicio"}</p>
+            <p className="text-xs text-muted-foreground">Asesor de servicio</p>
           </div>
-          <div className="text-center md:text-left">
-            {workshop.footerLine1 && <p className="font-semibold text-lg">{workshop.footerLine1}</p>}
-            {workshop.footerLine2 && <p className="text-muted-foreground">{workshop.footerLine2}</p>}
-            <address className="mt-3 not-italic text-sm text-slate-600 leading-relaxed">
-              <span className="block font-semibold text-slate-800">{workshop.name}</span>
-              {[workshop.addressLine1, workshop.addressLine2, workshop.cityState].filter(Boolean).join(", ")}
-              {phone && (
-                <span className="block">
-                  Tel. <a className="hover:underline" href={`tel:+${normalizePhone(workshop.phone)}`}>{phone}</a>
-                </span>
-              )}
-              <span className="block">{BUSINESS.hours.text}</span>
-            </address>
-            {whatsappUrl && (
-              <Button asChild variant="outline" className="mt-3 bg-white text-slate-700 hover:bg-slate-50 border-slate-200 rounded-full shadow-xs print:hidden">
-                <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
-                  <MessageCircle className="h-5 w-5 mr-2 text-green-600" aria-hidden />
-                  Contactar al asesor
+        </div>
+        <div className="text-center md:text-left print:text-left">
+          {workshop.footerLine1 && <p className="text-base font-semibold sm:text-lg">{workshop.footerLine1}</p>}
+          {workshop.footerLine2 && <p className="text-sm text-muted-foreground sm:text-base">{workshop.footerLine2}</p>}
+          <address className="mt-3 text-sm not-italic leading-relaxed text-muted-foreground">
+            <span className="block font-semibold text-foreground">{workshop.name}</span>
+            {[workshop.addressLine1, workshop.addressLine2, workshop.cityState].filter(Boolean).join(", ")}
+            {phone && (
+              <span className="block">
+                Tel.{" "}
+                <a className="underline-offset-4 hover:text-foreground hover:underline" href={`tel:+${normalizePhone(workshop.phone)}`}>
+                  {phone}
                 </a>
-              </Button>
+              </span>
             )}
-          </div>
+            <span className="block">{BUSINESS.hours.text}</span>
+          </address>
+          {whatsappUrl && (
+            <Button asChild variant="outline" className={cn("mt-4 print:hidden", TOUCH_ACTION)}>
+              <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
+                <MessageCircle className="mr-2 h-4 w-4" aria-hidden />
+                Contactar al asesor
+              </a>
+            </Button>
+          )}
         </div>
       </div>
-      <div className="bg-white rounded-3xl shadow-xs border border-slate-100 print:hidden">
-        <div className="p-6 flex flex-col sm:flex-row justify-between items-center gap-4">
-          <div className="flex items-center gap-2">
-            <a href={workshopMapsUrl(workshop)} target="_blank" rel="noopener noreferrer" className={linkClass} aria-label="Ubicación del taller en Google Maps">
-              <MapPin className="h-6 w-6" aria-hidden />
+      <div className="mt-5 flex flex-col items-center justify-between gap-2 border-t pt-3 sm:flex-row print:hidden">
+        <div className="flex items-center gap-1">
+          <a href={workshopMapsUrl(workshop)} target="_blank" rel="noopener noreferrer" className={iconLinkClass} aria-label="Ubicación del taller en Google Maps">
+            <MapPin className="h-5 w-5" aria-hidden />
+          </a>
+          {whatsappUrl && (
+            <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className={iconLinkClass} aria-label="WhatsApp del taller">
+              <MessageCircle className="h-5 w-5" aria-hidden />
             </a>
-            {whatsappUrl && (
-              <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className={linkClass} aria-label="WhatsApp del taller">
-                <MessageCircle className="h-6 w-6" aria-hidden />
-              </a>
-            )}
-            {workshop.facebookUrl && (
-              <a href={workshop.facebookUrl} target="_blank" rel="noopener noreferrer" className={linkClass} aria-label="Facebook del taller">
-                <FacebookIcon className="h-6 w-6" />
-              </a>
-            )}
-            {workshop.instagramUrl && (
-              <a href={workshop.instagramUrl} target="_blank" rel="noopener noreferrer" className={linkClass} aria-label="Instagram del taller">
-                <InstagramIcon className="h-6 w-6" />
-              </a>
-            )}
-          </div>
-          <div className="flex items-center gap-3 text-xs">
-            <Link href="/legal/terminos" target="_blank" className="font-medium text-slate-500 hover:text-slate-800 transition-colors">
-              Términos
-            </Link>
-            <span className="text-slate-300">•</span>
-            <Link href="/legal/privacidad" target="_blank" className="font-medium text-slate-500 hover:text-slate-800 transition-colors">
-              Privacidad
-            </Link>
-          </div>
+          )}
+          {workshop.facebookUrl && (
+            <a href={workshop.facebookUrl} target="_blank" rel="noopener noreferrer" className={iconLinkClass} aria-label="Facebook del taller">
+              <FacebookIcon className="h-5 w-5" />
+            </a>
+          )}
+          {workshop.instagramUrl && (
+            <a href={workshop.instagramUrl} target="_blank" rel="noopener noreferrer" className={iconLinkClass} aria-label="Instagram del taller">
+              <InstagramIcon className="h-5 w-5" />
+            </a>
+          )}
+        </div>
+        <div className="flex items-center gap-3 text-xs">
+          <Link href="/legal/terminos" target="_blank" className={textLinkClass}>
+            Términos
+          </Link>
+          <span className="text-subtle-foreground" aria-hidden>
+            ·
+          </span>
+          <Link href="/legal/privacidad" target="_blank" className={textLinkClass}>
+            Privacidad
+          </Link>
         </div>
       </div>
-    </div>
+    </footer>
   );
 }
 
@@ -617,27 +626,29 @@ const SIGNATURE_CARD_COPY: Record<SignatureType, { title: string; body: string; 
 function SignatureActionCard({ type, onSignClick, disabled }: { type: SignatureType; onSignClick: () => void; disabled: boolean }) {
   const copy = SIGNATURE_CARD_COPY[type];
   return (
-    <div className="bg-linear-to-r from-red-600 to-red-500 rounded-2xl shadow-md border-0 overflow-hidden mb-8 relative print:hidden">
-      <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none">
-        <Signature className="w-32 h-32 text-white transform rotate-12" aria-hidden />
-      </div>
-      <div className="p-6 md:p-8 flex flex-col sm:flex-row items-center justify-between gap-6 relative z-10">
-        <div>
-          <h4 className="text-white font-black text-lg mb-1">{copy.title}</h4>
-          <p className="text-red-50 font-medium text-sm sm:text-base leading-snug max-w-md">{copy.body}</p>
+    <section
+      aria-labelledby="firma-pendiente"
+      className="rounded-lg border border-border-strong bg-card p-4 text-card-foreground sm:p-5 print:hidden"
+    >
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+        <div className="flex items-start gap-3 sm:gap-4">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-foreground" aria-hidden>
+            <Signature className="size-5" />
+          </span>
+          <div className="min-w-0">
+            <p className="type-eyebrow">Falta tu firma</p>
+            <h2 id="firma-pendiente" className="mt-0.5 text-lg font-bold leading-tight">
+              {copy.title}
+            </h2>
+            <p className="mt-1 max-w-md text-sm leading-snug text-muted-foreground">{copy.body}</p>
+          </div>
         </div>
-        <Button
-          onClick={onSignClick}
-          disabled={disabled}
-          variant="secondary"
-          size="lg"
-          className="w-full sm:w-auto shrink-0 bg-white text-red-600 hover:bg-slate-50 rounded-xl font-bold shadow-xs"
-        >
+        <Button onClick={onSignClick} disabled={disabled} size="lg" className="w-full shrink-0 sm:w-auto">
           <Signature className="mr-2 h-5 w-5" aria-hidden />
           {copy.action}
         </Button>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -652,16 +663,11 @@ function QuoteInvitation({
   onScheduleClick?: () => void;
 }) {
   return (
-    <div className="bg-white rounded-2xl p-6 md:p-8 shadow-xs border border-slate-100 text-center print:break-inside-avoid">
-      <h3 className="font-black text-lg text-slate-800">Agenda tu cita de valoración</h3>
-      <DepositEstimate service={service} />
+    <div className={STATUS_SECTION}>
+      <h3 className="text-lg font-bold leading-tight">Agenda tu cita de valoración</h3>
+      <DepositEstimate service={service} className="mt-2" />
       {onScheduleClick && (
-        <Button
-          onClick={onScheduleClick}
-          disabled={isBusy}
-          size="lg"
-          className="mt-6 bg-red-600 hover:bg-red-700 text-white rounded-full px-8 shadow-md print:hidden"
-        >
+        <Button onClick={onScheduleClick} disabled={isBusy} size="lg" className="mt-5 w-full sm:w-auto print:hidden">
           <CalendarDays className="mr-2 h-5 w-5" aria-hidden />
           Agendar valoración
         </Button>
@@ -741,56 +747,51 @@ export function ServiceSheetContent({
   }, [service, workshop, isBodywork, onSignClick, isBusy, onShowTicketClick, showMechanical]);
 
   return (
-    <div className={cn("space-y-6", PRINT_SHEET)}>
+    <div className={cn("space-y-5 sm:space-y-6", PRINT_SHEET)}>
+      <SheetHeader service={service} workshop={workshop} showMechanical={showMechanical} />
       {pendingSignature && onSignClick && (
         <SignatureActionCard type={pendingSignature} disabled={isBusy} onSignClick={() => onSignClick(pendingSignature)} />
       )}
-      <SheetHeader service={service} workshop={workshop} />
-      <ClientInfo service={service} showMechanical={showMechanical} />
       <StatusCard
         service={service}
         isBodywork={isBodywork}
         phase={phase}
         showMechanical={showMechanical}
+        closedDates={workshop.closedDates}
         isBusy={isBusy}
         onConfirmClick={onConfirmClick}
         onCancelAppointment={onCancelAppointment}
         onScheduleClick={onScheduleClick}
-      />
-      {status === "Cotizacion" && isBodywork && <QuoteInvitation service={service} isBusy={isBusy} onScheduleClick={onScheduleClick} />}
-      {status === "Cotizacion" && !isBodywork && onScheduleClick && (
-        <div className="text-center mt-6 print:hidden">
-          <Button onClick={onScheduleClick} disabled={isBusy} size="lg" className="bg-red-600 hover:bg-red-700 text-white rounded-full px-8 shadow-md">
-            <CalendarDays className="mr-2 h-5 w-5" aria-hidden />
-            Agendar cita
-          </Button>
-        </div>
-      )}
+      >
+        {status === "Cotizacion" && isBodywork && <QuoteInvitation service={service} isBusy={isBusy} onScheduleClick={onScheduleClick} />}
+        {status === "Cotizacion" && !isBodywork && onScheduleClick && (
+          <div className={cn(STATUS_SECTION, "print:hidden")}>
+            <Button onClick={onScheduleClick} disabled={isBusy} size="lg" className="w-full sm:w-auto">
+              <CalendarDays className="mr-2 h-5 w-5" aria-hidden />
+              Agendar cita
+            </Button>
+          </div>
+        )}
+      </StatusCard>
 
-      <div className="mt-10 overflow-visible">
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          {tabs.length > 1 && (
-            <div className="flex justify-center mb-8 print:hidden">
-              <TabsList className="bg-slate-200/50 p-1.5 rounded-full inline-flex max-w-full overflow-x-auto scrollbar-hide shadow-inner border border-slate-200/50">
-                {tabs.map((tab) => (
-                  <TabsTrigger
-                    key={tab.value}
-                    value={tab.value}
-                    className="rounded-full px-5 py-2 text-sm font-semibold text-slate-500 data-[state=active]:bg-red-600 data-[state=active]:text-white data-[state=active]:shadow-xs transition-all whitespace-nowrap"
-                  >
-                    {tab.label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </div>
-          )}
-          {tabs.map((tab) => (
-            <TabsContent key={tab.value} value={tab.value} className="mt-0 outline-hidden animate-in fade-in slide-in-from-bottom-4 duration-500">
-              {tab.content}
-            </TabsContent>
-          ))}
-        </Tabs>
-      </div>
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+        {tabs.length > 1 && (
+          <div className="mb-4 print:hidden">
+            <TabsList className="scrollbar-hide w-full max-w-full justify-start overflow-x-auto sm:w-auto">
+              {tabs.map((tab) => (
+                <TabsTrigger key={tab.value} value={tab.value} className="flex-1 sm:flex-none">
+                  {tab.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
+        )}
+        {tabs.map((tab) => (
+          <TabsContent key={tab.value} value={tab.value} className="mt-0">
+            {tab.content}
+          </TabsContent>
+        ))}
+      </Tabs>
 
       <SheetFooter service={service} workshop={workshop} />
     </div>
@@ -811,9 +812,9 @@ function itemLabels(item: PublicServiceItem): { title: string; detail: string | 
   return { title, detail: item.itemName && item.itemName !== title ? item.itemName : null };
 }
 
-function LegalList({ conditions }: { conditions: LegalClauses }) {
+function LegalList({ conditions, className }: { conditions: LegalClauses; className?: string }) {
   return (
-    <ol className="list-decimal pl-4 space-y-1.5 text-xs text-slate-500 leading-relaxed">
+    <ol className={cn("list-decimal space-y-1.5 pl-4 text-xs leading-relaxed text-muted-foreground", className)}>
       {conditions.clauses.map((clause) => (
         <li key={clause}>{clause}</li>
       ))}
@@ -837,20 +838,21 @@ function SignatureBox({
   disabled: boolean;
 }) {
   return (
-    <div className="mt-8 text-center bg-slate-50 rounded-2xl p-6 border border-slate-100 print:break-inside-avoid">
-      <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-3">{label}</p>
-      <div className="flex items-center justify-center min-h-[80px]">
+    <div className="mt-6 rounded-lg border border-dashed border-border-strong p-4 text-center sm:p-5 print:break-inside-avoid">
+      <p className="type-eyebrow mb-3">{label}</p>
+      <div className="flex min-h-20 items-center justify-center">
         {signature ? (
           <Image src={normalizeDataUrl(signature)} alt={alt} width={180} height={90} style={{ objectFit: "contain" }} unoptimized />
         ) : onSign ? (
           <>
-            <Button onClick={onSign} disabled={disabled} className="bg-primary hover:bg-primary/90 text-white shadow-xs rounded-xl font-medium px-8 print:hidden">
+            <Button onClick={onSign} disabled={disabled} className={cn(TOUCH_ACTION, "print:hidden")}>
+              <Signature className="mr-2 h-4 w-4" aria-hidden />
               {action}
             </Button>
-            <p className="hidden print:block text-sm font-medium text-slate-400">Firma pendiente</p>
+            <p className="hidden text-sm font-medium text-subtle-foreground print:block">Firma pendiente</p>
           </>
         ) : (
-          <p className="text-sm font-medium text-slate-400">Firma pendiente</p>
+          <p className="text-sm font-medium text-subtle-foreground">Firma pendiente</p>
         )}
       </div>
     </div>
@@ -890,120 +892,121 @@ function ServiceOrderTab({
   const unitLabel = isBodywork ? ["pieza", "piezas"] : ["trabajo", "trabajos"];
 
   return (
-    <div className="space-y-6">
-      <div className="bg-white rounded-3xl shadow-xs border border-slate-100 overflow-hidden">
-        <div className="bg-slate-50 border-b border-slate-100 px-6 py-5 flex items-center justify-between print:break-after-avoid">
-          <h3 className="font-bold text-slate-800 flex items-center gap-2">
-            <Receipt className="w-5 h-5 text-slate-400" aria-hidden />
+    <div className="space-y-5 sm:space-y-6">
+      <section aria-labelledby="desglose" className={cn(CARD, "overflow-hidden")}>
+        <div className="flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-5 print:break-after-avoid">
+          <h2 id="desglose" className="flex items-center gap-2 text-base font-bold">
+            <Receipt className="h-5 w-5 text-subtle-foreground" aria-hidden />
             {isBodywork ? "Desglose por pieza" : "Desglose de trabajos"}
-          </h3>
-          <Badge variant="outline" className="bg-white font-medium text-slate-500">
+          </h2>
+          <Badge variant="secondary" className="tabular-nums">
             {items.length} {items.length === 1 ? unitLabel[0] : unitLabel[1]}
           </Badge>
         </div>
         {items.length > 0 ? (
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y">
             {items.map((item, index) => {
               const { title, detail } = itemLabels(item);
               const price = item.sellingPrice ?? 0;
               const showListPrice = typeof item.listPrice === "number" && item.listPrice > price;
               return (
-                <li key={item.id ?? index} className="p-6 flex flex-col sm:flex-row print:flex-row justify-between items-start gap-4 print:break-inside-avoid">
-                  <div className="flex-1">
-                    <p className="font-bold text-slate-800">{title}</p>
-                    {detail && <p className="text-sm text-slate-500 mt-0.5">{detail}</p>}
-                    {item.promoApplied && (
-                      <Badge variant="success" className="mt-2">
-                        Promoción por pieza
-                      </Badge>
+                <li
+                  key={item.id ?? index}
+                  className="flex flex-col gap-2 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6 sm:px-5 print:flex-row print:items-start print:justify-between print:break-inside-avoid"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold">{title}</p>
+                    {(detail || item.promoApplied) && (
+                      <p className="mt-0.5 text-sm text-muted-foreground">
+                        {detail}
+                        {detail && item.promoApplied && " · "}
+                        {item.promoApplied && <span className="font-semibold text-brand-text">promo</span>}
+                      </p>
                     )}
                   </div>
-                  <div className="text-right whitespace-nowrap">
+                  <div className="flex items-baseline gap-2 whitespace-nowrap sm:flex-col sm:items-end sm:gap-0 print:flex-col print:items-end print:gap-0">
                     {showListPrice && (
-                      <p className="text-sm text-slate-400 line-through">
+                      <p className="text-sm tabular-nums text-subtle-foreground line-through">
                         <span className="sr-only">Precio sin promoción: </span>
                         {formatCurrency(item.listPrice ?? 0)}
                       </p>
                     )}
-                    <p className="font-black text-xl text-slate-800">{formatCurrency(price)}</p>
+                    <p className="type-figure text-xl">{formatCurrency(price)}</p>
                   </div>
                 </li>
               );
             })}
           </ul>
         ) : (
-          <div className="text-center py-12 px-6">
-            <div className="bg-slate-50 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 border border-slate-100">
-              <FileJson className="w-8 h-8 text-slate-300" aria-hidden />
-            </div>
-            <p className="text-slate-500 font-medium">Aún no hay {unitLabel[1]} en tu orden.</p>
+          <div className="px-4 py-10 text-center sm:px-5">
+            <span className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-muted" aria-hidden>
+              <FileJson className="h-6 w-6 text-subtle-foreground" />
+            </span>
+            <p className="font-medium text-muted-foreground">Aún no hay {unitLabel[1]} en tu orden.</p>
           </div>
         )}
         {hasPromo && (
-          <p className="px-6 pb-5 text-xs text-slate-500 leading-relaxed">
+          <p className="px-4 pb-4 text-xs leading-relaxed text-subtle-foreground sm:px-5">
             Promoción: {formatCurrency(PROMO.pricePerPanelMXN)} por {PROMO.unit}, IVA incluido. {PROMO.conditions.join(" ")}
           </p>
         )}
-        <div className="bg-slate-50 px-6 py-5 border-t border-slate-100 flex flex-col md:flex-row print:flex-row justify-between items-end md:items-center print:items-center gap-6">
-          <div className="flex-1 w-full md:w-auto print:w-auto">
-            <div className="space-y-1.5 text-sm w-full md:max-w-xs print:max-w-xs ml-auto md:ml-0 print:ml-0">
-              <div className="flex justify-between items-center text-slate-500">
-                <span>Subtotal:</span>
-                <span className="font-semibold text-slate-700">{formatCurrency(subTotal)}</span>
-              </div>
-              <div className="flex justify-between items-center text-slate-500">
-                <span>IVA (16%):</span>
-                <span className="font-semibold text-slate-700">{formatCurrency(taxAmount)}</span>
-              </div>
+        <div className="border-t px-4 py-4 sm:px-5 print:break-inside-avoid">
+          <dl className="ml-auto w-full space-y-1.5 text-sm sm:max-w-sm print:max-w-sm">
+            <div className="flex items-baseline justify-between gap-4">
+              <dt className="text-muted-foreground">Subtotal</dt>
+              <dd className="tabular-nums">{formatCurrency(subTotal)}</dd>
             </div>
-          </div>
-          <div className="text-right border-t border-slate-200 md:border-t-0 md:border-l md:pl-6 pt-4 md:pt-0 w-full md:w-auto print:border-t-0 print:border-l print:pl-6 print:pt-0 print:w-auto flex flex-col items-end">
-            <span className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Total</span>
-            <span className="font-black text-3xl text-red-600 leading-none">{formatCurrency(totalCost)}</span>
-          </div>
-        </div>
-        {/* En una cancelada no se muestra: la copia pública no sabe si el anticipo se devolvió o se retuvo (D31). */}
-        {deposit > 0 && status !== "Cancelado" && (
-          <dl className="bg-white px-6 py-4 border-t border-slate-100 space-y-1.5 text-sm print:break-inside-avoid">
-            <div className="flex justify-between gap-4 text-slate-600">
-              <dt>Anticipo recibido{depositDate ? ` (${depositDate})` : ""}</dt>
-              <dd className="font-semibold text-slate-700 whitespace-nowrap">{formatCurrency(deposit)}</dd>
+            <div className="flex items-baseline justify-between gap-4">
+              <dt className="text-muted-foreground">IVA (16%)</dt>
+              <dd className="tabular-nums">{formatCurrency(taxAmount)}</dd>
             </div>
-            <div className="flex justify-between gap-4 font-bold text-slate-800">
-              <dt>{isDelivered ? "Saldo" : "Saldo al entregar"}</dt>
-              <dd className="whitespace-nowrap">{formatCurrency(round2(totalCost - deposit))}</dd>
+            <div className="mt-2 flex items-baseline justify-between gap-4 border-t pt-3">
+              <dt className="font-bold">Total</dt>
+              <dd className="type-figure text-2xl sm:text-3xl">{formatCurrency(totalCost)}</dd>
             </div>
           </dl>
-        )}
+          {/* En una cancelada no se muestra: la copia pública no sabe si el anticipo se devolvió o se retuvo (D31). */}
+          {deposit > 0 && status !== "Cancelado" && (
+            <dl className="ml-auto mt-3 w-full space-y-1.5 border-t pt-3 text-sm sm:max-w-sm print:max-w-sm">
+              <div className="flex items-baseline justify-between gap-4">
+                <dt className="text-muted-foreground">Anticipo recibido{depositDate ? ` (${depositDate})` : ""}</dt>
+                <dd className="whitespace-nowrap tabular-nums">{formatCurrency(deposit)}</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-4 font-bold">
+                <dt>{isDelivered ? "Saldo" : "Saldo al entregar"}</dt>
+                <dd className="whitespace-nowrap tabular-nums">{formatCurrency(round2(totalCost - deposit))}</dd>
+              </div>
+            </dl>
+          )}
+        </div>
         {isDelivered && (onShowTicketClick || workshop.features.facturacion) && (
-          <div className="bg-white border-t border-slate-100 px-6 py-8 md:px-8 print:hidden">
-            <div className="flex flex-col md:flex-row items-center justify-between gap-6">
-              <div className="flex-1 text-center md:text-left">
-                <h4 className="font-bold text-lg text-slate-800 flex items-center justify-center md:justify-start gap-2 mb-1">
-                  <Receipt className="h-5 w-5 text-primary" aria-hidden />
+          <div className="border-t px-4 py-4 sm:px-5 sm:py-5 print:hidden">
+            <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+              <div className="min-w-0 flex-1">
+                <h3 className="flex items-center gap-2 font-bold">
+                  <Receipt className="h-5 w-5 text-subtle-foreground" aria-hidden />
                   {workshop.features.facturacion ? "Comprobantes y facturación" : "Comprobante"}
-                </h4>
-                <p className="text-sm text-slate-500">
+                </h3>
+                <p className="mt-0.5 text-sm text-muted-foreground">
                   {workshop.features.facturacion
                     ? "Consulta tu ticket o genera tu factura electrónica (CFDI)."
                     : "Consulta el ticket de tu servicio."}
                 </p>
               </div>
 
-              <div className="w-full md:w-auto flex flex-col sm:flex-row gap-3">
+              <div className="flex w-full flex-col gap-2 sm:flex-row md:w-auto">
                 {onShowTicketClick && (
-                  <Button onClick={onShowTicketClick} variant="outline" className="w-full sm:w-auto h-12 rounded-xl shadow-xs border-slate-200 hover:bg-slate-50 text-slate-700 font-bold">
-                    <Receipt className="mr-2 h-4 w-4 text-slate-400" aria-hidden />
+                  <Button onClick={onShowTicketClick} variant="outline" className={TOUCH_ACTION}>
+                    <Receipt className="mr-2 h-4 w-4" aria-hidden />
                     Ver ticket
                   </Button>
                 )}
                 {workshop.features.facturacion && (
                   <Button
                     onClick={() => setShowBillingPolicies(!showBillingPolicies)}
-                    className={cn(
-                      "w-full sm:w-auto h-12 rounded-xl shadow-md font-bold transition-all",
-                      showBillingPolicies ? "bg-slate-100 text-slate-700 hover:bg-slate-200" : "bg-primary text-white hover:bg-primary/90",
-                    )}
+                    variant={showBillingPolicies ? "outline" : "default"}
+                    aria-expanded={showBillingPolicies}
+                    className={TOUCH_ACTION}
                   >
                     <FileJson className="mr-2 h-4 w-4" aria-hidden />
                     {showBillingPolicies ? "Ocultar facturación" : "Generar factura"}
@@ -1013,24 +1016,22 @@ function ServiceOrderTab({
             </div>
 
             {workshop.features.facturacion && showBillingPolicies && (
-              <div className="mt-6 pt-6 border-t border-slate-100 animate-in fade-in slide-in-from-top-2 duration-300">
-                <div className="bg-amber-50/80 rounded-2xl p-5 border border-amber-100 mb-5">
-                  <div className="flex items-start gap-3">
-                    <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" aria-hidden />
-                    <div className="text-sm leading-relaxed text-amber-900">
-                      <p className="font-bold mb-1 tracking-wide uppercase text-[10px] text-amber-600">Políticas de facturación</p>
-                      <p className="mb-2">
-                        Tienes <strong>48 horas</strong> posteriores a la emisión de este ticket para facturar. Si es el último día del mes, debe generarse antes de las <strong>20:00 hrs</strong>.
-                      </p>
-                      <p>
-                        Toda cancelación o re-emisión por errores en los datos conlleva un costo administrativo de <strong>$250.00 MXN</strong>.
-                      </p>
-                    </div>
+              <div className="mt-5 border-t pt-5">
+                <div className="flex items-start gap-3 rounded-lg border border-warning/25 bg-warning-soft p-4">
+                  <AlertTriangle className="h-5 w-5 shrink-0 text-warning" aria-hidden />
+                  <div className="text-sm leading-relaxed text-foreground">
+                    <p className="mb-1 text-xs font-bold uppercase tracking-wide text-warning">Políticas de facturación</p>
+                    <p className="mb-2">
+                      Tienes <strong>48 horas</strong> posteriores a la emisión de este ticket para facturar. Si es el último día del mes, debe generarse antes de las <strong>20:00 hrs</strong>.
+                    </p>
+                    <p>
+                      Toda cancelación o re-emisión por errores en los datos conlleva un costo administrativo de <strong>$250.00 MXN</strong>.
+                    </p>
                   </div>
                 </div>
 
-                <div className="flex justify-end">
-                  <Button asChild size="lg" className="w-full sm:w-auto h-14 px-8 rounded-2xl shadow-md bg-green-600 hover:bg-green-700 text-white font-bold transition-all active:scale-[0.98]">
+                <div className="mt-4 flex justify-end">
+                  <Button asChild size="lg" className="w-full sm:w-auto">
                     <Link href={`/facturar?folio=${encodeURIComponent(service.folio || service.id)}&total=${totalCost}`} target="_blank">
                       Ir al portal de facturación
                     </Link>
@@ -1040,52 +1041,59 @@ function ServiceOrderTab({
             )}
           </div>
         )}
-      </div>
+      </section>
 
-      <div className={cn("grid grid-cols-1 gap-6", isDelivered && "md:grid-cols-2")}>
-        {showReceptionCard && (
-          <div className="bg-white rounded-3xl shadow-xs border border-slate-100 p-6 md:p-8 flex flex-col">
-            <h3 className="font-bold text-slate-800 text-lg mb-4">Ingreso del vehículo al taller</h3>
-            <div className="space-y-6 flex-1">
-              <ReceptionDetails service={service} />
-              <div className="border-t border-slate-100 pt-6">
-                <h4 className="font-semibold text-slate-700 mb-2">Condiciones de ingreso</h4>
-                <LegalList
-                  conditions={isBodywork ? bodyworkIntakeConditions({ promo: hasPromo, deposit: deposit > 0 }) : MECHANICAL_INTAKE_CONDITIONS}
-                />
+      {(showReceptionCard || isDelivered) && (
+        <div className={cn("grid grid-cols-1 gap-5 sm:gap-6", isDelivered && "md:grid-cols-2")}>
+          {showReceptionCard && (
+            <section aria-labelledby="ingreso-vehiculo" className={cn(CARD, "flex flex-col p-4 sm:p-5")}>
+              <h2 id="ingreso-vehiculo" className="text-lg font-bold leading-tight">
+                Ingreso del vehículo al taller
+              </h2>
+              <div className="mt-4 flex-1 space-y-5">
+                <ReceptionDetails service={service} />
+                <div className="border-t pt-5">
+                  <h3 className="text-sm font-semibold">Condiciones de ingreso</h3>
+                  <LegalList
+                    className="mt-2"
+                    conditions={isBodywork ? bodyworkIntakeConditions({ promo: hasPromo, deposit: deposit > 0 }) : MECHANICAL_INTAKE_CONDITIONS}
+                  />
+                  <SignatureBox
+                    label="Firma de autorización (recepción)"
+                    signature={service.customerSignatureReception}
+                    alt="Firma de recepción"
+                    action="Firmar recepción"
+                    onSign={onSignClick ? () => onSignClick("reception") : undefined}
+                    disabled={isBusy}
+                  />
+                </div>
+              </div>
+            </section>
+          )}
+
+          {isDelivered && (
+            <section aria-labelledby="salida-conformidad" className={cn(CARD, "flex flex-col p-4 sm:p-5")}>
+              <h2 id="salida-conformidad" className="text-lg font-bold leading-tight">
+                Salida y conformidad
+              </h2>
+              <div className="mt-4 flex flex-1 flex-col justify-between space-y-5">
+                <div>
+                  <h3 className="text-sm font-semibold">{WARRANTY_CONDITIONS.title}</h3>
+                  <LegalList className="mt-2" conditions={WARRANTY_CONDITIONS} />
+                </div>
                 <SignatureBox
-                  label="Firma de autorización (recepción)"
-                  signature={service.customerSignatureReception}
-                  alt="Firma de recepción"
-                  action="Firmar recepción"
-                  onSign={onSignClick ? () => onSignClick("reception") : undefined}
+                  label="Firma de conformidad (entrega)"
+                  signature={service.customerSignatureDelivery}
+                  alt="Firma de entrega"
+                  action="Firmar conformidad"
+                  onSign={onSignClick ? () => onSignClick("delivery") : undefined}
                   disabled={isBusy}
                 />
               </div>
-            </div>
-          </div>
-        )}
-
-        {isDelivered && (
-          <div className="bg-white rounded-3xl shadow-xs border border-slate-100 p-6 md:p-8 flex flex-col">
-            <h3 className="font-bold text-slate-800 text-lg mb-4">Salida y conformidad</h3>
-            <div className="space-y-6 flex-1 flex flex-col justify-between">
-              <div>
-                <h4 className="font-semibold text-slate-700 mb-2">{WARRANTY_CONDITIONS.title}</h4>
-                <LegalList conditions={WARRANTY_CONDITIONS} />
-              </div>
-              <SignatureBox
-                label="Firma de conformidad (entrega)"
-                signature={service.customerSignatureDelivery}
-                alt="Firma de entrega"
-                action="Firmar conformidad"
-                onSign={onSignClick ? () => onSignClick("delivery") : undefined}
-                disabled={isBusy}
-              />
-            </div>
-          </div>
-        )}
-      </div>
+            </section>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -1103,27 +1111,27 @@ function fuelLevelInfo(raw: unknown): { label: string; percentage: number } | nu
 function ReceptionDetails({ service }: { service: PublicServiceView }) {
   const fuel = fuelLevelInfo(service.fuelLevel);
   const fuelPercentage = fuel?.percentage ?? 0;
-  const fuelColor =
-    fuelPercentage <= 25 ? "bg-red-500" : fuelPercentage <= 50 ? "bg-orange-400" : fuelPercentage <= 87.5 ? "bg-yellow-400" : "bg-green-500";
+  // Reserva en rojo de error, poco tanque en ámbar y suficiente en verde; la etiqueta de texto va siempre debajo.
+  const fuelColor = fuelPercentage <= 25 ? "bg-destructive" : fuelPercentage <= 87.5 ? "bg-warning" : "bg-success";
   return (
     <>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 print:grid-cols-2">
         <div>
-          <h4 className="font-semibold">Condiciones del vehículo</h4>
-          <p className="text-sm text-muted-foreground whitespace-pre-wrap">{service.vehicleConditions || "No especificado"}</p>
+          <h3 className="text-sm font-semibold">Condiciones del vehículo</h3>
+          <p className="mt-0.5 whitespace-pre-wrap text-sm text-muted-foreground">{service.vehicleConditions || "No especificado"}</p>
         </div>
         <div>
-          <h4 className="font-semibold">Pertenencias del cliente</h4>
-          <p className="text-sm text-muted-foreground whitespace-pre-wrap">{service.customerItems || "No especificado"}</p>
+          <h3 className="text-sm font-semibold">Pertenencias del cliente</h3>
+          <p className="mt-0.5 whitespace-pre-wrap text-sm text-muted-foreground">{service.customerItems || "No especificado"}</p>
         </div>
       </div>
       {fuel && (
         <div>
-          <h4 className="font-semibold">Nivel de combustible</h4>
-          <div className="h-2 w-full bg-gray-200 rounded-full overflow-hidden border border-gray-300 mt-2 print:hidden">
-            <div className={cn("h-full transition-all", fuelColor)} style={{ width: `${fuelPercentage}%` }} />
+          <h3 className="text-sm font-semibold">Nivel de combustible</h3>
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-border print:hidden" aria-hidden>
+            <div className={cn("h-full rounded-full", fuelColor)} style={{ width: `${fuelPercentage}%` }} />
           </div>
-          <p className="text-center text-xs mt-1">{fuel.label}</p>
+          <p className="mt-1 text-center text-xs tabular-nums text-muted-foreground">{fuel.label}</p>
         </div>
       )}
     </>
@@ -1212,17 +1220,17 @@ const SAFETY_GROUPS = [
 ] as const;
 
 const SAFETY_STATUS_INFO: Record<string, { label: string; color: string; textColor: string }> = {
-  ok: { label: "Bien", color: "bg-green-500", textColor: "text-green-700" },
-  atencion: { label: "Atención", color: "bg-yellow-400", textColor: "text-yellow-700" },
-  inmediata: { label: "Inmediata", color: "bg-red-500", textColor: "text-red-700" },
-  na: { label: "N/A", color: "bg-gray-300", textColor: "text-gray-500" },
+  ok: { label: "Bien", color: "bg-success", textColor: "text-success" },
+  atencion: { label: "Atención", color: "bg-warning", textColor: "text-warning" },
+  inmediata: { label: "Inmediata", color: "bg-destructive", textColor: "text-destructive" },
+  na: { label: "N/A", color: "bg-border-strong", textColor: "text-subtle-foreground" },
 };
 
 function SafetyStatus({ status }: { status?: string }) {
   const info = SAFETY_STATUS_INFO[status ?? "na"] ?? SAFETY_STATUS_INFO.na;
   return (
-    <div className="flex items-center gap-2">
-      <div className={cn("h-3 w-3 rounded-full", info.color)} />
+    <div className="flex shrink-0 items-center gap-2">
+      <span className={cn("h-3 w-3 rounded-full", info.color)} aria-hidden />
       <span className={cn("text-xs font-semibold", info.textColor)}>{info.label}</span>
     </div>
   );
@@ -1232,34 +1240,34 @@ function SafetyChecklistDisplay({ inspection }: { inspection: PublicSafetyInspec
   const notes = textOf(inspection, "inspectionNotes");
   const technicianSignature = textOf(inspection, "technicianSignature");
   return (
-    <div className="bg-white rounded-3xl shadow-xs border border-slate-100 overflow-hidden">
-      <div className="bg-slate-50 border-b border-slate-100 px-6 py-5">
-        <h3 className="font-bold text-slate-800 flex items-center gap-2">
-          <CheckCircle className="w-5 h-5 text-slate-400" aria-hidden />
+    <section aria-labelledby="revision-seguridad" className={cn(CARD, "overflow-hidden")}>
+      <div className="border-b px-4 py-3 sm:px-5">
+        <h2 id="revision-seguridad" className="flex items-center gap-2 text-base font-bold">
+          <ClipboardCheck className="h-5 w-5 text-subtle-foreground" aria-hidden />
           Revisión de puntos de seguridad
-        </h3>
+        </h2>
       </div>
-      <div className="p-6 md:p-8 space-y-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6">
+      <div className="space-y-6 p-4 sm:p-5">
+        <div className="grid grid-cols-1 gap-x-8 gap-y-6 md:grid-cols-2">
           {SAFETY_GROUPS.map((group) => (
             <div key={group.title}>
-              <h4 className="font-bold text-base mb-2 border-b-2 border-primary pb-1">{group.title}</h4>
+              <h3 className="mb-2 border-b-2 border-foreground pb-1 text-sm font-bold tracking-wide">{group.title}</h3>
               <div className="space-y-1">
                 {group.items.map((item) => {
                   const point = safetyPointOf(inspection, item.name);
                   return (
-                    <div key={item.name} className="py-2 border-b border-dashed last:border-none">
-                      <div className="flex justify-between items-center text-sm">
+                    <div key={item.name} className="border-b border-dashed py-2 last:border-none">
+                      <div className="flex items-center justify-between text-sm">
                         <span className="pr-4">{item.label}</span>
                         <SafetyStatus status={point?.status} />
                       </div>
                       {point?.notes && (
-                        <p className="text-xs text-muted-foreground mt-1 pl-2 border-l-2 border-slate-200">Nota: {point.notes}</p>
+                        <p className="mt-1 border-l-2 border-border pl-2 text-xs text-muted-foreground">Nota: {point.notes}</p>
                       )}
                       {point?.photos && point.photos.length > 0 && (
-                        <div className="mt-2 flex gap-2 flex-wrap">
+                        <div className="mt-2 flex flex-wrap gap-2">
                           {point.photos.map((photo, i) => (
-                            <div key={`${photo}-${i}`} className="relative w-16 h-16 rounded border bg-slate-100">
+                            <div key={`${photo}-${i}`} className="relative h-16 w-16 overflow-hidden rounded-sm border bg-muted">
                               <Image src={photo} alt={`${item.label}, foto ${i + 1}`} fill sizes="64px" style={{ objectFit: "cover" }} unoptimized={skipOptimizer(photo)} />
                             </div>
                           ))}
@@ -1273,21 +1281,21 @@ function SafetyChecklistDisplay({ inspection }: { inspection: PublicSafetyInspec
           ))}
         </div>
         <div>
-          <h4 className="font-semibold">Observaciones generales</h4>
-          <p className="text-sm text-muted-foreground mt-1 whitespace-pre-wrap">{notes || "Sin observaciones."}</p>
+          <h3 className="text-sm font-semibold">Observaciones generales</h3>
+          <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">{notes || "Sin observaciones."}</p>
         </div>
         <div>
-          <h4 className="font-semibold">Firma del técnico</h4>
-          <div className="mt-1 p-2 h-24 border rounded-md bg-muted/50 flex items-center justify-center">
+          <h3 className="text-sm font-semibold">Firma del técnico</h3>
+          <div className="mt-1 flex h-24 items-center justify-center rounded-md border bg-muted p-2">
             {technicianSignature ? (
               <Image src={normalizeDataUrl(technicianSignature)} alt="Firma del técnico" width={200} height={80} style={{ objectFit: "contain" }} unoptimized />
             ) : (
-              <span className="text-xs text-muted-foreground">Sin firma</span>
+              <span className="text-xs text-subtle-foreground">Sin firma</span>
             )}
           </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -1300,9 +1308,9 @@ const PHOTO_CATEGORY_LABELS: Record<string, string> = {
 
 function PhotoGrid({ photos, altPrefix }: { photos: string[]; altPrefix: string }) {
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 mt-2">
+    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
       {photos.map((photo, i) => (
-        <div key={`${photo}-${i}`} className="relative aspect-square bg-muted rounded-sm overflow-hidden">
+        <div key={`${photo}-${i}`} className="relative aspect-square overflow-hidden rounded-md bg-muted">
           <Image
             src={photo}
             alt={`${altPrefix}, foto ${i + 1}`}
@@ -1341,25 +1349,25 @@ function PhotoReportContent({ photoReports }: { photoReports: PublicPhotoReport[
   const panels = [...byPanel.entries()].sort(([, a], [, b]) => panelOrder(a.panel) - panelOrder(b.panel));
 
   return (
-    <div className="bg-white rounded-3xl shadow-xs border border-slate-100 overflow-hidden">
-      <div className="bg-slate-50 border-b border-slate-100 px-6 py-5">
-        <h3 className="font-bold text-slate-800 flex items-center gap-2">
-          <CheckCircle className="w-5 h-5 text-slate-400" aria-hidden />
+    <section aria-labelledby="reporte-fotografico" className={cn(CARD, "overflow-hidden")}>
+      <div className="border-b px-4 py-3 sm:px-5">
+        <h2 id="reporte-fotografico" className="flex items-center gap-2 text-base font-bold">
+          <Camera className="h-5 w-5 text-subtle-foreground" aria-hidden />
           Reporte fotográfico
-        </h3>
+        </h2>
       </div>
-      <div className="p-6 md:p-8 space-y-6">
+      <div className="space-y-6 p-4 sm:p-5">
         {panels.map(([key, group]) => (
           <section key={key} aria-label={group.label}>
-            <h4 className="font-semibold text-slate-800">{group.label}</h4>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-2">
+            <h3 className="font-semibold">{group.label}</h3>
+            <div className="mt-2 grid grid-cols-1 gap-4 md:grid-cols-2">
               {(["before", "after"] as const).map((moment) => (
                 <div key={moment}>
-                  <p className="text-xs font-bold uppercase tracking-widest text-slate-400">{PHOTO_CATEGORY_LABELS[moment]}</p>
+                  <p className="type-eyebrow">{PHOTO_CATEGORY_LABELS[moment]}</p>
                   {group[moment].length > 0 ? (
                     <PhotoGrid photos={group[moment]} altPrefix={`${group.label}, ${PHOTO_CATEGORY_LABELS[moment].toLowerCase()}`} />
                   ) : (
-                    <p className="text-sm text-slate-400 mt-2">Sin fotos.</p>
+                    <p className="mt-2 text-sm text-subtle-foreground">Sin fotos.</p>
                   )}
                 </div>
               ))}
@@ -1368,12 +1376,12 @@ function PhotoReportContent({ photoReports }: { photoReports: PublicPhotoReport[
         ))}
         {others.map((report, index) => (
           <section key={`${report.title}-${index}`} aria-label={report.title}>
-            <h4 className="font-semibold text-slate-800">{report.title}</h4>
-            {report.description && <p className="text-sm text-slate-500">{report.description}</p>}
+            <h3 className="font-semibold">{report.title}</h3>
+            {report.description && <p className="text-sm text-muted-foreground">{report.description}</p>}
             <PhotoGrid photos={report.photos} altPrefix={report.title} />
           </section>
         ))}
       </div>
-    </div>
+    </section>
   );
 }

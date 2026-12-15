@@ -26,6 +26,7 @@ import {
   Search,
   X,
   Loader2,
+  AlertTriangle,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -361,11 +362,11 @@ export function HistoryList({
       <HistorySummary filteredServices={shownServices} showProfit={showProfit} />
 
       {/* ═══ LINE 1: Date range picker, date field selector, preset buttons, export button ═══ */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2">
+      <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <DatePickerWithRange date={tm.dateRange} onDateChange={tm.onDateRangeChange} />
         <Select value={dateField} onValueChange={(v) => setDateField(v as DateField)}>
-          <SelectTrigger className="h-9 w-full sm:w-[200px] bg-white border-border text-foreground shrink-0">
-            <CalendarDays className="h-4 w-4 mr-1.5 text-muted-foreground" />
+          <SelectTrigger className="w-full shrink-0 justify-start gap-2 sm:w-[200px] [&>span]:flex-1 [&>span]:text-left">
+            <CalendarDays className="h-4 w-4 shrink-0 text-subtle-foreground" aria-hidden />
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -373,7 +374,7 @@ export function HistoryList({
             <SelectItem value="deliveryDateTime">Fecha de Entrega</SelectItem>
           </SelectContent>
         </Select>
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex flex-wrap items-center gap-1.5">
           {PRESETS.map(({ id, label }) => (
             <Button
               key={id}
@@ -381,55 +382,50 @@ export function HistoryList({
               variant="outline"
               size="sm"
               onClick={() => setPreset(id)}
-              className="whitespace-nowrap text-xs h-9 bg-white border-border text-foreground hover:bg-muted"
+              className="h-touch whitespace-nowrap text-xs sm:h-control"
             >
               {label}
             </Button>
           ))}
         </div>
         <div className="sm:ml-auto">
-          <Button
-            type="button"
-            onClick={handleExport}
-            size="sm"
-            className="h-9 bg-zinc-700 text-white hover:bg-zinc-800 border-0"
-          >
-            <Download className="h-4 w-4 mr-2" />
+          <Button type="button" onClick={handleExport} variant="outline" className="w-full sm:w-auto">
+            <Download className="mr-2 h-4 w-4" aria-hidden />
             Exportar
           </Button>
         </div>
       </div>
 
       {/* ═══ LINE 2: Search, Status filter, Sort/Folio, Quick filter buttons ═══ */}
-      <div className="flex flex-col lg:flex-row items-start lg:items-center gap-2">
+      <div className="flex flex-col items-stretch gap-2 lg:flex-row lg:items-center">
         {/* Search — takes remaining width */}
-        <div className="relative flex-1 w-full lg:w-auto">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
-          <Input
-            aria-label="Buscar en el historial"
-            placeholder="Buscar por folio, placa, nombre, vehículo…"
-            value={tm.searchTerm}
-            onChange={(e) => tm.onSearchTermChange(e.target.value)}
-            className="h-9 bg-background pl-9 pr-8"
-          />
-          {tm.searchTerm && (
-            <button
-              type="button"
-              aria-label="Limpiar búsqueda"
-              onClick={() => tm.onSearchTermChange("")}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
+        <Input
+          aria-label="Buscar en el historial"
+          placeholder="Buscar por folio, placa, nombre, vehículo…"
+          value={tm.searchTerm}
+          onChange={(e) => tm.onSearchTermChange(e.target.value)}
+          className="w-full min-w-0 lg:flex-1"
+          leftIcon={<Search className="h-4 w-4 text-subtle-foreground" aria-hidden />}
+          rightIcon={
+            tm.searchTerm ? (
+              <button
+                type="button"
+                aria-label="Limpiar búsqueda"
+                onClick={() => tm.onSearchTermChange("")}
+                className="-mr-1 flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <X className="h-4 w-4" aria-hidden />
+              </button>
+            ) : undefined
+          }
+        />
 
         {/* Status selector */}
         <Select
           value={statusFilter}
           onValueChange={(v) => tm.setOtherFilters({ ...tm.otherFilters, status: v })}
         >
-          <SelectTrigger className="h-9 w-full lg:w-[160px] bg-white border-border text-foreground shrink-0">
+          <SelectTrigger className="w-full shrink-0 lg:w-[160px]">
             <SelectValue placeholder="Estado" />
           </SelectTrigger>
           <SelectContent>
@@ -441,7 +437,7 @@ export function HistoryList({
 
         {/* Sort selector */}
         <Select value={tm.sortOption} onValueChange={tm.onSortOptionChange}>
-          <SelectTrigger className="h-9 w-full lg:w-[180px] bg-white border-border text-foreground shrink-0">
+          <SelectTrigger className="w-full shrink-0 lg:w-[180px]">
             <SelectValue placeholder="Ordenar por..." />
           </SelectTrigger>
           <SelectContent>
@@ -455,7 +451,7 @@ export function HistoryList({
         </Select>
 
         {/* Quick filter buttons — aligned left, same height as search */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
           {QUICK_FILTERS.map(({ id, label, icon: Ico }) => {
             const isActive = activeQuickFilters.has(id);
             return (
@@ -467,13 +463,14 @@ export function HistoryList({
                 aria-pressed={isActive}
                 onClick={() => toggleFilter(id)}
                 className={cn(
-                  "h-9 text-xs gap-1.5 bg-white border-border",
-                  isActive && "bg-zinc-800 text-white border-zinc-800 hover:bg-zinc-700 hover:text-white"
+                  "h-touch gap-1.5 text-xs sm:h-control",
+                  isActive &&
+                    "border-primary bg-primary text-primary-foreground hover:bg-primary/85 hover:text-primary-foreground"
                 )}
               >
-                <Ico className="h-3.5 w-3.5" />
+                <Ico className="h-3.5 w-3.5" aria-hidden />
                 {label}
-                {isActive && <X className="h-3 w-3 ml-0.5" />}
+                {isActive && <X className="ml-0.5 h-3 w-3" aria-hidden />}
               </Button>
             );
           })}
@@ -481,7 +478,7 @@ export function HistoryList({
             <button
               type="button"
               onClick={() => setActiveQuickFilters(new Set())}
-              className="text-xs text-muted-foreground underline hover:text-foreground ml-1"
+              className="inline-flex min-h-touch items-center rounded-sm px-1.5 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:min-h-control"
             >
               Limpiar
             </button>
@@ -490,18 +487,21 @@ export function HistoryList({
       </div>
 
       {searchActive && (
-        <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground space-y-1" role="status" aria-live="polite">
+        <div className="space-y-1 rounded-lg border border-info/25 bg-info-soft px-4 py-3 text-xs text-info" role="status" aria-live="polite">
           <p>
-            <span className="font-semibold text-foreground">Folio y placa</span> se buscan en toda la historia; nombre,
+            <span className="font-semibold">Folio y placa</span> se buscan en toda la historia; nombre,
             vehículo, trabajos, técnico y asesor, solo en el rango de fechas elegido.
           </p>
           {isSearchingHistory && (
             <p className="flex items-center gap-1.5">
-              <Loader2 className="h-3 w-3 animate-spin" /> Buscando en toda la historia…
+              <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> Buscando en toda la historia…
             </p>
           )}
           {currentSearch?.failed && (
-            <p className="text-amber-700">No se pudo buscar en toda la historia; solo se muestra lo del rango de fechas.</p>
+            <p className="flex items-start gap-1.5 font-medium text-warning">
+              <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+              No se pudo buscar en toda la historia; solo se muestra lo del rango de fechas.
+            </p>
           )}
           {currentSearch?.truncated && (
             <p>
@@ -520,13 +520,19 @@ export function HistoryList({
       )}
 
       {listenFailed && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
-          <span>
-            {hasRangeData
-              ? "No se pudo actualizar el historial; se muestran los últimos datos cargados."
-              : "No se pudo cargar el historial de este rango de fechas."}
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning-soft px-4 py-3 text-sm text-warning"
+          role="status"
+        >
+          <span className="flex min-w-0 items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            <span>
+              {hasRangeData
+                ? "No se pudo actualizar el historial; se muestran los últimos datos cargados."
+                : "No se pudo cargar el historial de este rango de fechas."}
+            </span>
           </span>
-          <Button type="button" size="sm" variant="outline" onClick={retryHistory} className="bg-background">
+          <Button type="button" size="sm" variant="outline" onClick={retryHistory}>
             Reintentar
           </Button>
         </div>
@@ -534,16 +540,16 @@ export function HistoryList({
 
       {showExtras && (
         <section aria-labelledby="history-search-extras" className="space-y-3">
-          <h3 id="history-search-extras" className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          <h2 id="history-search-extras" className="type-eyebrow">
             Encontradas por folio o placa en toda la historia ({extraCount})
-          </h3>
+          </h2>
           {searchExtras.extra.map(renderCard)}
         </section>
       )}
 
       {/* Pagination Header */}
-      <div className="flex items-center justify-between pt-1">
-        <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <p className="type-eyebrow tabular-nums">
           {tm.isSearchActive
             ? `${effectiveTotal} en el rango de fechas${extraCount ? ` · ${extraCount} más en toda la historia` : ""}`
             : `Mostrando ${displayData.length > 0 ? (tm.currentPage - 1) * PAGE_SIZE + 1 : 0} a ${Math.min(tm.currentPage * PAGE_SIZE, effectiveTotal)} de ${effectiveTotal} resultados`}
@@ -555,9 +561,9 @@ export function HistoryList({
             variant="outline"
             onClick={tm.goToPreviousPage}
             disabled={!tm.canGoPrevious}
-            className="bg-white border-border text-foreground hover:bg-muted"
+            className="h-touch sm:h-9"
           >
-            <ChevronLeft className="h-4 w-4" /> Anterior
+            <ChevronLeft className="h-4 w-4" aria-hidden /> Anterior
           </Button>
           <Button
             type="button"
@@ -565,9 +571,9 @@ export function HistoryList({
             variant="outline"
             onClick={tm.goToNextPage}
             disabled={tm.currentPage >= effectiveTotalPages}
-            className="bg-white border-border text-foreground hover:bg-muted"
+            className="h-touch sm:h-9"
           >
-            Siguiente <ChevronRight className="h-4 w-4" />
+            Siguiente <ChevronRight className="h-4 w-4" aria-hidden />
           </Button>
         </div>
       </div>
@@ -575,8 +581,8 @@ export function HistoryList({
       {/* List */}
       <div className="relative min-h-[400px]">
         {isLoadingHistory && (
-          <div className="absolute inset-0 bg-background/60 backdrop-blur-xs z-10 flex flex-col items-center justify-center rounded-lg border" role="status">
-            <Loader2 className="h-8 w-8 animate-spin text-primary mb-3" />
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center rounded-lg border bg-background/70 backdrop-blur-xs" role="status">
+            <Loader2 className="mb-3 h-8 w-8 animate-spin text-primary" aria-hidden />
             <span className="text-muted-foreground font-medium">Cargando historial...</span>
           </div>
         )}
@@ -589,10 +595,10 @@ export function HistoryList({
             </p>
           ) : (
             !isLoadingHistory && !(listenFailed && !hasRangeData) && (
-              <div className="flex flex-col items-center justify-center py-20 text-center border-2 border-dashed rounded-xl bg-card/50">
-                <FileText className="h-12 w-12 mb-3 opacity-20" />
-                <h3 className="text-lg font-semibold text-foreground">Sin resultados</h3>
-                <p className="text-sm text-muted-foreground mt-1">
+              <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border-strong py-20 text-center">
+                <FileText className="mb-3 h-10 w-10 text-subtle-foreground" aria-hidden />
+                <p className="text-lg font-semibold text-foreground">Sin resultados</p>
+                <p className="mt-1 text-sm text-muted-foreground">
                   Ajusta los filtros o el rango de fechas.
                 </p>
               </div>

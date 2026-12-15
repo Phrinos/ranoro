@@ -1,7 +1,7 @@
 // src/app/(app)/servicios/components/cards/mileage-service-card.tsx
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -25,6 +25,7 @@ export function MileageServiceCard({
   currentMileage,
   onUpdateCurrentMileage,
 }: MileageServiceCardProps) {
+  const mileageId = useId();
   const [calOpen, setCalOpen] = useState(false);
   const [date, setDate] = useState<Date | undefined>(undefined);
   const [nextMileage, setNextMileage] = useState<number | "">("");
@@ -50,20 +51,19 @@ export function MileageServiceCard({
 
   return (
     <div className="flex flex-col h-full justify-center gap-3">
-      <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-        Kilometraje y Servicio
-      </span>
+      <p className="type-eyebrow">Kilometraje y servicio</p>
       <div className="grid grid-cols-2 gap-4 items-start">
         {/* KM Actual */}
         <div className="space-y-1.5">
-          <span className="text-[10px] text-muted-foreground uppercase tracking-wide font-semibold">
-            KM Actual
-          </span>
+          <label htmlFor={mileageId} className="block text-xs font-medium text-muted-foreground">
+            KM actual
+          </label>
           <Input
+            id={mileageId}
             type="number"
             placeholder="0"
             value={currentMileage ?? ""}
-            className="font-mono bg-background text-right h-11 text-lg font-bold text-primary"
+            className="h-touch text-right text-lg font-bold tabular-nums"
             onChange={(e) => {
               const val = e.target.value;
               onUpdateCurrentMileage?.(val === "" ? null : Number(val));
@@ -73,9 +73,7 @@ export function MileageServiceCard({
 
         {/* Próximo Servicio */}
         <div className="space-y-1.5">
-          <span className="text-[10px] text-muted-foreground uppercase tracking-wide font-semibold">
-            Próximo Servicio
-          </span>
+          <p className="text-xs font-medium text-muted-foreground">Próximo servicio</p>
 
           {/* Fecha row */}
           <div className="flex items-center gap-1">
@@ -85,11 +83,11 @@ export function MileageServiceCard({
                   type="button"
                   variant="outline"
                   className={cn(
-                    "flex-1 min-w-0 justify-start text-left font-normal h-8 text-[11px] px-2 truncate",
+                    "h-8 min-w-0 flex-1 justify-start truncate px-2 text-left text-xs font-normal",
                     !date && "text-muted-foreground"
                   )}
                 >
-                  <CalendarIcon className="mr-1 h-3 w-3 shrink-0" />
+                  <CalendarIcon className="mr-1 h-3 w-3 shrink-0" aria-hidden />
                   {date ? format(date, "dd/MM/yy") : "Fecha"}
                 </Button>
               </PopoverTrigger>
@@ -112,7 +110,7 @@ export function MileageServiceCard({
               <Button
                 type="button"
                 variant="secondary"
-                className="h-8 px-1.5 text-[10px] rounded-r-none border-r border-background/20"
+                className="h-8 rounded-r-none border-r border-border px-1.5 text-xs"
                 onClick={() => handleSetDateOffset(6)}
               >
                 +6m
@@ -120,7 +118,7 @@ export function MileageServiceCard({
               <Button
                 type="button"
                 variant="secondary"
-                className="h-8 px-1.5 text-[10px] rounded-l-none"
+                className="h-8 rounded-l-none px-1.5 text-xs"
                 onClick={() => handleSetDateOffset(12)}
               >
                 +12m
@@ -134,7 +132,8 @@ export function MileageServiceCard({
               type="number"
               placeholder="0 km"
               value={nextMileage}
-              className="flex-1 min-w-0 font-mono bg-muted/30 text-right h-8 text-[11px] px-2"
+              aria-label="Kilometraje del próximo servicio"
+              className="h-8 min-w-0 flex-1 px-2 text-right text-xs tabular-nums"
               onChange={(e) => {
                 const v = e.target.value;
                 if (v === "") {
@@ -151,7 +150,7 @@ export function MileageServiceCard({
               <Button
                 type="button"
                 variant="secondary"
-                className="h-8 px-1.5 text-[10px] rounded-r-none border-r border-background/20"
+                className="h-8 rounded-r-none border-r border-border px-1.5 text-xs"
                 onClick={() => handleSetMileageOffset(5000)}
               >
                 +5k
@@ -159,7 +158,7 @@ export function MileageServiceCard({
               <Button
                 type="button"
                 variant="secondary"
-                className="h-8 px-1.5 text-[10px] rounded-l-none"
+                className="h-8 rounded-l-none px-1.5 text-xs"
                 onClick={() => handleSetMileageOffset(10000)}
               >
                 +10k

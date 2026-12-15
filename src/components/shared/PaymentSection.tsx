@@ -7,7 +7,7 @@ import { FormField, FormItem, FormLabel, FormControl, FormMessage } from "@/comp
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Wallet, CreditCard, Landmark, CheckCircle, DollarSign, PlusCircle, Trash2 } from "lucide-react";
-import type { Payment, PaymentMethod } from "@/types";
+import type { Payment } from "@/types";
 import { Button } from "@/components/ui/button";
 import { formatCurrency } from "@/lib/utils";
 
@@ -92,15 +92,15 @@ export function PaymentSection({
                         const isFolioValidated = validatedFolios[index];
 
                         return (
-                        <div key={field.id} className="space-y-3 p-3 border rounded-md bg-slate-50/50">
-                            <div className="flex gap-2 items-start">
+                        <div key={field.id} className="space-y-3 rounded-md border bg-background p-3">
+                            <div className="flex flex-wrap items-start gap-2">
                             <FormField
                                 control={control}
                                 name={`payments.${index}.amount`}
                                 render={({ field: formField }) => (
-                                <FormItem className="grow">
+                                <FormItem className="min-w-36 grow basis-36">
                                     <div className="relative">
-                                    <DollarSign className="absolute left-2.5 top-3 h-4 w-4 text-muted-foreground z-10" />
+                                    <DollarSign className="absolute left-2.5 top-3 z-10 h-4 w-4 text-muted-foreground" aria-hidden />
                                     <FormControl>
                                         <Input
                                         type="number"
@@ -108,7 +108,8 @@ export function PaymentSection({
                                         placeholder="0.00"
                                         {...formField}
                                         value={formField.value ?? ""}
-                                        className="pl-8 bg-white"
+                                        aria-label="Monto del pago"
+                                        className="pl-8 tabular-nums"
                                         onChange={(e) => {
                                             const raw = e.target.value;
                                             formField.onChange(raw === "" ? undefined : raw);
@@ -128,7 +129,7 @@ export function PaymentSection({
                                 control={control}
                                 name={`payments.${index}.method`}
                                 render={({ field: formField }) => (
-                                <FormItem className="w-48">
+                                <FormItem className="w-44">
                                     <Select 
                                       onValueChange={(val) => {
                                         if (val === "Tarjeta MSI") {
@@ -140,7 +141,7 @@ export function PaymentSection({
                                       value={baseUIMethod}
                                     >
                                     <FormControl>
-                                        <SelectTrigger className="bg-card">
+                                        <SelectTrigger aria-label="Método de pago">
                                         <SelectValue />
                                         </SelectTrigger>
                                     </FormControl>
@@ -150,7 +151,7 @@ export function PaymentSection({
                                         return (
                                             <SelectItem key={method} value={method}>
                                             <div className="flex items-center gap-2">
-                                                <Icon className="h-4 w-4" />
+                                                <Icon className="h-4 w-4" aria-hidden />
                                                 <span>{method}</span>
                                             </div>
                                             </SelectItem>
@@ -174,7 +175,7 @@ export function PaymentSection({
                                       onValueChange={(val) => formField.onChange(`Tarjeta ${val} MSI`)} 
                                     >
                                     <FormControl>
-                                        <SelectTrigger className="bg-card">
+                                        <SelectTrigger aria-label="Meses sin intereses">
                                         <SelectValue placeholder="Meses" />
                                         </SelectTrigger>
                                     </FormControl>
@@ -192,8 +193,8 @@ export function PaymentSection({
                             )}
 
                             {fields.length > 1 && (
-                                <Button type="button" variant="ghost" size="icon" onClick={() => remove(index)}>
-                                <Trash2 className="h-4 w-4 text-destructive" />
+                                <Button type="button" variant="ghost" size="icon" onClick={() => remove(index)} aria-label="Quitar este pago">
+                                <Trash2 className="h-4 w-4 text-destructive" aria-hidden />
                                 </Button>
                             )}
                             </div>
@@ -211,11 +212,11 @@ export function PaymentSection({
                                                 placeholder={folioLabel}
                                                 {...formField}
                                                 value={formField.value ?? ""}
-                                                className="bg-white"
+                                                aria-label={folioLabel}
                                             />
                                         </FormControl>
                                         {isFolioValidated && (
-                                            <CheckCircle className="absolute right-2 top-2.5 h-5 w-5 text-green-500" />
+                                            <CheckCircle className="absolute right-2 top-2.5 h-5 w-5 text-success" role="img" aria-label="Folio validado" />
                                         )}
                                         </div>
                                     <FormMessage />
@@ -229,7 +230,7 @@ export function PaymentSection({
                                     variant="secondary"
                                     size="sm"
                                     onClick={() => onOpenValidateDialog(index)}
-                                    className="h-10 px-4 shadow-sm"
+                                    className="h-control px-4"
                                     >
                                     Validar
                                     </Button>
@@ -237,25 +238,25 @@ export function PaymentSection({
                             </div>
                             )}
 
-                            <FormMessage className="text-red-500" />
+                            <FormMessage />
                         </div>
                         );
                     })}
 
                     <div className="flex justify-end">
                         <Button type="button" variant="outline" size="sm" onClick={handleAddPayment}>
-                            <PlusCircle className="mr-2 h-4 w-4" />
+                            <PlusCircle className="mr-2 h-4 w-4" aria-hidden />
                             Añadir método de pago
                         </Button>
                     </div>
 
-                    <div className="flex justify-between font-semibold pt-2 border-t">
+                    <div className="flex justify-between border-t pt-2 font-semibold">
                         <span>Total Pagado:</span>
-                        <span>{formatCurrency(totalPaid)}</span>
+                        <span className="tabular-nums">{formatCurrency(totalPaid)}</span>
                     </div>
-                    <div className="flex justify-between font-semibold text-destructive">
+                    <div className={remaining > 0 ? "flex justify-between font-semibold text-warning" : "flex justify-between font-semibold text-muted-foreground"}>
                         <span>Faltante por Pagar:</span>
-                        <span>{formatCurrency(remaining)}</span>
+                        <span className="tabular-nums">{formatCurrency(remaining)}</span>
                     </div>
                     </div>
                     <FormMessage />

@@ -68,14 +68,16 @@ export function TiposDeServicioPageContent({ serviceTypes }: TiposDeServicioProp
     return (
         <div className="max-w-3xl mx-auto">
             <Card>
-                <CardHeader className="flex flex-row items-center justify-between">
-                    <div>
-                        <CardTitle>Tipos de Servicio</CardTitle>
+                <CardHeader className="flex flex-col gap-3 space-y-0 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+                    <div className="space-y-1.5">
+                        <CardTitle>Tipos de servicio</CardTitle>
                         <CardDescription>Gestiona las categorías de los servicios que ofreces.</CardDescription>
                     </div>
-                    <Button onClick={() => handleOpenDialog()}><PlusCircle className="mr-2 h-4 w-4"/>Nuevo Tipo</Button>
+                    <Button onClick={() => handleOpenDialog()} className="h-touch w-full sm:w-auto md:h-control">
+                        <PlusCircle className="mr-2 h-4 w-4" aria-hidden />Nuevo tipo
+                    </Button>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="p-4 pt-0 sm:p-5 sm:pt-0">
                      <div className="rounded-md border">
                     <Table>
                         <TableHeader>
@@ -91,13 +93,13 @@ export function TiposDeServicioPageContent({ serviceTypes }: TiposDeServicioProp
                                         <TableCell className="font-medium">{type.name}</TableCell>
                                         <TableCell className="text-right">
                                             <div className="flex items-center justify-end gap-1">
-                                                <Button variant="ghost" size="icon" onClick={() => handleOpenDialog(type)} aria-label={`Editar ${type.name}`}>
-                                                    <Edit className="h-4 w-4"/>
+                                                <Button variant="ghost" size="icon" className="size-touch md:size-control" onClick={() => handleOpenDialog(type)} aria-label={`Editar ${type.name}`}>
+                                                    <Edit className="h-4 w-4" aria-hidden />
                                                 </Button>
                                                  <ConfirmDialog
                                                     triggerButton={
-                                                        <Button variant="ghost" size="icon" aria-label={`Eliminar ${type.name}`}>
-                                                            <Trash2 className="h-4 w-4 text-destructive"/>
+                                                        <Button variant="ghost" size="icon" className="size-touch text-destructive hover:bg-destructive-soft hover:text-destructive md:size-control" aria-label={`Eliminar ${type.name}`}>
+                                                            <Trash2 className="h-4 w-4" aria-hidden />
                                                         </Button>
                                                     }
                                                     title={`¿Eliminar "${type.name}"?`}
@@ -110,7 +112,7 @@ export function TiposDeServicioPageContent({ serviceTypes }: TiposDeServicioProp
                                 ))
                             ) : (
                                 <TableRow>
-                                    <TableCell colSpan={2} className="h-24 text-center">
+                                    <TableCell colSpan={2} className="h-24 text-center text-muted-foreground">
                                         No hay tipos de servicio definidos.
                                     </TableCell>
                                 </TableRow>

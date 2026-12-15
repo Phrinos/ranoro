@@ -5,10 +5,10 @@ import React, { useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { withSuspense } from "@/lib/withSuspense";
 import { Button } from "@/components/ui/button";
-import { PlusCircle } from "lucide-react";
+import { Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
-import { ActiveServicesList } from "./components/lists/active-services-list";
+import { ActiveServicesList, type ActiveOrdersView } from "./components/lists/active-services-list";
 import { QuotesList } from "./components/lists/quotes-list";
 import { HistoryList } from "./components/lists/history-list";
 import { useServicesData } from "./components/hooks/use-services-data";
@@ -28,7 +28,10 @@ type Tab = (typeof TABS)[number]["value"];
 
 const isTab = (value: string | null): value is Tab => TABS.some((t) => t.value === value);
 
-/** La pestaña vive en `?tab=` (SRV-27): atrás, recargar y los enlaces del editor regresan a la misma. */
+/**
+ * La pestaña vive en `?tab=` (SRV-27): atrás, recargar y los enlaces del editor regresan a la misma. La vista de
+ * Activos (lista o tablero por etapa) vive en `?vista=tablero`; sin el parámetro, lista.
+ */
 function PageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -48,34 +51,39 @@ function PageInner() {
     [router, searchParams]
   );
 
+  const activeView: ActiveOrdersView = searchParams.get("vista") === "tablero" ? "tablero" : "lista";
+
+  const selectView = useCallback(
+    (view: ActiveOrdersView) => {
+      const params = new URLSearchParams(searchParams.toString());
+      if (view === "tablero") params.set("vista", "tablero");
+      else params.delete("vista");
+      router.replace(`/servicios?${params.toString()}`, { scroll: false });
+    },
+    [router, searchParams]
+  );
+
   const canCreate = currentUser?.role === "Superadministrador" || permissions.has("services:create");
 
   return (
     <>
       <div className="space-y-6">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">Servicios</h1>
-            <p className="text-sm text-muted-foreground mt-0.5">
-              Panel centralizado de todos los servicios del taller.
-            </p>
+        <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0 space-y-2">
+            <h1 className="type-display text-3xl text-foreground md:text-4xl">Órdenes</h1>
+            <p className="text-sm text-muted-foreground">Órdenes del día, cotizaciones e historial del taller.</p>
           </div>
           {canCreate && (
-            <Link href="/servicios/nuevo">
-              <Button className="shrink-0 group">
-                <PlusCircle className="h-4 w-4 mr-2 transition-transform group-hover:scale-110" />
-                Nuevo Servicio
-              </Button>
-            </Link>
+            <Button asChild className="h-touch w-full shrink-0 sm:h-control sm:w-auto">
+              <Link href="/servicios/nuevo">
+                <Plus className="mr-2 h-4 w-4" aria-hidden />
+                Nueva orden
+              </Link>
+            </Button>
           )}
-        </div>
+        </header>
 
-        {/* Tab pills */}
-        <div
-          role="tablist"
-          className="flex gap-1 p-1.5 bg-muted/70 backdrop-blur-xs rounded-xl overflow-x-auto ring-1 ring-muted mb-4"
-        >
+        <div role="tablist" aria-label="Secciones de órdenes" className="flex gap-1 overflow-x-auto rounded-lg bg-muted p-1">
           {TABS.map((tab) => (
             <button
               key={tab.value}
@@ -84,10 +92,10 @@ function PageInner() {
               aria-selected={activeTab === tab.value}
               onClick={() => selectTab(tab.value)}
               className={cn(
-                "shrink-0 flex-1 min-w-[90px] px-4 py-2.5 rounded-lg text-sm font-bold transition-all duration-200 whitespace-nowrap",
+                "min-h-touch flex-1 whitespace-nowrap rounded-md px-2 text-sm ring-offset-background transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:min-h-control sm:px-4",
                 activeTab === tab.value
-                  ? "bg-red-700 text-white shadow-md scale-[1.02]"
-                  : "text-muted-foreground hover:text-foreground hover:bg-black/5"
+                  ? "bg-card font-semibold text-foreground shadow-sm"
+                  : "font-medium text-muted-foreground hover:text-foreground"
               )}
             >
               {tab.label}
@@ -104,6 +112,8 @@ function PageInner() {
               currentUser={currentUser}
               onView={openShareDialog}
               onShowTicket={openShareDialog}
+              view={activeView}
+              onViewChange={selectView}
             />
           )}
           {activeTab === "cotizaciones" && (

@@ -122,8 +122,8 @@ export function StatusControlsCard({
           control={control}
           name="status"
           render={({ field }) => (
-            <FormItem className="flex-1 min-w-[150px]">
-              <Label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+            <FormItem className="min-w-36 flex-1">
+              <Label htmlFor="order-status" className="type-eyebrow text-xs">
                 Estado
               </Label>
               <Select
@@ -132,15 +132,15 @@ export function StatusControlsCard({
                 value={field.value}
                 disabled={isLocked || isReadOnly || !canChangeStatus}
               >
-                <SelectTrigger className="font-bold bg-card h-10">
+                <SelectTrigger id="order-status" className="font-semibold">
                   <SelectValue>{STATUS_LABELS[field.value] ?? field.value}</SelectValue>
                 </SelectTrigger>
-                <SelectContent className="max-w-[320px]">
+                <SelectContent className="max-w-80">
                   {statusOptions.map((s) => (
                     <SelectItem key={s.value} value={s.value} disabled={s.reason !== null}>
                       <span className="flex flex-col">
                         <span>{STATUS_LABELS[s.value]}</span>
-                        {s.reason && <span className="text-[11px] font-normal leading-snug text-muted-foreground whitespace-normal">{s.reason}</span>}
+                        {s.reason && <span className="whitespace-normal text-xs font-normal leading-snug text-muted-foreground">{s.reason}</span>}
                       </span>
                     </SelectItem>
                   ))}
@@ -157,12 +157,12 @@ export function StatusControlsCard({
             control={control}
             name="bodyworkStage"
             render={({ field }) => (
-              <FormItem className="flex-1 min-w-[160px]">
-                <Label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              <FormItem className="min-w-40 flex-1">
+                <Label htmlFor="order-stage" className="type-eyebrow text-xs">
                   Etapa
                 </Label>
                 <Select onValueChange={field.onChange} value={field.value ?? ""} disabled={isReadOnly || isLocked}>
-                  <SelectTrigger className="bg-card h-10">
+                  <SelectTrigger id="order-stage">
                     <SelectValue placeholder="Recepción (al guardar)" />
                   </SelectTrigger>
                   <SelectContent>
@@ -184,8 +184,8 @@ export function StatusControlsCard({
             control={control}
             name={"subStatus" as any}
             render={({ field }) => (
-              <FormItem className="flex-1 min-w-[160px]">
-                <Label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              <FormItem className="min-w-40 flex-1">
+                <Label htmlFor="order-substatus" className="type-eyebrow text-xs">
                   Sub-estado
                 </Label>
                 <Select
@@ -193,7 +193,7 @@ export function StatusControlsCard({
                   value={field.value ?? "Sin sub-estado"}
                   disabled={isReadOnly}
                 >
-                  <SelectTrigger className="bg-card h-10">
+                  <SelectTrigger id="order-substatus">
                     <SelectValue placeholder="Sub-estado" />
                   </SelectTrigger>
                   <SelectContent>
@@ -216,37 +216,37 @@ export function StatusControlsCard({
 
         {/* Autosave indicator + Save/Cancel buttons */}
         {!isReadOnly && (
-          <div className="flex flex-wrap items-center justify-end gap-3 ml-auto max-w-full">
+          <div className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <AutosaveIndicator
               status={autosaveStatus}
               lastSavedAt={lastSavedAt}
               hasUnsavedChanges={hasUnsavedChanges}
             />
-            <Button
-              type="button"
-              onClick={onSave}
-              disabled={isSubmitting}
-              className="bg-green-600 hover:bg-green-700 h-10"
-            >
-              {isSubmitting ? (
-                <Loader2 className="animate-spin mr-2 h-4 w-4" />
-              ) : (
-                <Save className="mr-2 h-4 w-4" />
-              )}
-              Guardar
-            </Button>
-            {onCancel && status !== "Cancelado" && (
+            <div className="ml-auto flex flex-wrap justify-end gap-2">
               <Button
                 type="button"
-                variant="outline"
-                onClick={onCancel}
+                onClick={onSave}
                 disabled={isSubmitting}
-                className="h-10"
               >
-                <Ban className="mr-2 h-4 w-4" />
-                {status === "Cotizacion" ? "Cancelar cotización" : "Cancelar orden"}
+                {isSubmitting ? (
+                  <Loader2 className="animate-spin mr-2 h-4 w-4" aria-hidden />
+                ) : (
+                  <Save className="mr-2 h-4 w-4" aria-hidden />
+                )}
+                Guardar
               </Button>
-            )}
+              {onCancel && status !== "Cancelado" && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onCancel}
+                  disabled={isSubmitting}
+                >
+                  <Ban className="mr-2 h-4 w-4" aria-hidden />
+                  {status === "Cotizacion" ? "Cancelar cotización" : "Cancelar orden"}
+                </Button>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -269,7 +269,7 @@ export function StatusControlsCard({
                   variant="outline"
                   className={cn("w-full justify-start text-left font-normal", !apptDate && "text-muted-foreground")}
                 >
-                  <CalendarIcon className="mr-2 h-4 w-4" />
+                  <CalendarIcon className="mr-2 h-4 w-4" aria-hidden />
                   {apptDate ? format(apptDate, "EEEE, dd 'de' MMMM yyyy", { locale: es }) : "Seleccionar día"}
                 </Button>
               </PopoverTrigger>
@@ -289,12 +289,13 @@ export function StatusControlsCard({
             </Popover>
 
             <div className="flex items-center gap-2">
-              <Clock className="h-4 w-4 text-muted-foreground shrink-0" />
+              <Clock className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden />
               <Input
                 type="time"
+                aria-label="Hora de la cita"
                 value={apptTimeStr}
                 onChange={(e) => setApptTimeStr(e.target.value)}
-                className="font-mono text-base"
+                className="text-base tabular-nums"
               />
             </div>
 

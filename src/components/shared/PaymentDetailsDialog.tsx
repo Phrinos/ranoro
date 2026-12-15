@@ -5,6 +5,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { AlertTriangle } from "lucide-react";
 import { PaymentSection } from "./PaymentSection";
 import type { ServiceRecord, SaleReceipt } from "@/types";
 import { useForm, FormProvider, type Resolver } from "react-hook-form";
@@ -177,25 +178,28 @@ export function PaymentDetailsDialog({
           </DialogDescription>
         </DialogHeader>
         {deposit > 0 && (
-          <dl className="grid grid-cols-3 gap-2 rounded-lg border bg-muted/30 p-3 text-center text-sm">
-            <div>
-              <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">Total</dt>
+          <dl className="grid grid-cols-3 gap-2 rounded-md border bg-background p-3 text-center text-sm">
+            <div className="min-w-0 space-y-1">
+              <dt className="type-eyebrow">Total</dt>
               <dd className="font-semibold tabular-nums">{currency.format(orderTotal)}</dd>
             </div>
-            <div>
-              <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">Anticipo</dt>
+            <div className="min-w-0 space-y-1">
+              <dt className="type-eyebrow">Anticipo</dt>
               <dd className="font-semibold tabular-nums">−{currency.format(deposit)}</dd>
             </div>
-            <div>
-              <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">Saldo</dt>
-              <dd className="text-base font-bold tabular-nums">{currency.format(totalAmount)}</dd>
+            <div className="min-w-0 space-y-1">
+              <dt className="type-eyebrow">Saldo</dt>
+              <dd className="type-figure text-lg">{currency.format(totalAmount)}</dd>
             </div>
           </dl>
         )}
         {negativeBalance && (
-          <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <p role="alert" className="flex items-start gap-2 rounded-md border border-warning/25 bg-warning-soft px-3 py-2 text-sm text-warning">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            <span>
             El anticipo ({currency.format(deposit)}) es mayor que el total de la orden ({currency.format(orderTotal)}). Corrige las
             piezas de la orden antes de entregarla.
+            </span>
           </p>
         )}
         <FormProvider {...methods}>

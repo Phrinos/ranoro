@@ -68,68 +68,67 @@ export function VehicleInfoCard({
   return (
     <>
       {selectedVehicle ? (
-        <div className="flex flex-col gap-1 h-full justify-center">
+        <div className="flex h-full min-w-0 flex-col justify-center gap-1">
           {/* Top row: label + quick actions */}
-          <div className="flex items-center justify-between mb-0.5">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-              Datos del Vehículo
-            </span>
+          <div className="flex items-center justify-between gap-2">
+            <p className="type-eyebrow">Datos del vehículo</p>
             <div className="flex gap-0.5">
               {onEditVehicle && (
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="h-6 w-6"
+                  className="size-touch text-muted-foreground md:size-8"
                   onClick={() => onEditVehicle(selectedVehicle)}
                   title="Editar vehículo"
+                  aria-label="Editar vehículo"
                 >
-                  <Edit className="h-3 w-3" />
+                  <Edit className="h-4 w-4" aria-hidden />
                 </Button>
               )}
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="h-6 w-6"
+                className="size-touch text-muted-foreground md:size-8"
                 onClick={() => setDialogOpen(true)}
                 title="Cambiar vehículo"
+                aria-label="Cambiar vehículo"
               >
-                <ChevronDown className="h-3 w-3" />
+                <ChevronDown className="h-4 w-4" aria-hidden />
               </Button>
             </div>
           </div>
 
           {/* Plate — Make Model Year */}
-          <p className="font-mono text-2xl font-extrabold uppercase tracking-widest text-primary leading-tight mt-1">
-            {selectedVehicle.licensePlate}
-            <span className="ml-3 font-sans text-lg font-semibold text-foreground/80 tracking-normal normal-case">
-              — {selectedVehicle.make} {selectedVehicle.model}{" "}
-              {selectedVehicle.year}
+          <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="type-figure text-2xl uppercase tracking-wide">{selectedVehicle.licensePlate}</span>
+            <span className="text-base font-semibold text-muted-foreground">
+              {selectedVehicle.make} {selectedVehicle.model} {selectedVehicle.year}
             </span>
           </p>
 
           {/* Owner + Phone + WA */}
-          <div className="flex items-center gap-2 mt-2">
-            <UserIcon className="h-4 w-4 text-muted-foreground shrink-0" />
-            <span className="text-base font-semibold text-foreground/90 truncate">
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            <UserIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="min-w-0 truncate font-semibold">
               {selectedVehicle.ownerName || "Sin propietario"}
             </span>
             {selectedVehicle.ownerPhone && (
               <>
-                <span className="text-sm text-muted-foreground shrink-0">
+                <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
                   {selectedVehicle.ownerPhone}
                 </span>
                 {waUrl && (
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-7 shrink-0 text-green-600 border-green-600/30 hover:bg-green-50"
+                    className="h-touch shrink-0 md:h-8"
                     asChild
                     title="Enviar por WhatsApp"
                   >
                     <a href={waUrl} target="_blank" rel="noopener noreferrer">
-                      <MessageSquare className="h-3.5 w-3.5 mr-1.5" />
+                      <MessageSquare className="mr-1.5 h-3.5 w-3.5" aria-hidden />
                       Enviar WA
                     </a>
                   </Button>
@@ -139,12 +138,12 @@ export function VehicleInfoCard({
           </div>
         </div>
       ) : (
-        <div className="flex flex-col items-center justify-center h-full gap-2 border-2 border-dashed rounded-xl p-4 cursor-pointer hover:border-primary/60 transition-colors"
+        <div className="flex h-full cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-strong p-4 transition-colors hover:border-input hover:bg-muted/40"
           onClick={() => setDialogOpen(true)}
         >
-          <Car className="h-8 w-8 text-muted-foreground/40" />
-          <Button type="button" variant="default" size="sm" className="shadow-xs">
-            <Car className="mr-2 h-4 w-4" /> Seleccionar Vehículo
+          <Car className="h-8 w-8 text-subtle-foreground" aria-hidden />
+          <Button type="button" variant="default">
+            <Car className="mr-2 h-4 w-4" aria-hidden /> Seleccionar Vehículo
           </Button>
           <p className="text-xs text-muted-foreground">Haz clic para buscar un vehículo</p>
         </div>

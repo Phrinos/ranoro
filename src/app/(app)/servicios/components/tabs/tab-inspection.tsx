@@ -21,14 +21,14 @@ interface TabInspectionProps {
 
 export function TabInspection({ isWizardOpen, setIsWizardOpen }: TabInspectionProps) {
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-      <div className="xl:col-span-6 bg-card border border-border rounded-xl shadow-xs">
-        <React.Suspense fallback={<div className="animate-pulse h-64 bg-muted rounded-xl" />}>
+    <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
+      <div className="xl:col-span-6">
+        <React.Suspense fallback={<div className="h-64 animate-pulse rounded-lg bg-muted" />}>
           <SafetyChecklist isWizardOpen={isWizardOpen} setIsWizardOpen={setIsWizardOpen} />
         </React.Suspense>
       </div>
       <div className="xl:col-span-6">
-        <React.Suspense fallback={<div className="animate-pulse h-64 bg-muted rounded-xl" />}>
+        <React.Suspense fallback={<div className="h-64 animate-pulse rounded-lg bg-muted" />}>
           <PhotoReportTab category="service" />
         </React.Suspense>
       </div>

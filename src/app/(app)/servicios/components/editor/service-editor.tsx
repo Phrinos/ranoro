@@ -7,7 +7,7 @@ import { useFormContext, type FieldErrors } from "react-hook-form";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { DollarSign, Settings, ClipboardList, Wrench, Paintbrush, Car, User as UserIcon } from "lucide-react";
+import { DollarSign, Settings, ClipboardList, Wrench, Paintbrush, Car, ShieldCheck, User as UserIcon } from "lucide-react";
 import { FormField, FormItem } from "@/components/ui/form";
 import { Label } from "@/components/ui/label";
 import {
@@ -41,6 +41,11 @@ import { cn } from "@/lib/utils";
 import { SERVICE_LINE_LABELS, serviceLineOf, type ServiceLine } from "@/lib/bodywork";
 import { useWorkshopConfig } from "@/lib/workshop/use-workshop-config";
 import { BodyworkHeaderSummary, type BodyworkOrderMeta } from "../cards/bodywork-summary";
+import { StageRail } from "@/components/orders/stage-rail";
+import { PromiseMeter } from "@/components/orders/promise";
+import { hasPromise, promiseStatus } from "@/lib/service-promise";
+import { formatMx, parseAnyDate } from "@/lib/date-mx";
+import { BUSINESS } from "@/lib/constants/business";
 
 // Lazy load tabs that may be heavy
 const TabReceptionDelivery = React.lazy(() =>
@@ -53,8 +58,10 @@ const TabBodywork = React.lazy(() =>
   import("../tabs/tab-bodywork").then((m) => ({ default: m.TabBodywork }))
 );
 
+// En móvil las pestañas reparten el ancho y su texto baja de línea: ninguna queda escondida fuera de la pantalla.
 const TAB_TRIGGER_CLASS =
-  "shrink-0 flex-1 min-w-max px-4 py-2.5 rounded-lg text-sm font-bold transition-all duration-200 whitespace-nowrap data-[state=active]:bg-red-600 data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:scale-[1.02] dark:data-[state=active]:bg-red-700 dark:data-[state=active]:text-white dark:data-[state=active]:ring-white/10 hover:bg-black/5 dark:hover:bg-white/5 gap-1.5";
+  "min-h-touch min-w-0 gap-1.5 whitespace-normal px-2 text-center leading-tight hover:text-foreground md:min-h-9 md:whitespace-nowrap md:px-3";
+const TAB_ICON_CLASS = "hidden h-4 w-4 shrink-0 sm:block";
 
 export interface ServiceEditorProps {
   initialData: ServiceRecord | null;
@@ -156,6 +163,16 @@ export function ServiceEditor({
   // completeService solo entrega una orden de carrocería que ya ingresó; el cobro guarda antes el estado del formulario.
   const bodyworkNotInShop = isBodywork && watch("status") !== "En Taller";
 
+  // Carrocería: la línea de etapas desde que el vehículo ingresa y la fecha compromiso al lado del cobro.
+  const formStatus = watch("status");
+  const stageId = watch("bodyworkStage");
+  const showStageRail = isBodywork && !!stageId && (formStatus === "En Taller" || formStatus === "Entregado");
+  const promiseDay = isBodywork && hasPromise(bodyworkMeta) ? bodyworkMeta.promisedDeliveryDate : null;
+  const promise = promiseDay
+    ? promiseStatus({ ...bodyworkMeta, status: bodyworkMeta.status ?? formStatus }, new Date(), { closures: config.closedDates })
+    : null;
+  const promiseStartedAt = parseAnyDate(bodyworkMeta.promiseStartedAt);
+
   const [signatureOpen, setSignatureOpen] = useState(false);
   const [signatureType, setSignatureType] = useState<"reception" | "delivery" | "advisor" | "technician" | null>(null);
 
@@ -224,14 +241,14 @@ export function ServiceEditor({
             // el menú es una columna sin barra superior (Corte 13), así que en `xl` va pegado arriba.
             "xl:sticky xl:top-0 z-40 py-4 mb-6",
             "flex flex-col xl:flex-row gap-4 items-stretch",
-            "bg-background/95 backdrop-blur-md border-b shadow-xs sm:-mx-6 sm:px-6"
+            "bg-background/95 backdrop-blur-md border-b border-border sm:-mx-6 sm:px-6"
           )}
         >
           {/* Card 1: Vehicle + Mileage */}
-          <Card className="flex-1 shadow-xs border border-border/50 bg-card overflow-hidden">
-            <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-border/30 h-full">
+          <Card className="min-w-0 flex-1 overflow-hidden">
+            <div className="grid h-full grid-cols-1 divide-y divide-border md:grid-cols-2 md:divide-x md:divide-y-0">
               {/* Left: vehicle info */}
-              <div className="p-4 bg-card flex items-center">
+              <div className="flex min-w-0 items-center p-4 sm:p-5">
                 <div className="w-full">
                   <VehicleInfoCard
                     vehicles={vehicles}
@@ -241,7 +258,7 @@ export function ServiceEditor({
                 </div>
               </div>
               {/* Right: km y próximo servicio (mecánica) o etapa y fecha compromiso (carrocería) */}
-              <div className="p-4 bg-card flex items-center">
+              <div className="flex min-w-0 items-center p-4 sm:p-5">
                 <div className="w-full">
                   {isBodywork ? (
                     <BodyworkHeaderSummary meta={bodyworkMeta} />
@@ -265,7 +282,7 @@ export function ServiceEditor({
           </Card>
 
           {/* Card 2: Status + Advisor/Technician compact row */}
-          <Card className="w-full xl:w-[420px] shrink-0 shadow-xs border border-border/50 bg-card p-4">
+          <Card className="w-full shrink-0 p-4 sm:p-5 xl:w-112">
             <StatusControlsCard
               onSave={() => handleSubmit(onSave, onValidationErrors)()}
               onCancel={onCancel}
@@ -280,6 +297,8 @@ export function ServiceEditor({
           </Card>
         </div>
 
+        {showStageRail && <StageRail stageId={stageId} className="mb-6" />}
+
         {/* ── TABS ───────────────────────────────────────────────── */}
         <div className="pb-24">
           <Tabs
@@ -287,24 +306,24 @@ export function ServiceEditor({
             onValueChange={onTabChange}
             className="w-full"
           >
-            <TabsList className="flex gap-1 p-1.5 h-auto w-full md:w-fit bg-muted/70 backdrop-blur-xs rounded-xl overflow-x-auto ring-1 ring-muted mb-6 justify-start scrollbar-hide">
+            <TabsList className="mb-6 grid h-auto w-full auto-cols-fr grid-flow-col gap-1 md:inline-flex md:w-fit">
               <TabsTrigger value="jobs" className={TAB_TRIGGER_CLASS}>
-                {isBodywork ? <Car className="h-4 w-4 shrink-0" /> : <Wrench className="h-4 w-4 shrink-0" />}
+                {isBodywork ? <Car className={TAB_ICON_CLASS} aria-hidden /> : <Wrench className={TAB_ICON_CLASS} aria-hidden />}
                 <span>{isBodywork ? "Piezas" : "Trabajos"}</span>
               </TabsTrigger>
               {isBodywork && (
                 <TabsTrigger value="bodywork" className={TAB_TRIGGER_CLASS}>
-                  <Paintbrush className="h-4 w-4 shrink-0" />
+                  <Paintbrush className={TAB_ICON_CLASS} aria-hidden />
                   <span>Carrocería y pintura</span>
                 </TabsTrigger>
               )}
               <TabsTrigger value="reception-delivery" className={TAB_TRIGGER_CLASS}>
-                <ClipboardList className="h-4 w-4 shrink-0" />
+                <ClipboardList className={TAB_ICON_CLASS} aria-hidden />
                 <span>Recepción y Entrega</span>
               </TabsTrigger>
               {showMechanical && (
                 <TabsTrigger value="inspection" className={TAB_TRIGGER_CLASS}>
-                  <Settings className="h-4 w-4 shrink-0" />
+                  <Settings className={TAB_ICON_CLASS} aria-hidden />
                   <span>Servicio Mecánico</span>
                 </TabsTrigger>
               )}
@@ -317,19 +336,19 @@ export function ServiceEditor({
               {/* Advisor + Technician selectors (y la línea, si la mecánica está encendida) */}
               <div
                 className={cn(
-                  "grid grid-cols-1 gap-4 bg-muted/20 p-4 rounded-xl border border-border/50",
+                  "grid grid-cols-1 gap-4 rounded-lg border bg-card p-4 sm:p-5",
                   canChangeServiceLine && config.features.mecanica ? "md:grid-cols-3" : "md:grid-cols-2"
                 )}
               >
                 {canChangeServiceLine && config.features.mecanica && (
                   <FormItem>
-                    <Label>Línea de servicio</Label>
+                    <Label htmlFor="order-service-line">Línea de servicio</Label>
                     <Select
                       value={serviceLine}
                       onValueChange={(v) => setValue("serviceLine", v as ServiceLine, { shouldDirty: true })}
                       disabled={isReadOnly}
                     >
-                      <SelectTrigger className="bg-card shadow-xs">
+                      <SelectTrigger id="order-service-line">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -347,8 +366,8 @@ export function ServiceEditor({
                   name="serviceAdvisorId"
                   render={({ field }) => (
                     <FormItem>
-                      <Label className="flex items-center gap-1.5">
-                        <UserIcon className="h-4 w-4 text-muted-foreground" /> Asesor de Servicio
+                      <Label htmlFor="order-advisor" className="flex items-center gap-1.5">
+                        <UserIcon className="h-4 w-4 text-muted-foreground" aria-hidden /> Asesor de Servicio
                       </Label>
                       <Select
                         key={`advisor-${field.value || "none"}`}
@@ -360,7 +379,7 @@ export function ServiceEditor({
                           setValue("serviceAdvisorSignatureDataUrl", (u as any)?.signatureDataUrl ?? null, { shouldDirty: true });
                         }}
                       >
-                        <SelectTrigger className="bg-card shadow-xs">
+                        <SelectTrigger id="order-advisor">
                           <SelectValue placeholder="Seleccione asesor..." />
                         </SelectTrigger>
                         <SelectContent>
@@ -380,8 +399,8 @@ export function ServiceEditor({
                   name="technicianId"
                   render={({ field }) => (
                     <FormItem>
-                      <Label className="flex items-center gap-1.5">
-                        <Wrench className="h-4 w-4 text-muted-foreground" /> Técnico Asignado
+                      <Label htmlFor="order-technician" className="flex items-center gap-1.5">
+                        <Wrench className="h-4 w-4 text-muted-foreground" aria-hidden /> Técnico Asignado
                       </Label>
                       <Select
                         key={`tech-${field.value || "none"}`}
@@ -393,7 +412,7 @@ export function ServiceEditor({
                           setValue("technicianSignatureDataUrl", (u as any)?.signatureDataUrl ?? null, { shouldDirty: true });
                         }}
                       >
-                        <SelectTrigger className="bg-card shadow-xs">
+                        <SelectTrigger id="order-technician">
                           <SelectValue placeholder="Seleccione técnico..." />
                         </SelectTrigger>
                         <SelectContent>
@@ -423,20 +442,35 @@ export function ServiceEditor({
                     isReadOnly={isReadOnly || lockItems}
                   />
                 </div>
-                <div className="xl:col-span-4 sticky top-48 space-y-4">
-                  <PaymentSummary showProfit={showProfit} />
+                {/* Sin sticky: con la fecha compromiso, el cobro y la garantía la columna es más alta que la pantalla y
+                    el botón de cobro quedaba fuera de vista bajo el encabezado fijo. */}
+                <div className="space-y-4 xl:col-span-4">
+                  {promiseDay && (
+                    <Card className="p-4 sm:p-5">
+                      <PromiseMeter
+                        dateKey={promiseDay}
+                        startedLabel={promiseStartedAt ? `Ingresó el ${formatMx(promiseStartedAt, "EEE d 'de' MMM")}` : null}
+                        businessDays={bodyworkMeta.promisedBusinessDays}
+                        status={promise}
+                        note="Cuenta de lunes a sábado; los festivos y los cierres del taller no corren."
+                      />
+                    </Card>
+                  )}
+
+                  <PaymentSummary showProfit={showProfit} savedPayments={savedRecord?.payments} />
 
                   {!!initialData?.id &&
                     onComplete &&
                     watch("status") !== "Entregado" &&
                     watch("status") !== "Cancelado" &&
                     !isReadOnly && (
-                      <div className="space-y-1">
+                      <div className="space-y-2">
                         <Button
                           type="button"
+                          size="lg"
                           onClick={() => onComplete?.()}
                           disabled={isBusy || !(serviceItems?.length) || watch("status") === "Cotizacion" || bodyworkNotInShop}
-                          className="w-full bg-blue-600 hover:bg-blue-700 shadow-md h-12 text-base font-semibold"
+                          className="w-full px-4 text-base"
                           title={
                             watch("status") === "Cotizacion"
                               ? "No puedes entregar un servicio en estado Cotización."
@@ -447,7 +481,7 @@ export function ServiceEditor({
                                   : "Entregar y cobrar este servicio"
                           }
                         >
-                          <DollarSign className="mr-2 h-5 w-5" /> {totalCost > 0 ? "Entregar y Cobrar" : "Entregar"}
+                          <DollarSign className="mr-2 h-5 w-5" aria-hidden /> {totalCost > 0 ? "Entregar y Cobrar" : "Entregar"}
                         </Button>
                         {bodyworkNotInShop && watch("status") !== "Cotizacion" && (
                           <p className="text-xs text-muted-foreground text-center">
@@ -456,13 +490,22 @@ export function ServiceEditor({
                         )}
                       </div>
                     )}
+
+                  {isBodywork && (
+                    <Card className="space-y-2 p-4 sm:p-5">
+                      <p className="type-eyebrow flex items-center gap-1.5">
+                        <ShieldCheck className="h-3.5 w-3.5" aria-hidden /> Garantía
+                      </p>
+                      <p className="text-sm">{BUSINESS.warranty.text}</p>
+                    </Card>
+                  )}
                 </div>
               </div>
             </TabsContent>
 
             {/* ── TAB: RECEPCION Y ENTREGA ── */}
             <TabsContent value="reception-delivery" className="space-y-6">
-              <React.Suspense fallback={<div className="animate-pulse h-64 bg-muted rounded-xl" />}>
+              <React.Suspense fallback={<div className="h-64 animate-pulse rounded-lg bg-muted" />}>
                 <TabReceptionDelivery
                   isReadOnly={isReadOnly}
                   onOpenSignature={handleOpenSig}
@@ -473,7 +516,7 @@ export function ServiceEditor({
             {/* ── TAB: CARROCERÍA Y PINTURA ── */}
             {isBodywork && (
               <TabsContent value="bodywork" className="space-y-6">
-                <React.Suspense fallback={<div className="animate-pulse h-64 bg-muted rounded-xl" />}>
+                <React.Suspense fallback={<div className="h-64 animate-pulse rounded-lg bg-muted" />}>
                   <TabBodywork
                     meta={bodyworkMeta}
                     isReadOnly={isReadOnly}
@@ -488,7 +531,7 @@ export function ServiceEditor({
             {/* ── TAB: INSPECCION (mecánica) ── */}
             {showMechanical && (
               <TabsContent value="inspection" className="space-y-6">
-                <React.Suspense fallback={<div className="animate-pulse h-64 bg-muted rounded-xl" />}>
+                <React.Suspense fallback={<div className="h-64 animate-pulse rounded-lg bg-muted" />}>
                   <TabInspection
                     isWizardOpen={isChecklistWizardOpen}
                     setIsWizardOpen={setIsChecklistWizardOpen ?? (() => {})}

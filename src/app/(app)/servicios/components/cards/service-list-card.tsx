@@ -2,7 +2,6 @@
 "use client";
 
 import React, { useMemo } from "react";
-import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useRouter } from "next/navigation";
@@ -24,8 +23,6 @@ import {
   Clock,
   Link2,
   Phone,
-  CalendarClock,
-  AlertTriangle,
 } from "lucide-react";
 import { usePermissions } from "@/hooks/usePermissions";
 import { serviceMetrics } from "@/lib/finance-metrics";
@@ -33,10 +30,10 @@ import { displayServiceFolio } from "@/lib/service-folio";
 import { serviceAbilities } from "@/lib/service-permissions";
 import { BODYWORK_STAGES, serviceLineOf, stageNumber } from "@/lib/bodywork";
 import { BODYWORK_PHASE_LABELS, balancePaymentsOf, bodyworkPhase } from "@/lib/bodywork-flow";
-import { promiseStatus, type PromiseTone } from "@/lib/service-promise";
-import { formatDayKey } from "@/lib/date-mx";
+import { promiseStatus } from "@/lib/service-promise";
 import { useWorkshopConfig } from "@/lib/workshop/use-workshop-config";
-import { PROMISE_TONE_CLASSES } from "./bodywork-summary";
+import { StageMeter } from "@/components/orders/stage-rail";
+import { PromiseChip } from "@/components/orders/promise";
 
 export interface ServiceListCardProps {
   service: ServiceRecord;
@@ -59,56 +56,19 @@ const PAYMENT_ICON: Record<string, React.ElementType> = {
 
 const PRE_INTAKE_STATUSES: ReadonlySet<string> = new Set(["Cotizacion", "Agendado", "Autorizado"]);
 
-const PROMISE_TONE_ICON: Record<PromiseTone, React.ElementType> = {
-  "on-track": CalendarClock,
-  "due-soon": CalendarClock,
-  today: CalendarClock,
-  late: AlertTriangle,
-  "delivered-on-time": CheckCircle2,
-  "delivered-late": AlertTriangle,
-};
+/** «PLACA — Marca Modelo Año» (la lista y el tablero lo escriben igual). */
+export function orderVehicleLabel(service: ServiceRecord, vehicle?: Vehicle): string {
+  return vehicle
+    ? `${vehicle.licensePlate} — ${vehicle.make} ${vehicle.model}${vehicle.year ? ` ${vehicle.year}` : ""}`
+    : service.vehicleIdentifier || "—";
+}
 
-function ServicePromiseChip({ service }: { service: ServiceRecord }) {
+/** Chip de la fecha compromiso con los cierres del taller; nada si la orden no tiene promesa. */
+export function OrderPromiseChip({ service, className }: { service: ServiceRecord; className?: string }) {
   const { config } = useWorkshopConfig();
   const promise = promiseStatus(service, new Date(), { closures: config.closedDates });
   if (!promise || !service.promisedDeliveryDate) return null;
-  const ToneIcon = PROMISE_TONE_ICON[promise.tone];
-  const day = formatDayKey(service.promisedDeliveryDate, "d MMM");
-  return (
-    <span
-      className={cn(
-        "inline-flex w-fit max-w-full items-start gap-1 rounded-xl border px-2 py-0.5 text-[10px] font-semibold leading-tight",
-        PROMISE_TONE_CLASSES[promise.tone]
-      )}
-      title={`Fecha compromiso: ${formatDayKey(service.promisedDeliveryDate, "EEEE d 'de' MMMM")}`}
-    >
-      <ToneIcon className="mt-px h-3 w-3 shrink-0" aria-hidden />
-      <span>
-        Entrega {day} · {promise.label}
-      </span>
-    </span>
-  );
-}
-
-function BodyworkStageProgress({ stage }: { stage: number }) {
-  return (
-    <div
-      role="progressbar"
-      aria-label="Avance de la orden"
-      aria-valuemin={0}
-      aria-valuemax={BODYWORK_STAGES.length}
-      aria-valuenow={stage}
-      aria-valuetext={`Etapa ${stage} de ${BODYWORK_STAGES.length}`}
-      className="flex w-full max-w-[160px] gap-0.5"
-    >
-      {BODYWORK_STAGES.map((s, index) => (
-        <span
-          key={s.id}
-          className={cn("h-1 flex-1 rounded-full", index < stage ? "bg-primary" : "bg-muted")}
-        />
-      ))}
-    </div>
-  );
+  return <PromiseChip status={promise} dateKey={service.promisedDeliveryDate} className={className} />;
 }
 
 export function ServiceListCard({
@@ -144,6 +104,7 @@ export function ServiceListCard({
     service.deliveryDateTime ||
     service.serviceDate;
   const parsedDate = displayDate ? parseDate(displayDate) : null;
+  const shownDate = parsedDate && isValid(parsedDate) ? parsedDate : null;
 
   // Misma fuente que Finanzas: total de la orden y utilidad sin IVA (D25).
   const totals = useMemo(() => {
@@ -174,207 +135,178 @@ export function ServiceListCard({
     router.push(`/servicios/${service.id}`);
   };
 
+  const iconButton = "size-touch text-muted-foreground hover:text-foreground md:size-control lg:size-9";
+
   return (
-    <Card
+    <article
       className={cn(
-        "shadow-xs overflow-hidden border transition-shadow hover:shadow-md",
-        service.status === "Cancelado" ? "bg-muted/60 opacity-80" : "bg-card"
+        "rounded-lg border text-sm transition-colors hover:border-border-strong",
+        service.status === "Cancelado" ? "bg-muted" : "bg-card"
       )}
     >
-      <CardContent className="p-0">
-        <div className="flex flex-col md:flex-row text-sm divide-y md:divide-y-0 md:divide-x divide-border">
-
-          {/* ── BLOQUE 1: Fecha / Hora / Folio ─────────────────────── */}
-          <div className="p-4 flex flex-col justify-center items-center text-center w-full md:w-30 shrink-0 bg-muted/20">
-            <p className="text-muted-foreground text-[11px] font-medium uppercase tracking-wider">
-              {parsedDate && isValid(parsedDate)
-                ? format(parsedDate, "HH:mm 'hrs'", { locale: es })
-                : "—"}
-            </p>
-            <p className="font-bold text-lg text-foreground leading-tight mt-0.5">
-              {parsedDate && isValid(parsedDate) ? format(parsedDate, "dd MMM", { locale: es }) : "—"}
-            </p>
-            <p className="text-[11px] text-muted-foreground">
-              {parsedDate && isValid(parsedDate) ? format(parsedDate, "yyyy") : ""}
-            </p>
-            <p className="text-[10px] text-muted-foreground/70 mt-1 font-mono">
-              #{displayServiceFolio(service)}
-            </p>
-          </div>
-
-          {/* ── BLOQUE 2: Vehículo / Propietario ─────────────────── */}
-          <div className="p-4 flex flex-col justify-center flex-2 min-w-0 space-y-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="font-semibold text-base text-foreground leading-tight truncate">
-                {vehicle?.ownerName || service.customerName || "Cliente no registrado"}
-              </span>
-              {service.customerPhone && (
-                <span className="text-xs text-muted-foreground flex items-center gap-0.5 shrink-0">
-                  <Phone className="h-3 w-3" />
-                  {service.customerPhone}
-                </span>
-              )}
-            </div>
-            <p className="font-bold text-xl text-foreground leading-tight tracking-tight">
-              {vehicle
-                ? `${vehicle.licensePlate} — ${vehicle.make} ${vehicle.model}${vehicle.year ? ` ${vehicle.year}` : ""}`
-                : service.vehicleIdentifier || "—"}
-            </p>
-            {service.notes && (
-              <p className="text-[11px] text-muted-foreground line-clamp-1">{service.notes}</p>
+      <div className="grid gap-4 p-4 sm:p-5 md:grid-cols-2 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(8.5rem,auto)_auto] lg:gap-6">
+        {/* Folio, fecha, vehículo y cliente */}
+        <div className="min-w-0 space-y-1">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-subtle-foreground">
+            <span className="font-semibold tabular-nums text-muted-foreground">{displayServiceFolio(service)}</span>
+            {shownDate && (
+              <>
+                <span aria-hidden>·</span>
+                <span className="tabular-nums">{format(shownDate, "dd MMM yyyy · HH:mm", { locale: es })}</span>
+              </>
             )}
-          </div>
-
-          {/* ── BLOQUE 3: Trabajos + Asesor ───────────────────────── */}
-          <div className="p-4 flex flex-col justify-center flex-2 min-w-0 space-y-2">
-            <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">
-              Trabajos
+          </p>
+          <p className="text-base font-bold leading-snug text-foreground sm:text-lg">
+            {orderVehicleLabel(service, vehicle)}
+          </p>
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-muted-foreground">
+            <span className="min-w-0 truncate">
+              {vehicle?.ownerName || service.customerName || "Cliente no registrado"}
             </span>
-            {service.serviceItems && service.serviceItems.length > 0 ? (
-              <div className="flex flex-wrap gap-1">
-                {service.serviceItems.slice(0, 4).map((item, i) => (
-                  <span
-                    key={i}
-                    className="inline-block text-[10px] bg-muted px-2 py-0.5 rounded-full text-foreground/90 font-medium border border-border/50 truncate max-w-[150px]"
-                    title={item.name}
-                  >
-                    {item.itemName || item.name}
-                  </span>
-                ))}
-                {service.serviceItems.length > 4 && (
-                  <span className="inline-block text-[10px] bg-muted px-2 py-0.5 rounded-full text-muted-foreground border border-border/50">
-                    +{service.serviceItems.length - 4}
-                  </span>
-                )}
-              </div>
-            ) : (
-              <span className="text-xs text-muted-foreground italic">Sin trabajos asignados</span>
-            )}
-
-            <div className="mt-auto pt-2 border-t border-border/30">
-              <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
-                <UserIcon className="h-3 w-3 shrink-0" />
-                <span className="font-medium truncate">
-                  {service.serviceAdvisorName || "Sin asesor"}
-                </span>
-              </p>
-            </div>
-          </div>
-
-          {/* ── BLOQUE 4: Estado / Técnico / Cobro ───────────────── */}
-          <div className="p-4 flex flex-col justify-center flex-[1.5] min-w-0 space-y-2 bg-muted/5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant={color} className="w-fit text-[11px]">
-                <StatusIcon className="mr-1 h-3.5 w-3.5" aria-hidden />
-                {stage > 0 && (
-                  <>
-                    <span className="sr-only">Etapa {stage} de {BODYWORK_STAGES.length}:</span>
-                    <span className="mr-1 tabular-nums" aria-hidden>{stage}/{BODYWORK_STAGES.length} ·</span>
-                  </>
-                )}
-                {label}
-              </Badge>
-            </div>
-            {stage > 0 && <BodyworkStageProgress stage={stage} />}
-            {phase && (
-              <span className="inline-flex w-fit max-w-full rounded-xl border border-border bg-muted/40 px-2 py-0.5 text-[10px] font-semibold leading-tight text-foreground/80">
-                {BODYWORK_PHASE_LABELS[phase]}
+            {service.customerPhone && (
+              <span className="inline-flex shrink-0 items-center gap-1 text-xs tabular-nums">
+                <Phone className="h-3 w-3" aria-hidden />
+                {service.customerPhone}
               </span>
             )}
-            {isBodywork && <ServicePromiseChip service={service} />}
+          </p>
+          {service.notes && <p className="line-clamp-1 text-xs text-subtle-foreground">{service.notes}</p>}
+        </div>
 
-            {technician || service.technicianName ? (
-              <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
-                <Wrench className="h-3 w-3 shrink-0" />
-                <span className="font-medium truncate">
-                  {technician?.name || service.technicianName}
-                </span>
-              </p>
-            ) : (
-              <p className="text-[11px] text-orange-500/90 flex items-center gap-1.5">
-                <Wrench className="h-3 w-3 shrink-0" />
-                <span>Sin técnico</span>
-              </p>
+        {/* Trabajos y asesor */}
+        <div className="min-w-0 space-y-2">
+          <p className="type-eyebrow">Trabajos</p>
+          {service.serviceItems && service.serviceItems.length > 0 ? (
+            <ul className="flex flex-wrap gap-1">
+              {service.serviceItems.slice(0, 4).map((item, i) => (
+                <li
+                  key={i}
+                  className="max-w-[11rem] truncate rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-foreground"
+                  title={item.name}
+                >
+                  {item.itemName || item.name}
+                </li>
+              ))}
+              {service.serviceItems.length > 4 && (
+                <li className="rounded-full border border-border bg-muted px-2 py-0.5 text-xs tabular-nums text-muted-foreground">
+                  +{service.serviceItems.length - 4}
+                </li>
+              )}
+            </ul>
+          ) : (
+            <p className="text-xs text-subtle-foreground">Sin trabajos asignados</p>
+          )}
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <UserIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span className="truncate">{service.serviceAdvisorName || "Sin asesor"}</span>
+          </p>
+        </div>
+
+        {/* Estado, etapa, promesa, técnico y cobro */}
+        <div className="flex min-w-0 flex-col items-start gap-2">
+          <Badge variant={color} className="w-fit">
+            <StatusIcon className="mr-1 h-3.5 w-3.5" aria-hidden />
+            {stage > 0 && (
+              <>
+                <span className="sr-only">Etapa {stage} de {BODYWORK_STAGES.length}:</span>
+                <span className="mr-1 tabular-nums" aria-hidden>{stage}/{BODYWORK_STAGES.length} ·</span>
+              </>
             )}
+            {label}
+          </Badge>
+          {stage > 0 && <StageMeter stageId={service.bodyworkStage} showLabel={false} className="w-full max-w-[11rem]" />}
+          {phase && (
+            <span className="inline-flex w-fit max-w-full rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-medium leading-tight text-muted-foreground">
+              {BODYWORK_PHASE_LABELS[phase]}
+            </span>
+          )}
+          {isBodywork && <OrderPromiseChip service={service} />}
 
-            <div className="mt-auto">
-              {isCobrado ? (
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-green-700 bg-green-100 border border-green-300 px-2 py-0.5 rounded-full">
-                  <CheckCircle2 className="h-3 w-3" /> Cobrado
-                </span>
-              ) : isPorCobrar ? (
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full">
-                  <Clock className="h-3 w-3" /> Por cobrar
-                </span>
-              ) : null}
-            </div>
-          </div>
+          {technician || service.technicianName ? (
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Wrench className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="truncate">{technician?.name || service.technicianName}</span>
+            </p>
+          ) : (
+            <p className="flex items-center gap-1.5 text-xs font-medium text-warning">
+              <Wrench className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>Sin técnico</span>
+            </p>
+          )}
 
-          {/* ── BLOQUE 5: Total / Ganancia / Método pago ─────────── */}
-          <div className="p-4 flex flex-col justify-center items-end text-right w-full md:w-36 shrink-0 space-y-1.5">
-            <div>
-              <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Total</p>
-              <p className="font-bold text-xl md:text-2xl text-primary leading-tight">
-                {formatCurrency(totals.totalCost)}
-              </p>
-            </div>
+          {isCobrado ? (
+            <Badge variant="success" className="w-fit gap-1">
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Cobrado
+            </Badge>
+          ) : isPorCobrar ? (
+            <Badge variant="waiting" className="w-fit gap-1">
+              <Clock className="h-3.5 w-3.5" aria-hidden /> Por cobrar
+            </Badge>
+          ) : null}
+        </div>
+
+        {/* Total y acciones: una fila en móvil, dos columnas en escritorio */}
+        <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border pt-3 md:border-t-0 md:pt-0 lg:contents">
+          <div className="flex min-w-0 flex-col gap-1 lg:items-end lg:text-right">
+            <p className="type-eyebrow">Total</p>
+            <p className="type-figure text-2xl text-foreground">{formatCurrency(totals.totalCost)}</p>
             {abilities.viewProfits && (
               <p
-                className="text-xs text-green-600 flex items-center gap-1 justify-end font-semibold"
+                className="flex items-center gap-1 text-xs font-semibold tabular-nums text-success lg:justify-end"
                 title="Utilidad sin IVA: ingreso sin IVA − insumos − comisión"
               >
-                <TrendingUp className="h-3.5 w-3.5" />
+                <TrendingUp className="h-3.5 w-3.5" aria-hidden />
                 <span className="sr-only">Utilidad (sin IVA):</span>
                 {formatCurrency(totals.profit)}
               </p>
             )}
             {primaryPayment && (
-              <Badge
-                variant={getPaymentMethodVariant(primaryPayment.method)}
-                className="text-[10px]"
-              >
+              <Badge variant={getPaymentMethodVariant(primaryPayment.method)} className="w-fit gap-1">
                 {React.createElement(PAYMENT_ICON[primaryPayment.method] ?? Wallet, {
-                  className: "h-3 w-3 mr-1",
+                  className: "h-3.5 w-3.5",
+                  "aria-hidden": true,
                 })}
                 {primaryPayment.method}
               </Badge>
             )}
           </div>
 
-          {/* ── BLOQUE 6: Acciones ───────────────────────────────── */}
-          <div className="p-3 flex flex-row md:flex-col justify-center items-center gap-1 w-full md:w-14 shrink-0 bg-muted/10">
+          <div className="flex items-center gap-1 lg:flex-col lg:justify-center lg:gap-0.5 lg:border-l lg:border-border lg:pl-3">
             <Button
               variant="ghost"
               size="icon"
-              className="h-9 w-9"
+              className={iconButton}
               onClick={onView}
               title="Compartir enlace"
+              aria-label="Compartir enlace"
             >
-              <Link2 className="h-4 w-4" />
+              <Link2 className="h-4 w-4" aria-hidden />
             </Button>
             {abilities.edit && (
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-9 w-9"
+                className={iconButton}
                 onClick={handleEdit}
                 title="Editar"
+                aria-label="Editar"
               >
-                <Edit className="h-4 w-4" />
+                <Edit className="h-4 w-4" aria-hidden />
               </Button>
             )}
             <Button
               variant="ghost"
               size="icon"
-              className="h-9 w-9"
+              className={iconButton}
               title="Imprimir ticket"
+              aria-label="Imprimir ticket"
               onClick={onShowTicket}
             >
-              <Printer className="h-4 w-4" />
+              <Printer className="h-4 w-4" aria-hidden />
             </Button>
           </div>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </article>
   );
 }

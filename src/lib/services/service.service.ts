@@ -242,6 +242,21 @@ const onServicesForVehicleUpdate = (
   );
 };
 
+/**
+ * Una orden en vivo para el editor (después de su getDoc). Si el documento deja de existir no se llama al callback, y
+ * un error (p. ej. permission-denied transitorio al refrescar el token) solo se registra: lo que ya se ve se queda.
+ */
+const onServiceRecordUpdate = (serviceId: string, callback: (service: ServiceRecord) => void): (() => void) => {
+  if (!db || !serviceId) return () => {};
+  return onSnapshot(
+    doc(db, 'serviceRecords', serviceId),
+    (snap) => {
+      if (snap.exists()) callback({ id: snap.id, ...snap.data() } as ServiceRecord);
+    },
+    (error) => console.error(`Error al escuchar la orden ${serviceId}:`, error.message)
+  );
+};
+
 const getDocById = async (collectionName: 'serviceRecords', id: string): Promise<any> => {
   if (!db) throw new Error('Database not initialized.');
   const ref = doc(db, collectionName, id);
@@ -1257,6 +1272,7 @@ export const serviceService = {
   onActiveServicesUpdate,
   onHistoricalServicesUpdate,
   onServicesForVehicleUpdate,
+  onServiceRecordUpdate,
   getDocById,
   saveService,
   updateService,

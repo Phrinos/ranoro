@@ -2,7 +2,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { AlertTriangle, Ban, Loader2 } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { buttonVariants } from "@/components/ui/button";
 import { formatCurrency } from "@/lib/utils";
 import type { DepositCancellation } from "@/lib/bodywork-flow";
 
@@ -67,8 +68,9 @@ export function CancelServiceDialog({ open, onOpenChange, delivered, isQuote, de
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         {depositNotice && (
-          <p role="note" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-            {depositNotice}
+          <p role="note" className="flex items-start gap-2 rounded-md border border-warning/25 bg-warning-soft px-3 py-2 text-sm text-warning">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            <span>{depositNotice}</span>
           </p>
         )}
         <div className="space-y-2">
@@ -89,9 +91,9 @@ export function CancelServiceDialog({ open, onOpenChange, delivered, isQuote, de
           <AlertDialogAction
             onClick={confirm}
             disabled={busy || !reason.trim()}
-            className="bg-destructive hover:bg-destructive/90"
+            className={buttonVariants({ variant: "destructive" })}
           >
-            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> : <Ban className="mr-2 h-4 w-4" aria-hidden />}
             {busy ? "Cancelando…" : `Cancelar ${what}`}
           </AlertDialogAction>
         </AlertDialogFooter>

@@ -9,7 +9,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import Image from "next/image";
-import { PenLine } from "lucide-react";
+import { CheckCircle2, ClipboardList, PenLine } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 const PhotoReportTab = React.lazy(() =>
   import("@/app/(app)/servicios/components/PhotoReportTab").then((m) => ({
@@ -31,182 +32,164 @@ export function TabReceptionDelivery({
   const sigDelivery = watch("customerSignatureDelivery");
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-      {/* ── COLUMNA RECEPCIÓN ── */}
-      <div className="space-y-6 bg-card border border-border shadow-xs rounded-xl p-6">
-        <div className="border-b border-border/50 pb-2 mb-4">
-          <h3 className="text-lg font-semibold text-primary uppercase flex items-center gap-2">
-            📋 Recepción del Vehículo
-          </h3>
+    <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
+      {/* ── Recepción ── */}
+      <section aria-labelledby="reception-title" className="space-y-5 rounded-lg border bg-card p-4 sm:p-5">
+        <header className="flex items-center gap-2 border-b pb-3">
+          <ClipboardList className="h-5 w-5 text-muted-foreground" aria-hidden />
+          <h3 id="reception-title" className="text-xl font-bold leading-tight tracking-tight">Recepción del vehículo</h3>
+        </header>
+
+        <div className="space-y-2">
+          <h4 className="type-eyebrow">Fotografías de recepción</h4>
+          <React.Suspense fallback={<div className="h-32 animate-pulse rounded-lg bg-muted" />}>
+            <PhotoReportTab category="reception" bare />
+          </React.Suspense>
         </div>
 
-        {/* Fotografías */}
-        <div>
-          <Label className="block mb-2 font-semibold">Fotografías de Recepción</Label>
-          <div className="bg-muted/10 rounded-xl p-4 border border-border/50">
-            <React.Suspense fallback={<div className="animate-pulse h-32 bg-muted rounded-lg" />}>
-              <PhotoReportTab category="reception" />
-            </React.Suspense>
-          </div>
-        </div>
-
-        {/* Combustible */}
         <FormField
           control={control}
           name="fuelLevel"
           render={({ field }) => (
-            <FormItem className="pt-2 border-t border-border/50">
-              <Label className="font-semibold text-sm">Nivel de Combustible</Label>
-              <div className="px-2 mt-2">
-                <Input
-                  type="range"
-                  min="0"
-                  max="8"
-                  step="1"
-                  {...field}
-                  disabled={isReadOnly}
-                  className="cursor-pointer w-full"
-                />
-                <div className="flex justify-between text-xs text-muted-foreground mt-1">
-                  <span>Vacío</span>
-                  <span>1/2</span>
-                  <span>Lleno</span>
-                </div>
+            <FormItem className="border-t pt-4">
+              <Label htmlFor="fuel-level">Nivel de combustible</Label>
+              <Input
+                id="fuel-level"
+                type="range"
+                min="0"
+                max="8"
+                step="1"
+                {...field}
+                disabled={isReadOnly}
+                className="w-full [&_input]:cursor-pointer [&_input]:border-0 [&_input]:px-0 [&_input]:accent-primary"
+              />
+              <div className="flex justify-between text-xs text-subtle-foreground" aria-hidden>
+                <span>Vacío</span>
+                <span>1/2</span>
+                <span>Lleno</span>
               </div>
             </FormItem>
           )}
         />
 
-        {/* Condiciones */}
         <FormField
           control={control}
           name="vehicleConditions"
           render={({ field }) => (
             <FormItem>
-              <Label className="font-semibold text-sm">Condiciones y Daños Previos</Label>
+              <Label htmlFor="vehicle-conditions">Condiciones y daños previos</Label>
               <Textarea
+                id="vehicle-conditions"
                 placeholder="Describir rayones, golpes, testigos encendidos..."
                 {...field}
                 disabled={isReadOnly}
-                className="min-h-[100px] bg-card resize-none"
+                className="min-h-24 resize-none"
               />
             </FormItem>
           )}
         />
 
-        {/* Pertenencias */}
         <FormField
           control={control}
           name="customerItems"
           render={({ field }) => (
             <FormItem>
-              <Label className="font-semibold text-sm">Pertenencias del Vehículo</Label>
+              <Label htmlFor="customer-items">Pertenencias del vehículo</Label>
               <Textarea
+                id="customer-items"
                 placeholder="Herramienta, llanta de refacción, documentos, etc."
                 {...field}
                 disabled={isReadOnly}
-                className="min-h-[80px] bg-card resize-none"
+                className="min-h-20 resize-none"
               />
             </FormItem>
           )}
         />
 
-        {/* Firma Recepción */}
         <FormField
           control={control}
           name="customerSignatureReception"
           render={() => (
-            <FormItem className="pt-4 border-t border-border/50">
-              <Label className="font-semibold text-sm">Firma de Recepción (Cliente)</Label>
-              <div className="p-2 border rounded-md min-h-[120px] flex justify-center items-center bg-muted/30">
-                {sigReception ? (
-                  <Image
-                    src={sigReception}
-                    alt="Firma Recepción"
-                    width={250}
-                    height={120}
-                    style={{ objectFit: "contain" }}
-                  />
-                ) : (
-                  <p className="text-sm text-muted-foreground italic">Firma pendiente.</p>
-                )}
-              </div>
+            <FormItem className="border-t pt-4">
+              <Label>Firma de recepción (cliente)</Label>
+              <SignatureBox src={sigReception} alt="Firma de recepción del cliente" />
               {!isReadOnly && (
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
                   onClick={() => onOpenSignature("reception")}
-                  className="mt-2 w-full"
+                  className="h-touch w-full md:h-control"
                 >
-                  <PenLine className="h-4 w-4 mr-2" /> Capturar Firma
+                  <PenLine className="mr-2 h-4 w-4" aria-hidden /> Capturar firma
                 </Button>
               )}
             </FormItem>
           )}
         />
-      </div>
+      </section>
 
-      {/* ── COLUMNA ENTREGA ── */}
-      <div className="space-y-6 bg-card border border-border shadow-xs rounded-xl p-6">
-        <div className="border-b border-border/50 pb-2 mb-4">
-          <h3 className="text-lg font-semibold text-primary uppercase flex items-center gap-2">
-            ✅ Entrega del Vehículo
-          </h3>
-        </div>
+      {/* ── Entrega ── */}
+      <section aria-labelledby="delivery-title" className="space-y-5 rounded-lg border bg-card p-4 sm:p-5">
+        <header className="flex items-center gap-2 border-b pb-3">
+          <CheckCircle2 className="h-5 w-5 text-muted-foreground" aria-hidden />
+          <h3 id="delivery-title" className="text-xl font-bold leading-tight tracking-tight">Entrega del vehículo</h3>
+        </header>
 
-        {/* Notas de Entrega */}
         <FormField
           control={control}
           name="privateNotes"
           render={({ field }) => (
             <FormItem>
-              <Label className="font-semibold text-sm">Notas Internas o de Entrega</Label>
+              <Label htmlFor="private-notes">Notas internas o de entrega</Label>
               <Textarea
+                id="private-notes"
                 placeholder="Recomendaciones futuras, notas para el cliente..."
                 {...field}
                 disabled={isReadOnly}
-                className="min-h-[180px] bg-card resize-none"
+                className="min-h-44 resize-none"
               />
             </FormItem>
           )}
         />
 
-        {/* Firma Entrega */}
         <FormField
           control={control}
           name="customerSignatureDelivery"
           render={() => (
-            <FormItem className="pt-4 border-t border-border/50">
-              <Label className="font-semibold text-sm">Firma de Conformidad (Cliente)</Label>
-              <div className="p-2 border rounded-md min-h-[120px] flex justify-center items-center bg-muted/30">
-                {sigDelivery ? (
-                  <Image
-                    src={sigDelivery}
-                    alt="Firma Entrega"
-                    width={250}
-                    height={120}
-                    style={{ objectFit: "contain" }}
-                  />
-                ) : (
-                  <p className="text-sm text-muted-foreground italic">Firma pendiente.</p>
-                )}
-              </div>
+            <FormItem className="border-t pt-4">
+              <Label>Firma de conformidad (cliente)</Label>
+              <SignatureBox src={sigDelivery} alt="Firma de conformidad del cliente" />
               {!isReadOnly && (
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
                   onClick={() => onOpenSignature("delivery")}
-                  className="mt-2 w-full"
+                  className="h-touch w-full md:h-control"
                 >
-                  <PenLine className="h-4 w-4 mr-2" /> Capturar Firma
+                  <PenLine className="mr-2 h-4 w-4" aria-hidden /> Capturar firma
                 </Button>
               )}
             </FormItem>
           )}
         />
-      </div>
+      </section>
+    </div>
+  );
+}
+
+function SignatureBox({ src, alt }: { src: string | null | undefined; alt: string }) {
+  return (
+    <div
+      className={cn(
+        "flex min-h-32 items-center justify-center rounded-md border p-2",
+        src ? "bg-card" : "border-dashed border-border-strong bg-background"
+      )}
+    >
+      {src ? (
+        <Image src={src} alt={alt} width={250} height={120} style={{ objectFit: "contain" }} />
+      ) : (
+        <p className="text-sm text-subtle-foreground">Firma pendiente.</p>
+      )}
     </div>
   );
 }

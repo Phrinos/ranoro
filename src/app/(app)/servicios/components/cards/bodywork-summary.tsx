@@ -4,10 +4,11 @@
 import React from "react";
 import { useFormContext } from "react-hook-form";
 import { CalendarClock, Paintbrush } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { BODYWORK_STAGES, getBodyworkStage, stageNumber } from "@/lib/bodywork";
+import { getBodyworkStage } from "@/lib/bodywork";
 import { formatDayKey } from "@/lib/date-mx";
-import { hasPromise, promiseStatus, type PromiseLogEntry, type PromiseTone } from "@/lib/service-promise";
+import { hasPromise, promiseStatus, type PromiseLogEntry } from "@/lib/service-promise";
+import { PROMISE_TONE_CLASSES, PromiseChip } from "@/components/orders/promise";
+import { StageMeter } from "@/components/orders/stage-rail";
 import type { StageLogEntry } from "@/lib/bodywork-order";
 import { useWorkshopConfig } from "@/lib/workshop/use-workshop-config";
 import type { ServiceFormValues } from "@/schemas/service-form";
@@ -36,14 +37,7 @@ export function pickBodyworkMeta(record: object | null | undefined): BodyworkOrd
   };
 }
 
-export const PROMISE_TONE_CLASSES: Record<PromiseTone, string> = {
-  "on-track": "bg-emerald-50 text-emerald-800 border-emerald-200",
-  "due-soon": "bg-amber-50 text-amber-900 border-amber-300",
-  today: "bg-amber-100 text-amber-900 border-amber-400",
-  late: "bg-red-50 text-red-800 border-red-300",
-  "delivered-on-time": "bg-emerald-50 text-emerald-800 border-emerald-200",
-  "delivered-late": "bg-red-50 text-red-800 border-red-200",
-};
+export { PROMISE_TONE_CLASSES };
 
 /** Cabecera del editor en una orden de carrocería: etapa actual y cuánto falta para la fecha compromiso. */
 export function BodyworkHeaderSummary({ meta }: { meta: BodyworkOrderMeta }) {
@@ -55,34 +49,30 @@ export function BodyworkHeaderSummary({ meta }: { meta: BodyworkOrderMeta }) {
   const promise = promiseStatus({ ...meta, status: meta.status ?? status }, new Date(), { closures: config.closedDates });
 
   return (
-    <div className="flex flex-col h-full justify-center gap-3">
-      <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Carrocería y pintura</span>
-      <div className="grid grid-cols-2 gap-4 items-start">
-        <div className="space-y-1">
-          <span className="flex items-center gap-1 text-[10px] text-muted-foreground uppercase tracking-wide font-semibold">
-            <Paintbrush className="h-3 w-3" aria-hidden /> Etapa
-          </span>
-          <p className="text-sm font-bold">
-            {stage ? `${stageNumber(stage.id)}/${BODYWORK_STAGES.length} · ${stage.label}` : status === "Cotizacion" ? "Cotización" : "Sin iniciar"}
-          </p>
-        </div>
-        <div className="space-y-1">
-          <span className="flex items-center gap-1 text-[10px] text-muted-foreground uppercase tracking-wide font-semibold">
-            <CalendarClock className="h-3 w-3" aria-hidden /> Fecha compromiso
-          </span>
-          {hasPromise(meta) ? (
-            <>
-              <p className="text-sm font-bold first-letter:uppercase">{formatDayKey(meta.promisedDeliveryDate as string, "EEE d 'de' MMM")}</p>
-              {promise && (
-                <span className={cn("inline-block rounded-md border px-1.5 py-0.5 text-[11px] font-semibold", PROMISE_TONE_CLASSES[promise.tone])}>
-                  {promise.label}
-                </span>
-              )}
-            </>
+    <div className="grid h-full grid-cols-1 content-center items-start gap-4 sm:grid-cols-2 md:grid-cols-1">
+      <div className="min-w-0 space-y-2">
+        <p className="type-eyebrow flex items-center gap-1.5">
+          <Paintbrush className="h-3.5 w-3.5" aria-hidden /> Etapa
+        </p>
+        {stage ? (
+          <StageMeter stageId={stage.id} />
+        ) : (
+          <p className="text-sm font-semibold">{status === "Cotizacion" ? "Cotización" : "Sin iniciar"}</p>
+        )}
+      </div>
+      <div className="min-w-0 space-y-2">
+        <p className="type-eyebrow flex items-center gap-1.5">
+          <CalendarClock className="h-3.5 w-3.5" aria-hidden /> Fecha compromiso
+        </p>
+        {hasPromise(meta) ? (
+          promise ? (
+            <PromiseChip status={promise} dateKey={meta.promisedDeliveryDate} />
           ) : (
-            <p className="text-xs text-muted-foreground">Se fija al ingresar el vehículo al taller.</p>
-          )}
-        </div>
+            <p className="text-sm font-semibold first-letter:uppercase">{formatDayKey(meta.promisedDeliveryDate as string, "EEE d 'de' MMM")}</p>
+          )
+        ) : (
+          <p className="text-sm text-muted-foreground">Se fija al ingresar el vehículo al taller.</p>
+        )}
       </div>
     </div>
   );

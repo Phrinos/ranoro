@@ -13,9 +13,8 @@ import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
-import { Separator } from "@/components/ui/separator";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { Car, Trash2 } from "lucide-react";
+import { AlertCircle, Clock, PackageCheck, Pencil, Trash2, Truck, type LucideIcon } from "lucide-react";
 import { formatCurrency, cn } from "@/lib/utils";
 import { BODY_PANELS, TREATMENTS, getBodyPanel, getTreatment, isPromoEligible } from "@/lib/bodywork";
 import { REPLACEMENT_TREATMENT, SUPPLY_STATUSES, SUPPLY_STATUS_LABELS, supplyStatusOf, type SupplyStatus } from "@/lib/bodywork-flow";
@@ -27,6 +26,13 @@ import { serviceAbilities } from "@/lib/service-permissions";
 import { ServiceSuppliesArray } from "./ServiceSuppliesArray";
 
 const PROMO_PRICE = PROMO.pricePerPanelMXN;
+
+// Abasto de la pieza nueva con los tokens de estado: recibida (éxito), pedida (en camino), pendiente (en espera).
+const SUPPLY_TONES: Record<SupplyStatus, { variant: "success" | "blue" | "waiting"; icon: LucideIcon }> = {
+  recibida: { variant: "success", icon: PackageCheck },
+  pedida: { variant: "blue", icon: Truck },
+  pendiente: { variant: "waiting", icon: Clock },
+};
 
 interface BodyworkItemCardProps {
   serviceIndex: number;
@@ -121,53 +127,96 @@ export function BodyworkItemCard({
 
   const regular = listPrice == null || listPrice === ("" as unknown) ? null : toNumber(listPrice);
   const savings = promoApplied && regular != null && regular > PROMO_PRICE ? regular - PROMO_PRICE : 0;
+  const supplyTone = SUPPLY_TONES[supplyStatusOf({ supplyStatus })];
+  const SupplyIcon = supplyTone.icon;
+  const panelId = `panel-${serviceIndex}`;
+  const treatmentId = `treatment-${serviceIndex}`;
 
   return (
-    <Card className={cn("overflow-hidden border shadow-sm bg-card", isCollapsed ? "shadow-xs" : "shadow-md")}>
-      <div className="px-4 py-3 flex flex-wrap justify-between items-center gap-2 bg-muted/40">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <Car className="h-4 w-4 text-primary shrink-0" aria-hidden />
-          <span className="font-black text-sm">Pieza #{serviceIndex + 1}</span>
-          {isCollapsed && (
-            <span className="text-sm flex flex-wrap items-center gap-2 border-l pl-3 ml-1 min-w-0">
-              <span className="font-semibold text-foreground truncate">{String(itemName || panelLabel || "Sin pieza")}</span>
-              <span className="text-muted-foreground">({treatmentLabel ?? "sin tratamiento"})</span>
-              {promoApplied && <Badge className="bg-emerald-100 text-emerald-800 border-0">Promoción</Badge>}
-              {isReplacement && <Badge variant="outline">Pieza nueva: {supplyLabel.toLowerCase()}</Badge>}
-              {missing.length > 0 && <span className="text-xs font-semibold text-destructive">Falta {missing.join(" y ")}</span>}
-              <span className="font-bold">{formatCurrency(toNumber(sellingPrice))}</span>
-            </span>
+    <Card className="p-4 sm:p-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 space-y-1">
+          <p className="type-eyebrow">Pieza {serviceIndex + 1}</p>
+          <h4 className="break-words text-base font-bold leading-snug text-foreground">
+            {String(itemName || panelLabel || "Sin pieza")}
+          </h4>
+          <p className="text-sm text-muted-foreground">
+            {treatmentLabel ?? "Sin tratamiento"}
+            {promoApplied && (
+              <>
+                {" "}
+                <span aria-hidden>·</span> <span className="font-semibold text-brand-text">promo</span>
+              </>
+            )}
+          </p>
+          {(isReplacement || (isCollapsed && missing.length > 0)) && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {isReplacement && (
+                <Badge variant={supplyTone.variant} className="gap-1">
+                  <SupplyIcon className="h-3.5 w-3.5" aria-hidden />
+                  Pieza nueva: {supplyLabel.toLowerCase()}
+                </Badge>
+              )}
+              {isCollapsed && missing.length > 0 && (
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-destructive">
+                  <AlertCircle className="h-3.5 w-3.5" aria-hidden />
+                  Falta {missing.join(" y ")}
+                </span>
+              )}
+            </div>
           )}
+          <p className="flex flex-wrap items-baseline gap-x-2 pt-1.5">
+            <span className="type-figure text-xl text-foreground">{formatCurrency(toNumber(sellingPrice))}</span>
+            {savings > 0 && regular != null && (
+              <span className="text-sm tabular-nums text-subtle-foreground line-through">
+                <span className="sr-only">Precio regular: </span>
+                {formatCurrency(regular)}
+              </span>
+            )}
+          </p>
         </div>
-        <div className="flex items-center gap-1">
-          {!isReadOnly && onToggleCollapse && (
-            <Button type="button" variant="outline" size="sm" className="h-8" onClick={onToggleCollapse}>
-              {isCollapsed ? "Editar pieza" : "Minimizar"}
-            </Button>
-          )}
-          {!isReadOnly && (
+        {!isReadOnly && (
+          <div className="flex shrink-0 items-center gap-2">
+            {onToggleCollapse && (
+              <Button
+                type="button"
+                variant="outline"
+                className="h-touch md:h-control"
+                onClick={onToggleCollapse}
+                aria-expanded={!isCollapsed}
+              >
+                {isCollapsed ? (
+                  <>
+                    <Pencil className="mr-2 h-4 w-4" aria-hidden />
+                    Editar pieza
+                  </>
+                ) : (
+                  "Minimizar"
+                )}
+              </Button>
+            )}
             <Button
               type="button"
               variant="ghost"
               size="icon"
-              className="h-8 w-8 text-destructive"
+              className="size-touch text-destructive hover:bg-destructive-soft hover:text-destructive md:size-control"
               onClick={() => removeServiceItem(serviceIndex)}
               title="Quitar pieza"
               aria-label={`Quitar pieza #${serviceIndex + 1}`}
             >
-              <Trash2 className="h-4 w-4" />
+              <Trash2 className="h-4 w-4" aria-hidden />
             </Button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {!isCollapsed && (
-        <div className="px-4 pb-4 pt-3 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="mt-4 space-y-4 border-t pt-4">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <FormItem>
-              <Label className={cn(errorOf("panel") && "text-destructive")}>Pieza</Label>
+              <Label htmlFor={panelId} className={cn(errorOf("panel") && "text-destructive")}>Pieza</Label>
               <Select value={panel ?? ""} onValueChange={handlePanelChange} disabled={isReadOnly}>
-                <SelectTrigger className={cn("bg-card", errorOf("panel") && "border-destructive")} aria-invalid={!!errorOf("panel")}>
+                <SelectTrigger id={panelId} className={cn(errorOf("panel") && "border-destructive")} aria-invalid={!!errorOf("panel")}>
                   <SelectValue placeholder="Selecciona la pieza…" />
                 </SelectTrigger>
                 <SelectContent>
@@ -180,9 +229,9 @@ export function BodyworkItemCard({
             </FormItem>
 
             <FormItem>
-              <Label className={cn(errorOf("treatment") && "text-destructive")}>Tratamiento</Label>
+              <Label htmlFor={treatmentId} className={cn(errorOf("treatment") && "text-destructive")}>Tratamiento</Label>
               <Select value={treatment ?? ""} onValueChange={handleTreatmentChange} disabled={isReadOnly}>
-                <SelectTrigger className={cn("bg-card", errorOf("treatment") && "border-destructive")} aria-invalid={!!errorOf("treatment")}>
+                <SelectTrigger id={treatmentId} className={cn(errorOf("treatment") && "border-destructive")} aria-invalid={!!errorOf("treatment")}>
                   <SelectValue placeholder="Selecciona el tratamiento…" />
                 </SelectTrigger>
                 <SelectContent>
@@ -204,7 +253,7 @@ export function BodyworkItemCard({
                 onValueChange={(v) => setValue(`${base}.supplyStatus`, v as SupplyStatus, dirty)}
                 disabled={isReadOnly}
               >
-                <SelectTrigger id={`supply-${serviceIndex}`} className="bg-card sm:w-[220px]">
+                <SelectTrigger id={`supply-${serviceIndex}`} className="sm:w-56">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -222,23 +271,28 @@ export function BodyworkItemCard({
             name={`${base}.itemName`}
             render={({ field }) => (
               <FormItem>
-                <Label className={cn(errorOf("itemName") && "text-destructive")}>Descripción</Label>
+                <Label htmlFor={`item-name-${serviceIndex}`} className={cn(errorOf("itemName") && "text-destructive")}>Descripción</Label>
                 <Input
                   {...field}
+                  id={`item-name-${serviceIndex}`}
                   value={typeof field.value === "string" ? field.value : ""}
                   placeholder="Ej. Defensa delantera, golpe del lado del conductor"
                   disabled={isReadOnly}
-                  className={cn("bg-card", errorOf("itemName") && "border-destructive")}
-                  aria-invalid={!!errorOf("itemName")}
+                  error={!!errorOf("itemName")}
                 />
                 {errorOf("itemName") && <p className="text-xs font-medium text-destructive">{errorOf("itemName")}</p>}
               </FormItem>
             )}
           />
 
-          <div className={cn("rounded-lg border p-3 space-y-2", promoApplied ? "border-emerald-300 bg-emerald-50/60" : "bg-muted/20")}>
+          <div
+            className={cn(
+              "space-y-2 rounded-lg border p-3",
+              promoApplied ? "border-success/25 bg-success-soft" : "border-border bg-muted/40"
+            )}
+          >
             <div className="flex items-start justify-between gap-3">
-              <div>
+              <div className="space-y-1">
                 <Label htmlFor={`promo-${serviceIndex}`} className="font-semibold">
                   Promoción {formatCurrency(PROMO_PRICE)} por pieza (IVA incluido)
                 </Label>
@@ -258,14 +312,17 @@ export function BodyworkItemCard({
             {errorOf("promoApplied") && <p className="text-xs font-medium text-destructive">{errorOf("promoApplied")}</p>}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField
               control={control}
               name={`${base}.sellingPrice`}
               render={({ field }) => (
                 <FormItem>
-                  <Label className={cn(errorOf("sellingPrice") && "text-destructive")}>Precio al cliente (IVA incluido)</Label>
+                  <Label htmlFor={`selling-price-${serviceIndex}`} className={cn(errorOf("sellingPrice") && "text-destructive")}>
+                    Precio al cliente (IVA incluido)
+                  </Label>
                   <Input
+                    id={`selling-price-${serviceIndex}`}
                     type="number"
                     inputMode="decimal"
                     step="0.01"
@@ -275,8 +332,7 @@ export function BodyworkItemCard({
                     value={field.value ?? ""}
                     onChange={(e) => field.onChange(e.target.value === "" ? null : parseFloat(e.target.value))}
                     onBlur={field.onBlur}
-                    className={cn("bg-card", errorOf("sellingPrice") && "border-destructive")}
-                    aria-invalid={!!errorOf("sellingPrice")}
+                    error={!!errorOf("sellingPrice")}
                   />
                   {promoApplied && <p className="text-xs text-muted-foreground">Fijo por la promoción.</p>}
                   {errorOf("sellingPrice") && <p className="text-xs font-medium text-destructive">{errorOf("sellingPrice")}</p>}
@@ -289,8 +345,11 @@ export function BodyworkItemCard({
                 name={`${base}.listPrice`}
                 render={({ field }) => (
                   <FormItem>
-                    <Label className={cn(errorOf("listPrice") && "text-destructive")}>Precio regular (opcional)</Label>
+                    <Label htmlFor={`list-price-${serviceIndex}`} className={cn(errorOf("listPrice") && "text-destructive")}>
+                      Precio regular (opcional)
+                    </Label>
                     <Input
+                      id={`list-price-${serviceIndex}`}
                       type="number"
                       inputMode="decimal"
                       step="0.01"
@@ -300,10 +359,9 @@ export function BodyworkItemCard({
                       value={field.value ?? ""}
                       onChange={(e) => field.onChange(e.target.value === "" ? null : parseFloat(e.target.value))}
                       onBlur={field.onBlur}
-                      className={cn("bg-card", errorOf("listPrice") && "border-destructive")}
-                      aria-invalid={!!errorOf("listPrice")}
+                      error={!!errorOf("listPrice")}
                     />
-                    {savings > 0 && <p className="text-xs font-medium text-emerald-700">El cliente ahorra {formatCurrency(savings)}.</p>}
+                    {savings > 0 && <p className="text-xs font-medium text-success">El cliente ahorra {formatCurrency(savings)}.</p>}
                     {errorOf("listPrice") && <p className="text-xs font-medium text-destructive">{errorOf("listPrice")}</p>}
                   </FormItem>
                 )}
@@ -312,7 +370,7 @@ export function BodyworkItemCard({
           </div>
 
           <div>
-            <h5 className="text-sm font-medium mb-2">Materiales para esta pieza</h5>
+            <h5 className="mb-2 text-sm font-semibold">Materiales para esta pieza</h5>
             <ServiceSuppliesArray
               serviceIndex={serviceIndex}
               control={control}
@@ -324,26 +382,24 @@ export function BodyworkItemCard({
             />
           </div>
 
-          <Separator />
-
-          <div className="text-sm space-y-1">
-            <div className="flex justify-between items-center font-semibold text-base">
-              <span>Total de la pieza:</span>
-              <span className="font-bold">{formatCurrency(toNumber(sellingPrice))}</span>
+          <dl className="space-y-1 border-t pt-3 text-sm">
+            <div className="flex items-center justify-between gap-3 text-base font-semibold">
+              <dt>Total de la pieza</dt>
+              <dd className="type-figure text-lg">{formatCurrency(toNumber(sellingPrice))}</dd>
             </div>
             {canViewCosts && (
-              <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Costo de materiales:</span>
-                <span className="font-medium text-red-600">-{formatCurrency(suppliesCost)}</span>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted-foreground">Costo de materiales</dt>
+                <dd className="tabular-nums text-muted-foreground">-{formatCurrency(suppliesCost)}</dd>
               </div>
             )}
             {canViewProfit && (
-              <div className="flex justify-between items-center text-base pt-1 border-t">
-                <span className="font-semibold text-green-700">Utilidad (sin IVA):</span>
-                <span className="font-bold text-lg text-green-600">{formatCurrency(profit)}</span>
+              <div className="flex items-center justify-between gap-3 border-t pt-1 text-base">
+                <dt className="font-semibold text-success">Utilidad (sin IVA)</dt>
+                <dd className="type-figure text-lg text-success">{formatCurrency(profit)}</dd>
               </div>
             )}
-          </div>
+          </dl>
         </div>
       )}
     </Card>

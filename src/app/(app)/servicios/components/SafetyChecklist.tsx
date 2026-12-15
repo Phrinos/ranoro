@@ -69,19 +69,21 @@ function pointStatus(inspection: SafetyInspection | null | undefined, key: strin
   return safetyPoint(inspection, key)?.status;
 }
 
+// Semáforo con los tokens de estado; el texto siempre acompaña al color.
+const STATUS_INFO: Record<SafetyCheckStatus, { label: string; dot: string; text: string }> = {
+  ok: { label: "Bien", dot: "bg-success", text: "text-success" },
+  atencion: { label: "Atención", dot: "bg-warning", text: "text-warning" },
+  inmediata: { label: "Inmediata", dot: "bg-destructive", text: "text-destructive" },
+  na: { label: "N/A", dot: "bg-border-strong", text: "text-subtle-foreground" },
+};
+
 const StatusIndicator = ({ status }: { status?: SafetyCheckStatus }) => {
-  const statusInfo = {
-    ok: { label: "Bien", color: "bg-green-500", textColor: "text-green-700" },
-    atencion: { label: "Atención", color: "bg-yellow-400", textColor: "text-yellow-700" },
-    inmediata: { label: "Inmediata", color: "bg-red-500", textColor: "text-red-700" },
-    na: { label: "N/A", color: "bg-gray-300", textColor: "text-gray-500" },
-  };
-  const currentStatus = statusInfo[status || 'na'] || statusInfo.na;
+  const currentStatus = STATUS_INFO[status || 'na'] || STATUS_INFO.na;
 
   return (
-    <div className="flex items-center gap-2">
-      <div className={`h-3 w-3 rounded-full ${currentStatus.color}`} />
-      <span className={cn("text-xs font-semibold", currentStatus.textColor)}>{currentStatus.label}</span>
+    <div className="flex shrink-0 items-center gap-1.5">
+      <span className={cn("h-2.5 w-2.5 rounded-full", currentStatus.dot)} aria-hidden />
+      <span className={cn("text-xs font-semibold", currentStatus.text)}>{currentStatus.label}</span>
     </div>
   );
 };
@@ -98,14 +100,14 @@ const SafetyChecklistReport = ({ inspection, signatureDataUrl, technicianName }:
        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6">
           {inspectionGroups.map(group => (
             <div key={group.title}>
-              <h4 className="font-bold text-base mb-2 border-b-2 border-primary pb-1">{group.title}</h4>
+              <h4 className="type-eyebrow mb-2 border-b pb-1.5">{group.title}</h4>
               <div className="space-y-1">
                 {group.items.map(item => {
                   const status = pointStatus(inspection, item.name.replace('safetyInspection.', ''));
                   return (
-                    <div key={item.name} className="py-1 border-b border-dashed last:border-none">
-                      <div className="flex justify-between items-center text-sm">
-                        <span className="pr-4">{item.label}</span>
+                    <div key={item.name} className="border-b border-dashed py-1.5 last:border-none">
+                      <div className="flex items-center justify-between gap-3 text-sm">
+                        <span className="min-w-0">{item.label}</span>
                         <StatusIndicator status={status} />
                       </div>
                     </div>
@@ -120,20 +122,19 @@ const SafetyChecklistReport = ({ inspection, signatureDataUrl, technicianName }:
             name="safetyInspection.inspectionNotes"
             render={({ field }) => (
                 <FormItem className="pt-4">
-                    <Label className="text-base font-semibold">Observaciones Generales de la Inspección</Label>
-                    <div>
-                        <Textarea
-                            placeholder="Anotaciones sobre la inspección, detalles de los puntos que requieren atención, etc."
-                            className="min-h-[100px]"
-                            {...field}
-                        />
-                    </div>
+                    <Label htmlFor="inspection-notes" className="font-semibold">Observaciones generales de la inspección</Label>
+                    <Textarea
+                        id="inspection-notes"
+                        placeholder="Anotaciones sobre la inspección, detalles de los puntos que requieren atención, etc."
+                        className="min-h-24"
+                        {...field}
+                    />
                 </FormItem>
             )}
         />
         <div>
-            <Label className="text-base font-semibold">Firma del Técnico</Label>
-            <div className="mt-2 p-2 min-h-[100px] border rounded-md bg-muted/50 flex flex-col items-center justify-center">
+            <p className="text-sm font-semibold">Firma del técnico</p>
+            <div className="mt-2 flex min-h-24 flex-col items-center justify-center rounded-md border bg-background p-2">
                 {signatureDataUrl ? (
                     <div className="relative w-full max-w-[200px] aspect-2/1">
                         <Image src={normalizeDataUrl(signatureDataUrl)} alt="Firma del técnico" fill style={{objectFit:"contain"}} sizes="200px" crossOrigin="anonymous"/>
@@ -141,7 +142,7 @@ const SafetyChecklistReport = ({ inspection, signatureDataUrl, technicianName }:
                 ) : (
                     <span className="text-sm text-muted-foreground">Firma automática del técnico.</span>
                 )}
-                 <p className="text-xs text-muted-foreground mt-2 font-semibold">{technicianName || 'Técnico no asignado'}</p>
+                 <p className="mt-2 text-xs font-semibold text-muted-foreground">{technicianName || 'Técnico no asignado'}</p>
             </div>
         </div>
     </div>
@@ -176,22 +177,22 @@ export const SafetyChecklist = ({ isWizardOpen, setIsWizardOpen }: SafetyCheckli
   return (
     <>
     <Card>
-      <CardHeader>
-        <CardTitle>Checklist de Puntos de Seguridad</CardTitle>
+      <CardHeader className="p-4 sm:p-5">
+        <CardTitle>Checklist de puntos de seguridad</CardTitle>
         <CardDescription>Documenta el estado de los componentes clave.</CardDescription>
-        <div className="flex flex-wrap gap-x-4 gap-y-2 pt-2 text-sm">
-          <div className="flex items-center gap-2"><div className="h-4 w-4 rounded-full bg-green-500" /><span>Bien</span></div>
-          <div className="flex items-center gap-2"><div className="h-4 w-4 rounded-full bg-yellow-400" /><span>Requiere Atención</span></div>
-          <div className="flex items-center gap-2"><div className="h-4 w-4 rounded-full bg-red-500" /><span>Reparación Inmediata</span></div>
-        </div>
+        <ul className="flex flex-wrap gap-x-4 gap-y-2 pt-2 text-sm" aria-label="Significado de los colores">
+          <li className="flex items-center gap-2"><span className="h-3 w-3 rounded-full bg-success" aria-hidden /><span>Bien</span></li>
+          <li className="flex items-center gap-2"><span className="h-3 w-3 rounded-full bg-warning" aria-hidden /><span>Requiere atención</span></li>
+          <li className="flex items-center gap-2"><span className="h-3 w-3 rounded-full bg-destructive" aria-hidden /><span>Reparación inmediata</span></li>
+        </ul>
       </CardHeader>
       
-      <CardContent className="space-y-6 pt-0">
+      <CardContent className="space-y-6 p-4 pt-0 sm:p-5 sm:pt-0">
          {!hasInspectionData && (
-            <div className="flex flex-col items-center justify-center text-center p-8 border-2 border-dashed rounded-lg">
+            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border-strong p-8 text-center">
                 <Button type="button" size="lg" onClick={() => setIsWizardOpen(true)}>
-                    <PlayCircle className="mr-2 h-5 w-5"/>
-                    Iniciar Revisión Guiada
+                    <PlayCircle className="mr-2 h-5 w-5" aria-hidden />
+                    Iniciar revisión guiada
                 </Button>
                 <p className="text-sm text-muted-foreground mt-4">Usa el asistente para una inspección rápida y estandarizada.</p>
             </div>
@@ -201,8 +202,8 @@ export const SafetyChecklist = ({ isWizardOpen, setIsWizardOpen }: SafetyCheckli
              <>
                 <div className="flex justify-end">
                     <Button type="button" variant="outline" onClick={() => setIsWizardOpen(true)}>
-                        <PlayCircle className="mr-2 h-4 w-4"/>
-                        Continuar Revisión
+                        <PlayCircle className="mr-2 h-4 w-4" aria-hidden />
+                        Continuar revisión
                     </Button>
                 </div>
                 <SafetyChecklistReport

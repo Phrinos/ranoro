@@ -207,6 +207,21 @@ El ancho de `type-display` y `type-figure` sale de `--display-stretch` y `--disp
 `variant="expanded"` para la app (ancho 125 %, peso 800) y `variant="condensed"` para el sitio (62 %, 900). El alto
 lo da la clase (`h-5`, `h-8`). Con `title=""` es decorativo.
 
+### Órdenes y portal (Corte 16)
+
+En `src/components/orders/`, compartidos por la lista, el tablero, el editor y el portal `/s/[id]`:
+
+- `StageRail` (riel de las 10 etapas: completadas con borde `brand`, la actual en grafito con `aria-current="step"`)
+  y `StageMeter` (barra segmentada «N/10 · Etapa», `role="progressbar"`).
+- `PromiseMeter` (fecha compromiso en `type-figure`, «Día hábil N de 7» y barra de avance en `brand`, oculta al
+  imprimir) y `PromiseChip` (fecha corta + estado). El tono sale de `PROMISE_TONE_CLASSES`: a tiempo `success`,
+  por vencer y hoy `warning`, vencida `destructive`; nunca `brand`.
+
+`tests/unit/orders-design.test.ts` aplica las reglas 1 y 2 de abajo a `servicios/`, `(public)/s/`,
+`components/orders/` y a los compartidos del portal (`ServiceSheetContent`, `AppointmentScheduler`,
+`PaymentDetailsDialog`, `PaymentSection`); sus dos excepciones (tinta negra de la firma y la hoja impresa) están
+listadas en el test.
+
 ## Reglas para quien construya pantallas
 
 1. Ningún color suelto: nada de hex, `rgb()`, `bg-white`, `text-black` ni la paleta de Tailwind (`red-500`…). Si

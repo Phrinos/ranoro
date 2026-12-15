@@ -51,7 +51,7 @@ export function SignatureDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <div className="w-full h-48 border bg-gray-50 dark:bg-zinc-900 rounded-md">
+        <div className="h-48 w-full rounded-md border border-dashed border-input bg-card">
           <SignatureCanvas
             ref={sigCanvas}
             penColor="black"
@@ -60,10 +60,10 @@ export function SignatureDialog({
         </div>
         <DialogFooter className="gap-2 sm:gap-0">
           <Button variant="outline" onClick={handleClear}>
-            <Eraser className="mr-2 h-4 w-4" /> Limpiar
+            <Eraser className="mr-2 h-4 w-4" aria-hidden /> Limpiar
           </Button>
           <Button onClick={handleSave}>
-            <Save className="mr-2 h-4 w-4" /> Guardar Firma
+            <Save className="mr-2 h-4 w-4" aria-hidden /> Guardar Firma
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -119,7 +119,7 @@ export function VehicleSelectorDialog({
                     onClick={() => onNewVehicle(searchTerm || undefined)}
                     className="mt-2"
                   >
-                    <PlusCircle className="mr-2 h-4 w-4" />
+                    <PlusCircle className="mr-2 h-4 w-4" aria-hidden />
                     Registrar "{searchTerm || "Nuevo Vehículo"}"
                   </Button>
                 </div>
@@ -141,7 +141,7 @@ export function VehicleSelectorDialog({
                       "data-[disabled=true]:pointer-events-auto data-[disabled=true]:opacity-100"
                     )}
                   >
-                    <Car className="h-5 w-5 text-muted-foreground shrink-0" />
+                    <Car className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
                     <div className="min-w-0">
                       <p className="font-semibold truncate">
                         {v.make} {v.model} ({v.licensePlate})
