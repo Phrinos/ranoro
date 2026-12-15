@@ -1,392 +1,580 @@
 // src/app/(app)/punto-de-venta/components/register-purchase-dialog.tsx
 "use client";
 
-import React, { useState, useCallback } from 'react';
-import { useForm, useFieldArray } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { registerPurchaseSchema, type RegisterPurchaseFormValues } from '@/schemas/register-purchase-schema';
-import type { Supplier, InventoryItem, InventoryCategory } from '@/types';
-import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
-} from '@/components/ui/dialog';
-import {
-  Form, FormControl, FormField, FormItem, FormLabel, FormMessage,
-} from '@/components/ui/form';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { DatePicker } from '@/components/ui/date-picker';
-import { Textarea } from '@/components/ui/textarea';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Trash2, Plus, Receipt, Package, ShoppingBag } from 'lucide-react';
-import { formatCurrency, cn } from '@/lib/utils';
-import { InventorySearchDialog } from '@/components/shared/InventorySearchDialog';
-import { ItemDialog, type ItemFormValues } from './dialogs/item-dialog';
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
-import { db } from '@/lib/firebaseClient';
-import { useToast } from '@/hooks/use-toast';
-import type { PosCategory } from '../hooks/use-pos-data';
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useFieldArray, useForm, useWatch } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import type { z } from "zod";
+import { Package, Plus, Receipt, ShoppingBag, Trash2 } from "lucide-react";
+import { registerPurchaseSchema, type RegisterPurchaseFormValues } from "@/schemas/register-purchase-schema";
+import type { InventoryItem, Supplier } from "@/types";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { InventorySearchDialog } from "@/components/shared/InventorySearchDialog";
+import { useToast } from "@/hooks/use-toast";
+import { usePermissions } from "@/hooks/usePermissions";
+import { useAuthContext } from "@/lib/contexts/auth-context";
+import { inventoryService, purchaseService, type RegisterPurchaseInput } from "@/lib/services";
+import { PURCHASE_PAYMENT_METHODS, isCreditPurchaseMethod } from "@/lib/pos/purchase-math";
+import { PosError, posErrorMessage } from "@/lib/pos/errors";
+import { roundQty } from "@/lib/pos/inventory-math";
+import { dayKeyFromPickerDate, mxDayKey, pickerDateFromDayKey } from "@/lib/date-mx";
+import { round2 } from "@/lib/money";
+import { formatCurrency } from "@/lib/utils";
+import { ItemDialog, type ItemFormValues } from "./dialogs/item-dialog";
+import { DayPickerField } from "./dialogs/purchase-meta-dialog";
+import type { PosCategory, PosInventoryItem } from "../hooks/use-pos-data";
 
-export type { RegisterPurchaseFormValues as PurchaseFormValues };
+type PurchaseFormInput = z.input<typeof registerPurchaseSchema>;
 
-const PAYMENT_METHODS = ["Efectivo", "Tarjeta", "Tarjeta 3 MSI", "Tarjeta 6 MSI", "Transferencia", "Crédito"];
+const ROW_GRID = { gridTemplateColumns: "minmax(140px,2fr) 84px 104px 104px 96px 36px" } as const;
 
-const inputCls = "bg-white border-slate-200 focus:border-primary focus:ring-1 focus:ring-primary/20 h-10";
-const selectCls = "bg-white border-slate-200 h-10";
+const emptyPurchase = (): PurchaseFormInput => ({
+  supplierId: "",
+  invoiceId: "",
+  purchaseDate: pickerDateFromDayKey(mxDayKey()),
+  items: [],
+  paymentMethod: "Efectivo",
+  dueDate: undefined,
+  invoiceTotal: undefined,
+  taxes: undefined,
+  note: "",
+});
+
+const numberOrNaN = (v: unknown): number => (v === "" || v === null || v === undefined ? NaN : Number(v));
+const numberOrUndefined = (v: unknown): number | undefined => (v === "" || v === null || v === undefined ? undefined : Number(v));
+const finite = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 interface RegisterPurchaseDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   suppliers: Supplier[];
-  inventoryItems: InventoryItem[];
-  categories: InventoryCategory[];
-  initialValues?: Partial<RegisterPurchaseFormValues & { id?: string }>;
-  onSave: (data: RegisterPurchaseFormValues) => Promise<void>;
-  onInventoryItemCreated?: (data: any) => Promise<any>;
+  items: PosInventoryItem[];
+  categories: PosCategory[];
+  /** Si falla, lanza (ya avisó con un toast): el diálogo se queda abierto con lo capturado y el mismo id de compra. */
+  onSave: (input: RegisterPurchaseInput) => Promise<void>;
 }
 
-export function RegisterPurchaseDialog({
-  open,
-  onOpenChange,
-  suppliers,
-  categories,
-  initialValues,
-  onSave,
-}: RegisterPurchaseDialogProps) {
+export function RegisterPurchaseDialog({ open, onOpenChange, suppliers, items, categories, onSave }: RegisterPurchaseDialogProps) {
   const { toast } = useToast();
-  const [isSaving, setIsSaving] = useState(false);
+  const permissions = usePermissions();
+  const { currentUser } = useAuthContext();
+  const [purchaseId, setPurchaseId] = useState("");
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [newItemDraft, setNewItemDraft] = useState<Partial<PosInventoryItem> | null>(null);
+  const lockRef = useRef(false);
+  const canCreateItems = permissions.has("inventory:create");
 
-  const isEditMode = !!initialValues?.id || (!!initialValues && Object.keys(initialValues).length > 0);
-
-  const form = useForm<RegisterPurchaseFormValues>({
-    resolver: zodResolver(registerPurchaseSchema) as any,
-    defaultValues: {
-      supplierId: initialValues?.supplierId ?? '',
-      invoiceId: initialValues?.invoiceId ?? '',
-      purchaseDate: initialValues?.purchaseDate ? new Date(initialValues.purchaseDate as any) : new Date(),
-      items: (initialValues?.items ?? []) as any,
-      paymentMethod: initialValues?.paymentMethod ?? 'Efectivo',
-      note: initialValues?.note ?? '',
-    },
+  const form = useForm<PurchaseFormInput, unknown, RegisterPurchaseFormValues>({
+    resolver: zodResolver(registerPurchaseSchema),
+    defaultValues: emptyPurchase(),
   });
+  const { isSubmitting, errors } = form.formState;
+  const { fields, append, remove } = useFieldArray({ control: form.control, name: "items" });
 
-  const { fields, append, remove } = useFieldArray({ control: form.control, name: 'items' });
-  const watchedItems = form.watch('items');
-  const total = watchedItems.reduce((s, i) => s + (i.quantity || 0) * (i.purchasePrice || 0), 0);
+  const lines = useWatch({ control: form.control, name: "items" });
+  const paymentMethod = useWatch({ control: form.control, name: "paymentMethod" });
+  const purchaseDate = useWatch({ control: form.control, name: "purchaseDate" });
+  const declaredTotal = useWatch({ control: form.control, name: "invoiceTotal" });
 
-  const handleItemSelected = useCallback((item: InventoryItem) => {
-    append({
-      inventoryItemId: item.id,
-      itemName: item.name,
-      quantity: 1,
-      purchasePrice: item.unitPrice || 0,
-      sellingPrice: item.sellingPrice || 0,
-    });
-    setIsSearchOpen(false);
-  }, [append]);
+  useEffect(() => {
+    if (!open) return;
+    form.reset(emptyPurchase());
+    setPurchaseId(purchaseService.newPurchaseId());
+  }, [open, form]);
 
-  const handleNewInventoryItem = useCallback(async (values: ItemFormValues) => {
-    try {
-      const docRef = await addDoc(collection(db, "inventoryItems"), {
-        ...values,
-        stock: values.isService ? 0 : (values.stock ?? 0),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      append({
-        inventoryItemId: docRef.id,
-        itemName: values.name,
-        quantity: 1,
-        purchasePrice: values.costPrice || 0,
-        sellingPrice: values.salePrice || 0,
-      });
-      setIsCreateOpen(false);
-      toast({ title: "Producto creado y añadido a la compra ✅" });
-    } catch (e: any) {
-      toast({ title: "Error al crear el producto", description: e.message, variant: "destructive" });
-    }
-  }, [append, toast]);
+  const itemsById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const isCredit = isCreditPurchaseMethod(paymentMethod);
+  const todayKey = mxDayKey();
+  const purchaseDayKey = purchaseDate instanceof Date ? dayKeyFromPickerDate(purchaseDate) : todayKey;
+  const itemsTotal = round2((lines ?? []).reduce((s, l) => s + finite(l?.quantity) * finite(l?.purchasePrice), 0));
+  const declared = finite(declaredTotal);
+  const registeredTotal = declared > 0 ? round2(declared) : itemsTotal;
 
-  const handleSubmit = async (data: RegisterPurchaseFormValues) => {
-    if (data.items.length === 0) {
-      toast({ title: 'Sin artículos', description: 'Agrega al menos un artículo a la compra.', variant: 'destructive' });
+  const handleOpenChange = (next: boolean) => {
+    if (!next && isSubmitting) return;
+    onOpenChange(next);
+  };
+
+  const addLine = (line: { id: string; name: string; quantity: number; cost: number }) => {
+    const current = form.getValues("items");
+    const idx = current.findIndex((l) => l.inventoryItemId === line.id);
+    if (idx >= 0) {
+      const next = roundQty(finite(current[idx].quantity) + line.quantity);
+      form.setValue(`items.${idx}.quantity`, next, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
       return;
     }
-    // Validar que ningún artículo tenga precio en 0
-    const zeroPrice = data.items.find(it => !it.purchasePrice || it.purchasePrice <= 0);
-    if (zeroPrice) {
-      toast({
-        title: 'Precio de costo inválido',
-        description: `"${zeroPrice.itemName}" tiene un costo de $0. Actualiza el precio antes de registrar.`,
-        variant: 'destructive',
-      });
-      return;
+    append({ inventoryItemId: line.id, itemName: line.name, quantity: line.quantity, purchasePrice: line.cost, sellingPrice: undefined });
+  };
+
+  const handleItemSelected = (item: InventoryItem, quantity: number) => {
+    addLine({ id: item.id, name: item.name, quantity: quantity > 0 ? quantity : 1, cost: round2(finite(item.unitPrice)) });
+  };
+
+  const handleNewItemSaved = async (values: ItemFormValues) => {
+    if (!permissions.has("inventory:create")) {
+      toast({ title: "Sin permiso", description: "No puedes dar de alta artículos.", variant: "destructive" });
+      throw new Error("Sin permiso para crear artículos.");
     }
-    setIsSaving(true);
+    if (!currentUser) {
+      toast({ title: "Sesión no disponible", description: "Vuelve a iniciar sesión.", variant: "destructive" });
+      throw new Error("Sin sesión.");
+    }
+    if (values.isService) {
+      toast({ title: "Un servicio no se compra", description: "Para agregarlo a la compra, dalo de alta como producto.", variant: "destructive" });
+      throw new Error("Un servicio no se compra.");
+    }
     try {
-      await onSave({ ...data, total });
-      form.reset();
-      onOpenChange(false);
-    } finally {
-      setIsSaving(false);
+      // La existencia entra con la compra: el artículo nace en 0 y lo capturado como stock pasa a la cantidad comprada.
+      const id = await inventoryService.saveItem({ ...values, stock: 0 }, undefined, { id: currentUser.id, name: currentUser.name });
+      const name = values.name.trim();
+      addLine({ id, name, quantity: values.stock > 0 ? values.stock : 1, cost: round2(values.costPrice) });
+      toast({ title: "Artículo creado", description: `«${name}» se agregó a la compra; su existencia entra al registrarla.` });
+    } catch (e) {
+      if (!(e instanceof PosError)) console.error(e);
+      toast({ title: "No se creó el artículo", description: posErrorMessage(e, "Intenta de nuevo."), variant: "destructive" });
+      throw e;
     }
   };
 
+  const onSubmit = async (values: RegisterPurchaseFormValues) => {
+    if (lockRef.current || !purchaseId) return;
+    const dayKey = dayKeyFromPickerDate(values.purchaseDate);
+    if (dayKey > mxDayKey()) {
+      form.setError("purchaseDate", { message: "La fecha de compra no puede ser futura." });
+      return;
+    }
+    const credit = isCreditPurchaseMethod(values.paymentMethod);
+    if (credit && values.dueDate && dayKeyFromPickerDate(values.dueDate) < dayKey) {
+      form.setError("dueDate", { message: "El vencimiento no puede ser antes de la fecha de compra." });
+      return;
+    }
+    const zeroCost = values.items.findIndex((l) => !(l.purchasePrice > 0));
+    if (zeroCost >= 0) {
+      form.setError(`items.${zeroCost}.purchasePrice`, { message: "Captura el costo (mayor a $0)." });
+      return;
+    }
+    const total = values.invoiceTotal && values.invoiceTotal > 0 ? round2(values.invoiceTotal) : itemsTotal;
+    if (values.taxes !== undefined && values.taxes >= total) {
+      form.setError("taxes", { message: "El IVA no puede ser igual o mayor al total." });
+      return;
+    }
+    lockRef.current = true;
+    try {
+      await onSave({
+        purchaseId,
+        supplierId: values.supplierId,
+        invoiceId: values.invoiceId,
+        purchaseDate: values.purchaseDate,
+        items: values.items,
+        paymentMethod: values.paymentMethod,
+        dueDate: credit ? values.dueDate : null,
+        invoiceTotal: values.invoiceTotal,
+        taxes: values.taxes,
+        note: values.note,
+      });
+      onOpenChange(false);
+    } catch {
+      // Quien guarda ya avisó. Se conserva lo capturado y el id: reintentar no duplica la compra.
+    } finally {
+      lockRef.current = false;
+    }
+  };
+
+  const rowError = (index: number): string | null => {
+    const e = errors.items?.[index];
+    if (!e) return null;
+    if (e.quantity) return "Captura una cantidad mayor a 0.";
+    if (e.purchasePrice) return "Captura el costo (mayor a $0).";
+    if (e.sellingPrice) return "El precio de venta no es válido.";
+    return null;
+  };
+
+  const itemsError = errors.items?.root?.message ?? errors.items?.message;
+
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        {/* Wide horizontal layout — no X button */}
-        <DialogContent hideClose className="max-w-5xl max-h-[90vh] p-0 overflow-hidden">
-          <div className="flex h-full" style={{ minHeight: 520 }}>
+      <Dialog open={open} onOpenChange={handleOpenChange}>
+        <DialogContent
+          className="max-w-5xl max-h-[92vh] overflow-y-auto p-0 md:overflow-hidden"
+          onInteractOutside={(e) => e.preventDefault()}
+        >
+          <DialogHeader className="border-b bg-muted/20 px-5 py-4 text-left">
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <Receipt className="h-4 w-4 text-primary" /> Registrar compra
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Lo comprado suma al inventario y actualiza el costo de cada artículo. Ya registrada, solo se corrigen el
+              folio, la nota y el vencimiento; para cambiar importes o artículos se anula y se registra de nuevo.
+            </DialogDescription>
+          </DialogHeader>
 
-            {/* ── LEFT: Product list ─────────────────────────────────── */}
-            <div className="flex-1 flex flex-col border-r overflow-hidden">
-              {/* Header */}
-              <div className="px-5 py-4 border-b bg-muted/20">
-                <div className="flex items-center justify-between">
+          <Form {...form}>
+            <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col md:h-[min(74vh,640px)] md:flex-row">
+              {/* ── Artículos ── */}
+              <div className="flex min-w-0 flex-1 flex-col border-b md:border-b-0 md:border-r">
+                <div className="flex items-center justify-between gap-3 px-4 py-3">
                   <div>
-                    <h3 className="font-bold text-base">Artículos de la Compra</h3>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      {fields.length === 0 ? "Sin artículos" : `${fields.length} artículo${fields.length > 1 ? 's' : ''}`}
+                    <h3 className="text-sm font-bold">Artículos</h3>
+                    <p className="text-xs text-muted-foreground">
+                      {fields.length === 0 ? "Sin artículos" : `${fields.length} artículo${fields.length === 1 ? "" : "s"}`}
                     </p>
                   </div>
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="sm"
-                    onClick={() => setIsSearchOpen(true)}
-                    className="gap-1.5 shadow-sm"
-                  >
-                    <Plus className="h-4 w-4" /> Añadir
+                  <Button type="button" size="sm" onClick={() => setIsSearchOpen(true)} disabled={isSubmitting} className="gap-1.5">
+                    <Plus className="h-4 w-4" /> Añadir artículo
                   </Button>
                 </div>
-              </div>
 
-              {/* Items list */}
-              <ScrollArea className="flex-1">
-                {fields.length === 0 ? (
-                  <div
-                    className="flex flex-col items-center justify-center h-48 gap-3 text-muted-foreground cursor-pointer hover:bg-muted/20 transition-colors mx-4 my-6 rounded-xl border-2 border-dashed"
-                    onClick={() => setIsSearchOpen(true)}
-                  >
-                    <ShoppingBag className="h-10 w-10 opacity-20" />
-                    <p className="text-sm font-medium">Haz clic en Añadir para buscar artículos</p>
-                  </div>
-                ) : (
-                  <div className="divide-y">
-                    {/* Table header */}
-                    <div className="grid grid-cols-12 gap-2 px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground bg-muted/30">
-                      <div className="col-span-4">Artículo</div>
-                      <div className="col-span-2 text-center">Cant.</div>
-                      <div className="col-span-2 text-right">Costo U.</div>
-                      <div className="col-span-2 text-right">P. Venta</div>
-                      <div className="col-span-2 text-right">Subtotal</div>
-                    </div>
-
-                    {fields.map((field, index) => (
-                      <div key={field.id} className="grid grid-cols-12 gap-2 items-center px-4 py-2.5 hover:bg-muted/20 group">
-                        <div className="col-span-4 flex items-center gap-2 min-w-0">
-                          <div className="p-1 bg-blue-50 rounded shrink-0">
-                            <Package className="h-3 w-3 text-blue-500" />
-                          </div>
-                          <p className="text-sm font-medium truncate">{watchedItems[index]?.itemName || "—"}</p>
-                        </div>
-                        <div className="col-span-2">
-                          <Input
-                            type="number" step="0.001" min="0.001"
-                            className="h-7 text-xs text-center bg-white border-slate-200 px-1"
-                            value={watchedItems[index]?.quantity ?? ""}
-                            onChange={(e) => form.setValue(`items.${index}.quantity`, Number(e.target.value))}
-                          />
-                        </div>
-                        <div className="col-span-2">
-                          <Input
-                            type="number" step="0.01" min="0"
-                            className="h-7 text-xs text-right bg-white border-slate-200 px-1"
-                            value={watchedItems[index]?.purchasePrice ?? ""}
-                            onChange={(e) => form.setValue(`items.${index}.purchasePrice`, Number(e.target.value))}
-                          />
-                        </div>
-                        <div className="col-span-2">
-                          <Input
-                            type="number" step="0.01" min="0"
-                            className="h-7 text-xs text-right bg-white border-slate-200 px-1"
-                            value={watchedItems[index]?.sellingPrice ?? ""}
-                            onChange={(e) => form.setValue(`items.${index}.sellingPrice`, Number(e.target.value))}
-                          />
-                        </div>
-                        <div className="col-span-0 flex items-center justify-end gap-1">
-                          <span className="text-xs font-semibold text-nowrap">
-                            {formatCurrency((watchedItems[index]?.quantity || 0) * (watchedItems[index]?.purchasePrice || 0))}
-                          </span>
-                          <Button
-                            type="button" variant="ghost" size="icon"
-                            className="h-6 w-6 text-destructive opacity-0 group-hover:opacity-100 transition-opacity"
-                            onClick={() => remove(index)}
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </Button>
-                        </div>
+                <div className="min-h-[200px] flex-1 overflow-auto">
+                  {fields.length === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setIsSearchOpen(true)}
+                      className="mx-4 my-4 flex w-[calc(100%-2rem)] flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed py-10 text-muted-foreground transition-colors hover:bg-muted/20"
+                    >
+                      <ShoppingBag className="h-9 w-9 opacity-20" />
+                      <span className="text-sm font-medium">Busca los artículos de la factura</span>
+                    </button>
+                  ) : (
+                    <div className="min-w-[560px]">
+                      <div
+                        className="grid gap-2 bg-muted/30 px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground"
+                        style={ROW_GRID}
+                      >
+                        <div>Artículo</div>
+                        <div className="text-center">Cant.</div>
+                        <div className="text-right">Costo u.</div>
+                        <div className="text-right">P. venta</div>
+                        <div className="text-right">Subtotal</div>
+                        <div />
                       </div>
-                    ))}
-                  </div>
-                )}
-              </ScrollArea>
-
-              {/* Total */}
-              {fields.length > 0 && (
-                <div className="border-t px-4 py-3 bg-muted/20 flex justify-between items-center">
-                  <span className="text-xs text-muted-foreground">{fields.length} artículo{fields.length > 1 ? 's' : ''}</span>
-                  <div className="text-right">
-                    <p className="text-xs text-muted-foreground">Total de compra</p>
-                    <p className="text-xl font-black text-foreground">{formatCurrency(total)}</p>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* ── RIGHT: Form data ───────────────────────────────────── */}
-            <div className="w-72 xl:w-80 shrink-0 flex flex-col">
-              {/* Header */}
-              <div className="px-5 py-4 border-b bg-gradient-to-br from-emerald-50 to-teal-50">
-                <DialogHeader>
-                  <DialogTitle className="flex items-center gap-2 text-base">
-                    <div className="p-1.5 rounded-lg bg-emerald-100">
-                      <Receipt className="h-4 w-4 text-emerald-600" />
+                      <ul className="divide-y">
+                        {fields.map((field, index) => {
+                          const current = itemsById.get(field.inventoryItemId);
+                          const line = lines?.[index];
+                          const message = rowError(index);
+                          return (
+                            <li key={field.id} className="px-4 py-2">
+                              <div className="grid items-center gap-2" style={ROW_GRID}>
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <Package className="h-3.5 w-3.5 shrink-0 text-blue-500" />
+                                  <span className="truncate text-sm font-medium" title={field.itemName}>{field.itemName || "—"}</span>
+                                </div>
+                                <Input
+                                  type="number"
+                                  step="any"
+                                  min="0"
+                                  inputMode="decimal"
+                                  aria-label={`Cantidad de ${field.itemName}`}
+                                  aria-invalid={!!errors.items?.[index]?.quantity}
+                                  className="h-8 px-1 text-center text-xs"
+                                  disabled={isSubmitting}
+                                  {...form.register(`items.${index}.quantity`, { setValueAs: numberOrNaN })}
+                                />
+                                <Input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  inputMode="decimal"
+                                  aria-label={`Costo unitario de ${field.itemName}`}
+                                  aria-invalid={!!errors.items?.[index]?.purchasePrice}
+                                  className="h-8 px-1 text-right text-xs"
+                                  disabled={isSubmitting}
+                                  {...form.register(`items.${index}.purchasePrice`, { setValueAs: numberOrNaN })}
+                                />
+                                <Input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  inputMode="decimal"
+                                  aria-label={`Nuevo precio de venta de ${field.itemName} (vacío conserva el actual)`}
+                                  aria-invalid={!!errors.items?.[index]?.sellingPrice}
+                                  placeholder={current ? current.salePrice.toFixed(2) : "Actual"}
+                                  className="h-8 px-1 text-right text-xs"
+                                  disabled={isSubmitting}
+                                  {...form.register(`items.${index}.sellingPrice`, { setValueAs: numberOrUndefined })}
+                                />
+                                <span className="text-right text-xs font-semibold tabular-nums">
+                                  {formatCurrency(finite(line?.quantity) * finite(line?.purchasePrice))}
+                                </span>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 text-destructive"
+                                  aria-label={`Quitar ${field.itemName}`}
+                                  onClick={() => remove(index)}
+                                  disabled={isSubmitting}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
+                              {message && <p role="alert" className="mt-1 text-xs font-medium text-destructive">{message}</p>}
+                            </li>
+                          );
+                        })}
+                      </ul>
                     </div>
-                    {isEditMode ? 'Editar Compra' : 'Datos de Compra'}
-                  </DialogTitle>
-                  <DialogDescription className="text-xs mt-1">
-                    Completa la información de la factura.
-                  </DialogDescription>
-                </DialogHeader>
+                  )}
+                </div>
+
+                <div className="space-y-1 border-t bg-muted/20 px-4 py-3">
+                  {itemsError && <p role="alert" className="text-xs font-medium text-destructive">{itemsError}</p>}
+                  <p className="text-[11px] text-muted-foreground">
+                    «P. venta» vacío conserva el precio actual del artículo (el que se ve de fondo).
+                  </p>
+                  <div className="flex items-end justify-between gap-3">
+                    <span className="text-xs text-muted-foreground">Suma de artículos: {formatCurrency(itemsTotal)}</span>
+                    <div className="text-right">
+                      <p className="text-xs text-muted-foreground">Se registra por</p>
+                      <p className="text-xl font-black tabular-nums">{formatCurrency(registeredTotal)}</p>
+                    </div>
+                  </div>
+                  {declared > 0 && Math.abs(declared - itemsTotal) >= 0.01 && (
+                    <p className="text-right text-[11px] text-amber-700">
+                      El total de la factura difiere de la suma de artículos por {formatCurrency(round2(declared - itemsTotal))}.
+                    </p>
+                  )}
+                </div>
               </div>
 
-              <Form {...form}>
-                <form onSubmit={form.handleSubmit(handleSubmit)} className="flex flex-col flex-1 overflow-y-auto">
-                  <div className="flex-1 px-4 py-4 space-y-3 overflow-y-auto">
-
-                    {/* Fecha */}
-                    <FormField control={form.control} name="purchaseDate" render={({ field }) => (
+              {/* ── Datos de la factura ── */}
+              <div className="flex w-full shrink-0 flex-col md:w-80">
+                <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+                  <FormField
+                    control={form.control}
+                    name="supplierId"
+                    render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Fecha *</FormLabel>
-                        <FormControl>
-                          <DatePicker
-                            date={field.value}
-                            onDateChange={(d) => field.onChange(d ?? new Date())}
-                            className="bg-white border-slate-200 h-10 w-full"
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )} />
-
-                    {/* Proveedor */}
-                    <FormField control={form.control} name="supplierId" render={({ field }) => (
-                      <FormItem>
-                        <FormLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Proveedor *</FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value}>
+                        <FormLabel>Proveedor *</FormLabel>
+                        <Select value={field.value} onValueChange={field.onChange} disabled={isSubmitting}>
                           <FormControl>
-                            <SelectTrigger className={selectCls}>
-                              <SelectValue placeholder="Seleccionar..." />
+                            <SelectTrigger>
+                              <SelectValue placeholder={suppliers.length ? "Elige el proveedor" : "No hay proveedores"} />
                             </SelectTrigger>
                           </FormControl>
                           <SelectContent>
-                            {suppliers.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
+                            {suppliers.map((s) => (
+                              <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
+                            ))}
                           </SelectContent>
                         </Select>
+                        {suppliers.length === 0 && (
+                          <FormDescription>Da de alta el proveedor en la pestaña Proveedores.</FormDescription>
+                        )}
                         <FormMessage />
                       </FormItem>
-                    )} />
+                    )}
+                  />
 
-                    {/* Folio */}
-                    <FormField control={form.control} name="invoiceId" render={({ field }) => (
+                  <FormField
+                    control={form.control}
+                    name="invoiceId"
+                    render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Folio / Factura</FormLabel>
+                        <FormLabel>Folio de factura</FormLabel>
                         <FormControl>
-                          <Input className={inputCls} {...field} placeholder="FAC-001" />
+                          <Input {...field} value={field.value ?? ""} placeholder="FAC-001" autoComplete="off" disabled={isSubmitting} />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
-                    )} />
+                    )}
+                  />
 
-                    {/* Método de pago */}
-                    <FormField control={form.control} name="paymentMethod" render={({ field }) => (
+                  <FormField
+                    control={form.control}
+                    name="purchaseDate"
+                    render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Método de Pago *</FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value}>
+                        <FormLabel>Fecha de compra *</FormLabel>
+                        <FormControl>
+                          <DayPickerField
+                            value={field.value instanceof Date ? field.value : undefined}
+                            onChange={field.onChange}
+                            maxDayKey={todayKey}
+                            disabled={isSubmitting}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
+                    name="paymentMethod"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Método de pago *</FormLabel>
+                        <Select value={field.value} onValueChange={field.onChange} disabled={isSubmitting}>
                           <FormControl>
-                            <SelectTrigger className={selectCls}>
+                            <SelectTrigger>
                               <SelectValue />
                             </SelectTrigger>
                           </FormControl>
                           <SelectContent>
-                            {PAYMENT_METHODS.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+                            {PURCHASE_PAYMENT_METHODS.map((m) => (
+                              <SelectItem key={m} value={m}>{m}</SelectItem>
+                            ))}
                           </SelectContent>
                         </Select>
+                        <FormDescription>
+                          {isCredit
+                            ? "Queda como cuenta por pagar al proveedor."
+                            : "En efectivo sale de caja; con transferencia o tarjeta no toca la caja."}
+                        </FormDescription>
                         <FormMessage />
                       </FormItem>
-                    )} />
+                    )}
+                  />
 
-                    {/* Nota */}
-                    <FormField control={form.control} name="note" render={({ field }) => (
+                  {isCredit && (
+                    <FormField
+                      control={form.control}
+                      name="dueDate"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Vencimiento *</FormLabel>
+                          <FormControl>
+                            <DayPickerField
+                              value={field.value}
+                              onChange={field.onChange}
+                              minDayKey={purchaseDayKey}
+                              placeholder="Elige el día de pago"
+                              disabled={isSubmitting}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  )}
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <FormField
+                      control={form.control}
+                      name="taxes"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>IVA de la factura</FormLabel>
+                          <FormControl>
+                            <Input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              inputMode="decimal"
+                              placeholder="Opcional"
+                              className="text-right"
+                              name={field.name}
+                              ref={field.ref}
+                              onBlur={field.onBlur}
+                              value={field.value ?? ""}
+                              onChange={(e) => field.onChange(numberOrUndefined(e.target.value))}
+                              disabled={isSubmitting}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="invoiceTotal"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Total de factura</FormLabel>
+                          <FormControl>
+                            <Input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              inputMode="decimal"
+                              placeholder="Opcional"
+                              className="text-right"
+                              name={field.name}
+                              ref={field.ref}
+                              onBlur={field.onBlur}
+                              value={field.value ?? ""}
+                              onChange={(e) => field.onChange(numberOrUndefined(e.target.value))}
+                              disabled={isSubmitting}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Sin total de factura se registra la suma de los artículos. El IVA es el monto en pesos que trae la
+                    factura.
+                  </p>
+
+                  <FormField
+                    control={form.control}
+                    name="note"
+                    render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Nota</FormLabel>
+                        <FormLabel>Nota</FormLabel>
                         <FormControl>
                           <Textarea
-                            className="bg-white border-slate-200 resize-none text-sm"
                             {...field}
-                            placeholder="Observaciones..."
+                            value={field.value ?? ""}
                             rows={3}
+                            className="resize-none text-sm"
+                            placeholder="Observaciones de la compra"
+                            disabled={isSubmitting}
                           />
                         </FormControl>
+                        <FormMessage />
                       </FormItem>
-                    )} />
-                  </div>
+                    )}
+                  />
+                </div>
 
-                  {/* Footer buttons */}
-                  <div className="border-t p-4 space-y-2">
-                    <Button
-                      type="submit"
-                      disabled={isSaving || fields.length === 0}
-                      className="w-full gap-2"
-                    >
-                      <Receipt className="h-4 w-4" />
-                      {isSaving ? 'Guardando...' : isEditMode ? 'Guardar Cambios' : 'Registrar Compra'}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="w-full"
-                      onClick={() => onOpenChange(false)}
-                    >
-                      Regresar
-                    </Button>
-                  </div>
-                </form>
-              </Form>
-            </div>
-          </div>
+                <div className="space-y-2 border-t p-4">
+                  <Button type="submit" disabled={isSubmitting || fields.length === 0 || !purchaseId} className="w-full gap-2">
+                    <Receipt className="h-4 w-4" />
+                    {isSubmitting ? "Registrando…" : "Registrar compra"}
+                  </Button>
+                  <Button type="button" variant="outline" className="w-full" onClick={() => handleOpenChange(false)} disabled={isSubmitting}>
+                    Cancelar
+                  </Button>
+                </div>
+              </div>
+            </form>
+          </Form>
         </DialogContent>
       </Dialog>
 
       <InventorySearchDialog
         open={isSearchOpen}
         onOpenChange={setIsSearchOpen}
+        inventoryItems={items}
+        includeServices={false}
         onItemSelected={handleItemSelected}
-        onNewItemRequest={() => { setIsSearchOpen(false); setIsCreateOpen(true); }}
+        onNewItemRequest={
+          canCreateItems
+            ? (term) => {
+                setIsSearchOpen(false);
+                setNewItemDraft({ name: term.trim(), supplierId: form.getValues("supplierId") || undefined });
+              }
+            : undefined
+        }
       />
 
       <ItemDialog
-        open={isCreateOpen}
-        onOpenChange={setIsCreateOpen}
-        item={null}
-        categories={(categories as unknown as PosCategory[]) ?? []}
+        open={newItemDraft !== null}
+        onOpenChange={(v) => {
+          if (!v) setNewItemDraft(null);
+        }}
+        item={newItemDraft}
+        categories={categories}
         suppliers={suppliers}
-        onSave={handleNewInventoryItem}
+        onSave={handleNewItemSaved}
       />
     </>
   );

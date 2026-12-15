@@ -2,10 +2,10 @@
 // «Eliminar» de Movimientos ya no borra documentos: despacha a la reversa de cada tipo, con permiso y bitácora.
 // - Orden entregada → cancelService (contra-asiento de sus cobros, regreso del stock y su propio logAudit).
 // - Venta → cancelSale.
-// - Compra → deletePurchase (anula: restaura inventario, cuenta por pagar y caja).
+// - Compra → voidPurchase (anula: resta el stock, cancela la cuenta por pagar y revierte su caja).
 // - Movimiento manual → contra-asiento (postReversal); nunca se borra (D25).
-// Los cobros, comisiones y pagos de caja ligados a una orden, venta o compra no se tocan sueltos: se revierten con su
-// documento. cancelService ya revierte con contra-asiento (Corte 6); el Corte 10 cambia cancelSale y deletePurchase.
+// Los cobros, comisiones, abonos y pagos de caja ligados a una orden, venta o compra no se tocan sueltos: se revierten
+// con su documento, siempre con contra-asiento (cancelService, cancelSale y voidPurchase).
 import type { User } from "@/types";
 import type { MovementRow } from "@/lib/finance-reports";
 import { cashService } from "@/lib/services/cash.service";
@@ -41,7 +41,7 @@ export function movementActionFor(row: MovementRow): MovementAction | null {
         kind: "cancel-sale",
         label: "Cancelar venta",
         title: "Cancelar venta",
-        description: "La venta pasa a Cancelado con el motivo, los productos regresan al inventario y sus cobros salen de caja.",
+        description: "La venta pasa a Cancelado con el motivo y los productos regresan al inventario. Sus cobros y abonos no se borran: se registra hoy un contra-asiento por cada uno.",
         confirm: "Cancelar venta",
         permissions: ["finances:delete_entries", "pos:delete_sale"],
       };
@@ -50,7 +50,7 @@ export function movementActionFor(row: MovementRow): MovementAction | null {
         kind: "void-purchase",
         label: "Anular compra",
         title: "Anular compra",
-        description: "Se resta del inventario lo comprado, se quita la cuenta por pagar y su salida de caja.",
+        description: "La compra pasa a Cancelado con el motivo, se resta del inventario lo comprado y se cancela su cuenta por pagar. Sus salidas de caja no se borran: se registra hoy un contra-asiento por cada una.",
         confirm: "Anular compra",
         permissions: ["finances:delete_entries", "purchases:delete"],
       };
@@ -82,6 +82,7 @@ export function linkedDocumentHref(row: MovementRow): string | null {
     return relatedType === "Servicio" ? `/servicios/${row.relatedId}` : "/punto-de-venta?tab=ventas";
   }
   if (row.origin === "sale") return "/punto-de-venta?tab=ventas";
+  if (row.origin === "customer_payment") return "/punto-de-venta?tab=credito";
   if (row.origin === "purchase" || row.origin === "supplier_payment") return "/punto-de-venta?tab=compras";
   return null;
 }
@@ -107,11 +108,11 @@ export async function runMovementAction(
       });
       return;
     case "cancel-sale":
-      await saleService.cancelSale(row.id, why, actor);
+      // Desde Movimientos hacen falta pos:delete_sale y finances:delete_entries: puede cancelar ventas de otro día.
+      await saleService.cancelSale(row.id, { reason: why, actor: { id: actor.id, name: actor.name }, allowPastDays: true });
       return;
     case "void-purchase":
-      // deletePurchase deja el único registro de auditoría, con el motivo.
-      await purchaseService.deletePurchase(row.id, actor, why);
+      await purchaseService.voidPurchase(row.id, { reason: why, actor: { id: actor.id, name: actor.name } });
       return;
     case "reverse-cash":
       await cashService.postReversal(row.id, { reason: why, actor: { id: actor.id, name: actor.name } });

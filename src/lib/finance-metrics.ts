@@ -119,10 +119,13 @@ export function serviceMetrics(service: Loose, costs?: CostLookup): DocMetrics {
   return metrics(revenue, serviceSuppliesCost(service, costs), docCommission(service, revenue));
 }
 
-/** Costo de la venta: `totalCost` congelado, luego `unitCost` por renglón, luego el costo actual del inventario. */
+/**
+ * Costo de la venta: `totalCost` congelado, luego `unitCost` por renglón, luego el costo actual del inventario. Una venta
+ * con `costBasis: 'frozen'` (Corte 10) ya trae su costo de la venta aunque sea 0: nunca se recalcula con el de hoy.
+ */
 export function saleCost(sale: Loose, costs?: CostLookup): number {
   const frozen = toNumber(sale.totalCost);
-  if (frozen > 0) return round2(frozen);
+  if (sale.costBasis === 'frozen' || frozen > 0) return round2(frozen);
   const items = Array.isArray(sale.items) ? (sale.items as Loose[]) : [];
   let total = 0;
   for (const it of items) {

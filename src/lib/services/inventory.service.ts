@@ -11,168 +11,233 @@ import {
   query,
   getDocs,
   where,
-  type WriteBatch,
   serverTimestamp,
   setDoc,
   limit,
   getCountFromServer,
-  increment,
   getDocFromServer,
   getDocsFromServer,
+  orderBy,
   runTransaction,
+  writeBatch,
 } from 'firebase/firestore';
 import { db } from '../firebaseClient';
-import type { InventoryItem, ServiceTypeRecord, InventoryCategory, Supplier, Vehicle, MonthlyFixedExpense, ServiceItem } from "@/types";
+import type { InventoryItem, ServiceTypeRecord, InventoryCategory, Supplier, Vehicle } from "@/types";
 import { cleanObjectForFirestore } from '../forms';
 import { VEHICLE_COLLECTION, MASTER_CATALOG_COLLECTION } from '../vehicle-constants';
 import { normalizePlate } from '../vehicles/plate';
 import { plateLookupCandidates } from '../vehicles/plate-lookup';
 import { VehicleRuleError } from '../vehicles/errors';
 import { addModel, normalizeMakeName, removeModel, renameModel, sameCatalogName, type CatalogMake } from '../vehicles/catalog';
+import type { CashActor } from '../finance-reversal';
+import { round2, toNumber } from '../money';
+import { PosError } from '../pos/errors';
+import { isArchivedItem, itemStock, roundQty } from '../pos/inventory-math';
+import { logAudit } from './admin.service';
 
-const getDocById = async (collectionName: string, id: string): Promise<any> => {
-    if (!db) throw new Error("Database not initialized.");
-    const docRef = doc(db, collectionName, id);
-    const docSnap = await getDoc(docRef);
-    return docSnap.exists() ? { id: docSnap.id, ...docSnap.data() } : null;
-};
+type Loose = Record<string, unknown>;
+export type InventoryDoc = Loose & { id: string };
+
+function requireActor(actor: CashActor | null | undefined): CashActor {
+  if (!actor?.id) throw new PosError('NO_ACTOR', 'No hay sesión activa.');
+  return { id: actor.id, name: actor.name ?? '' };
+}
+
+const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
+
+// ── Artículos ────────────────────────────────────────────────────────────────
+/** Forma vieja (InventoryItem) para el tablero y el editor de órdenes. Los archivados no aparecen (antes se borraban). */
+function toLegacyItem(id: string, data: Loose): InventoryItem {
+  return {
+    id,
+    name: String(data.name ?? ''),
+    category: String(data.category ?? ''),
+    supplier: String(data.supplierName ?? data.supplier ?? ''),
+    sku: data.sku as string | undefined,
+    brand: data.brand as string | undefined,
+    isService: data.isService === true,
+    unitType: data.unitType as string | undefined,
+    description: data.description as string | undefined,
+    quantity: itemStock(data),
+    unitPrice: toNumber(data.costPrice ?? data.unitPrice),
+    sellingPrice: toNumber(data.salePrice ?? data.sellingPrice),
+    lowStockThreshold: toNumber(data.lowStockThreshold ?? 5),
+  };
+}
 
 const onItemsUpdate = (callback: (items: InventoryItem[]) => void, onError?: (error: unknown) => void): (() => void) => {
     if (!db) return () => {};
-    const q = query(collection(db, "inventoryItems"));
-    return onSnapshot(q, (snapshot) => {
-        // Normalize PosInventoryItem fields to InventoryItem fields
-        callback(snapshot.docs.map(d => {
-            const data = d.data();
-            return {
-                id: d.id,
-                name: data.name ?? '',
-                category: data.category ?? '',
-                supplier: data.supplierName ?? data.supplier ?? '',
-                sku: data.sku,
-                brand: data.brand,
-                isService: data.isService ?? false,
-                unitType: data.unitType,
-                description: data.description,
-                quantity: Number(data.stock ?? data.quantity ?? 0),
-                unitPrice: Number(data.costPrice ?? data.unitPrice ?? 0),
-                sellingPrice: Number(data.salePrice ?? data.sellingPrice ?? 0),
-                lowStockThreshold: Number(data.lowStockThreshold ?? 5),
-            } as InventoryItem;
-        }));
+    return onSnapshot(collection(db, "inventoryItems"), (snapshot) => {
+        callback(snapshot.docs.filter((d) => !isArchivedItem(d.data())).map((d) => toLegacyItem(d.id, d.data())));
     }, onError);
 };
 
 const onItemsUpdatePromise = async (): Promise<InventoryItem[]> => {
     if (!db) return [];
-    const snapshot = await getDocs(query(collection(db, "inventoryItems")));
-    return snapshot.docs.map(d => {
-        const data = d.data();
-        return {
-            id: d.id,
-            name: data.name ?? '',
-            category: data.category ?? '',
-            supplier: data.supplierName ?? data.supplier ?? '',
-            sku: data.sku,
-            brand: data.brand,
-            isService: data.isService ?? false,
-            unitType: data.unitType,
-            description: data.description,
-            quantity: Number(data.stock ?? data.quantity ?? 0),
-            unitPrice: Number(data.costPrice ?? data.unitPrice ?? 0),
-            sellingPrice: Number(data.salePrice ?? data.sellingPrice ?? 0),
-            lowStockThreshold: Number(data.lowStockThreshold ?? 5),
-        } as InventoryItem;
-    });
+    const snapshot = await getDocs(collection(db, "inventoryItems"));
+    return snapshot.docs.filter((d) => !isArchivedItem(d.data())).map((d) => toLegacyItem(d.id, d.data()));
 };
 
-const saveItem = async (data: Partial<InventoryItem>, id?: string): Promise<InventoryItem> => {
-    if (!db) throw new Error("Database not initialized.");
-    const dataToSave = { ...cleanObjectForFirestore(data), updatedAt: serverTimestamp() };
-    if (id) {
-        await updateDoc(doc(db, 'inventoryItems', id), dataToSave);
-        const updatedDoc = await getDoc(doc(db, 'inventoryItems', id));
-        if (!updatedDoc.exists()) throw new Error("Failed to retrieve updated item.");
-        return { ...updatedDoc.data(), id } as InventoryItem;
-    } else {
-        const docRef = await addDoc(collection(db, 'inventoryItems'), { ...dataToSave, createdAt: serverTimestamp() });
-        const newDoc = await getDoc(docRef);
-        return { ...newDoc.data(), id: docRef.id } as InventoryItem;
-    }
+/** Catálogo crudo del punto de venta (incluye archivados: la pantalla decide si los muestra). */
+const onItemDocsUpdate = (callback: (docs: InventoryDoc[]) => void, onError?: (error: Error) => void): (() => void) =>
+  onSnapshot(
+    query(collection(db, 'inventoryItems'), orderBy('name')),
+    (snap) => callback(snap.docs.map((d) => ({ ...(d.data() as Loose), id: d.id }))),
+    (err) => {
+      console.warn('[inventoryItems]', err.message);
+      onError?.(err);
+    },
+  );
+
+/** Lectura única del catálogo sin archivados (para buscadores que no reciben la lista). */
+const getActiveItemDocs = async (): Promise<InventoryDoc[]> => {
+  const snap = await getDocs(query(collection(db, 'inventoryItems'), orderBy('name')));
+  return snap.docs.map((d) => ({ ...(d.data() as Loose), id: d.id })).filter((d) => !isArchivedItem(d));
+};
+
+export interface ItemInput {
+  name: string;
+  category: string;
+  isService: boolean;
+  costPrice: number;
+  salePrice: number;
+  lowStockThreshold?: number | null;
+  unitType?: string | null;
+  sku?: string | null;
+  brand?: string | null;
+  description?: string | null;
+  supplierId?: string | null;
+  supplierName?: string | null;
+  /** Solo al crear: existencia inicial. Después, el stock cambia con compras, ventas y `adjustStock`. */
+  stock?: number | null;
+}
+
+function cleanItemInput(input: ItemInput): Loose {
+  const name = isNonEmptyString(input.name) ? input.name.trim() : '';
+  if (!name) throw new PosError('INVALID', 'El nombre es obligatorio.');
+  const costPrice = round2(toNumber(input.costPrice));
+  const salePrice = round2(toNumber(input.salePrice));
+  if (costPrice < 0 || salePrice < 0) throw new PosError('INVALID', 'Los precios no pueden ser negativos.');
+  const supplierId = isNonEmptyString(input.supplierId) && input.supplierId !== 'none' ? input.supplierId : '';
+  return {
+    name,
+    category: isNonEmptyString(input.category) ? input.category.trim() : '',
+    isService: input.isService === true,
+    costPrice,
+    salePrice,
+    lowStockThreshold: input.isService ? 0 : roundQty(Math.max(0, toNumber(input.lowStockThreshold))),
+    unitType: input.unitType ?? '',
+    sku: input.sku?.trim() ?? '',
+    brand: input.brand?.trim() ?? '',
+    description: input.description?.trim() ?? '',
+    supplierId,
+    supplierName: supplierId ? (input.supplierName?.trim() ?? '') : '',
+  };
+}
+
+/**
+ * Crea o edita un artículo (POS-14, POS-16, POS-26). Al editar NUNCA escribe `stock`: dos pestañas abiertas pisarían
+ * una venta hecha entre medio; el conteo físico va por `adjustStock`.
+ */
+const saveItem = async (input: ItemInput, id: string | undefined, actorInput: CashActor | null): Promise<string> => {
+  const actor = requireActor(actorInput);
+  const data = cleanItemInput(input);
+  if (id) {
+    await updateDoc(doc(db, 'inventoryItems', id), cleanObjectForFirestore({ ...data, updatedAt: serverTimestamp() }));
+    await logAudit('Editar', `Editó el artículo «${String(data.name)}».`, { entityType: 'Inventario', entityId: id, userId: actor.id, userName: actor.name });
+    return id;
+  }
+  const stock = data.isService ? 0 : roundQty(Math.max(0, toNumber(input.stock)));
+  const ref = doc(collection(db, 'inventoryItems'));
+  const batch = writeBatch(db);
+  batch.set(ref, cleanObjectForFirestore({ ...data, stock, isArchived: false, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+  if (stock > 0) {
+    batch.set(doc(collection(db, 'inventoryMovements')), {
+      itemId: ref.id,
+      itemName: data.name,
+      type: 'initial',
+      quantityChanged: stock,
+      date: new Date().toISOString(),
+      userId: actor.id,
+      userName: actor.name,
+    });
+  }
+  await batch.commit();
+  await logAudit('Crear', `Creó el artículo «${String(data.name)}»${stock > 0 ? ` con ${stock} en stock` : ''}.`, { entityType: 'Inventario', entityId: ref.id, userId: actor.id, userName: actor.name });
+  return ref.id;
 };
 
 const addItem = async (data: Partial<InventoryItem>): Promise<InventoryItem> => {
     if (!db) throw new Error("Database not initialized.");
-    const dataToSave = { ...cleanObjectForFirestore(data), createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+    const dataToSave = { ...cleanObjectForFirestore(data), isArchived: false, createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
     const docRef = await addDoc(collection(db, 'inventoryItems'), dataToSave);
     const docSnap = await getDoc(docRef);
     return { id: docSnap.id, ...docSnap.data() } as InventoryItem;
 };
 
-
-const deleteItem = async (id: string): Promise<void> => {
-  if (!db) throw new Error("Database not initialized.");
-  await fbDeleteDoc(doc(db, "inventoryItems", id));
-};
-
-const updateInventoryStock = async (
-    batch: WriteBatch,
-    items: { id: string; quantity: number; unitPrice?: number; sellingPrice?: number }[],
-    operation: 'add' | 'subtract'
-) => {
-    if (!db) throw new Error("Database not initialized.");
-
-    // Aggregating by ID to prevent batch overwrites for duplicate items
-    const aggregatedItems = items.reduce((acc, item) => {
-        if (!item.id) {
-            console.warn('updateInventoryStock received an item without an ID. Skipping.', item);
-            return acc;
-        }
-        if (!acc[item.id]) {
-            acc[item.id] = { ...item, quantity: 0 };
-        }
-        acc[item.id].quantity += item.quantity;
-        if (item.unitPrice !== undefined) acc[item.id].unitPrice = item.unitPrice;
-        if (item.sellingPrice !== undefined) acc[item.id].sellingPrice = item.sellingPrice;
-        return acc;
-    }, {} as Record<string, typeof items[0]>);
-
-    const itemUpdates = Object.values(aggregatedItems).map(async (item) => {
-        // inventoryItems uses 'stock' field, not 'quantity'
-        const itemRef = doc(db, 'inventoryItems', item.id);
-        const itemDoc = await getDoc(itemRef);
-
-        if (itemDoc.exists()) {
-            const incrementValue = operation === 'add' ? item.quantity : -item.quantity;
-            const updateData: any = {
-                stock: increment(incrementValue),  // 'stock' is the field in inventoryItems
-                updatedAt: serverTimestamp()
-            };
-            // costPrice ← unitPrice, salePrice ← sellingPrice
-            if (item.unitPrice !== undefined) updateData.costPrice = item.unitPrice;
-            if (item.sellingPrice !== undefined) updateData.salePrice = item.sellingPrice;
-            batch.update(itemRef, updateData);
-        } else {
-            console.warn(`Item ${item.id} not found in inventoryItems. Cannot update stock.`);
-        }
+/**
+ * Ajuste de inventario (POS-14): el conteo físico reemplaza al stock dentro de una transacción y queda un movimiento
+ * `adjustment` con la diferencia, el motivo y el autor.
+ */
+const adjustStock = async (itemId: string, input: { counted: number; reason: string; actor: CashActor | null }): Promise<{ delta: number }> => {
+  const actor = requireActor(input.actor);
+  const counted = roundQty(toNumber(input.counted, NaN));
+  if (!Number.isFinite(counted) || counted < 0) throw new PosError('INVALID', 'El conteo debe ser un número mayor o igual a 0.');
+  const reason = isNonEmptyString(input.reason) ? input.reason.trim() : '';
+  if (!reason) throw new PosError('INVALID', 'Escribe el motivo del ajuste.');
+  const ref = doc(db, 'inventoryItems', itemId);
+  const result = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new PosError('NOT_FOUND', 'El artículo ya no existe.');
+    const data = snap.data() as Loose;
+    if (data.isService === true) throw new PosError('INVALID', 'Un servicio no lleva stock.');
+    const previous = itemStock(data);
+    const delta = roundQty(counted - previous);
+    if (delta === 0) return { delta, previous, name: String(data.name ?? '') };
+    tx.update(ref, { stock: counted, updatedAt: serverTimestamp() });
+    tx.set(doc(collection(db, 'inventoryMovements')), {
+      itemId,
+      itemName: String(data.name ?? ''),
+      type: 'adjustment',
+      quantityChanged: delta,
+      previousStock: previous,
+      newStock: counted,
+      reason,
+      date: new Date().toISOString(),
+      userId: actor.id,
+      userName: actor.name,
     });
-
-    await Promise.all(itemUpdates);
+    return { delta, previous, name: String(data.name ?? '') };
+  });
+  if (result.delta !== 0) {
+    await logAudit('Editar', `Ajustó el stock de «${result.name}» de ${result.previous} a ${counted} (${result.delta > 0 ? '+' : ''}${result.delta}). Motivo: ${reason}`, {
+      entityType: 'Inventario',
+      entityId: itemId,
+      userId: actor.id,
+      userName: actor.name,
+    });
+  }
+  return { delta: result.delta };
 };
 
-
-const getSuppliesCostForItem = (
-    serviceItem: ServiceItem,
-    inventory: InventoryItem[]
-): number => {
-    if (!serviceItem.suppliesUsed || serviceItem.suppliesUsed.length === 0) {
-        return 0;
-    }
-    const inventoryMap = new Map(inventory.map(i => [i.id, i.unitPrice]));
-    return serviceItem.suppliesUsed.reduce((totalCost, supply) => {
-        const cost = inventoryMap.get((supply as any).supplyId) ?? supply.unitPrice ?? 0;
-        return totalCost + (cost || 0) * (supply.quantity ?? 0);
-    }, 0);
+/** POS-13: un artículo no se borra (lo citan ventas, compras y órdenes); se archiva y deja de ofrecerse. */
+const setItemArchived = async (itemId: string, archived: boolean, actorInput: CashActor | null): Promise<void> => {
+  const actor = requireActor(actorInput);
+  const ref = doc(db, 'inventoryItems', itemId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) throw new PosError('NOT_FOUND', 'El artículo ya no existe.');
+  await updateDoc(ref, {
+    isArchived: archived,
+    archivedAt: archived ? new Date().toISOString() : null,
+    archivedBy: archived ? { userId: actor.id, userName: actor.name } : null,
+    updatedAt: serverTimestamp(),
+  });
+  await logAudit(archived ? 'Archivar' : 'Restaurar', `${archived ? 'Archivó' : 'Restauró'} el artículo «${String(snap.get('name') ?? '')}».`, {
+    entityType: 'Inventario',
+    entityId: itemId,
+    userId: actor.id,
+    userName: actor.name,
+  });
 };
 
 const onServiceTypesUpdate = (callback: (types: ServiceTypeRecord[]) => void): (() => void) => {
@@ -205,12 +270,16 @@ const deleteServiceType = async (id: string): Promise<void> => {
   await fbDeleteDoc(doc(db, "serviceTypes", id));
 };
 
-
-const onCategoriesUpdate = (callback: (categories: InventoryCategory[]) => void): (() => void) => {
+// ── Categorías ───────────────────────────────────────────────────────────────
+// Los artículos guardan el NOMBRE de su categoría, no su id: renombrar arrastra a los artículos y borrar una en uso
+// los dejaría huérfanos (POS-15).
+const onCategoriesUpdate = (callback: (categories: InventoryCategory[]) => void, onError?: (error: Error) => void): (() => void) => {
     if (!db) return () => {};
-    const q = query(collection(db, "inventoryCategories"));
-    return onSnapshot(q, (snapshot) => {
+    return onSnapshot(query(collection(db, "inventoryCategories"), orderBy('name')), (snapshot) => {
         callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as InventoryCategory)));
+    }, (err) => {
+        console.warn('[inventoryCategories]', err.message);
+        onError?.(err);
     });
 };
 
@@ -220,27 +289,77 @@ const onCategoriesUpdatePromise = async (): Promise<InventoryCategory[]> => {
     return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as InventoryCategory));
 };
 
-const saveCategory = async (data: Omit<InventoryCategory, 'id'>, id?: string): Promise<InventoryCategory> => {
-    if (!db) throw new Error("Database not initialized.");
-    if (id) {
-        await updateDoc(doc(db, 'inventoryCategories', id), data as any);
-        return { id, ...data };
-    } else {
-        const docRef = await addDoc(collection(db, 'inventoryCategories'), data as any);
-        return { id: docRef.id, ...data };
+const BATCH_LIMIT = 450;
+
+const countItemsInCategory = async (name: string): Promise<number> =>
+  (await getCountFromServer(query(collection(db, 'inventoryItems'), where('category', '==', name)))).data().count;
+
+const categoryNameKey = (name: string) => name.trim().toLocaleLowerCase('es-MX');
+
+const saveCategory = async (input: Omit<InventoryCategory, 'id'>, id: string | undefined, actorInput: CashActor | null): Promise<{ id: string; itemsRenamed: number }> => {
+  const actor = requireActor(actorInput);
+  const name = isNonEmptyString(input.name) ? input.name.trim() : '';
+  if (!name) throw new PosError('INVALID', 'El nombre de la categoría es obligatorio.');
+  const type = input.type === 'service' ? 'service' : 'product';
+  const all = (await getDocs(collection(db, 'inventoryCategories'))).docs;
+  const current = id ? all.find((d) => d.id === id) : undefined;
+  if (id && !current) throw new PosError('NOT_FOUND', 'La categoría ya no existe.');
+  const oldName = current ? String(current.get('name') ?? '') : '';
+  const others = all.filter((d) => d.id !== id).map((d) => String(d.get('name') ?? ''));
+  // Producción ya trae nombres repetidos: editar el tipo de uno de ellos sin cambiarle el nombre sigue permitido.
+  if (name !== oldName && others.some((n) => categoryNameKey(n) === categoryNameKey(name))) {
+    throw new PosError('IN_USE', `Ya existe la categoría «${name}».`);
+  }
+
+  if (!id) {
+    const ref = await addDoc(collection(db, 'inventoryCategories'), { name, type });
+    await logAudit('Crear', `Creó la categoría «${name}».`, { entityType: 'Inventario', entityId: ref.id, userId: actor.id, userName: actor.name });
+    return { id: ref.id, itemsRenamed: 0 };
+  }
+  const ref = doc(db, 'inventoryCategories', id);
+  await updateDoc(ref, { name, type });
+  let itemsRenamed = 0;
+  // Si otro documento conserva el nombre viejo, los artículos siguen siendo suyos: renombrar no se los lleva.
+  if (oldName && oldName !== name && !others.includes(oldName)) {
+    const items = await getDocs(query(collection(db, 'inventoryItems'), where('category', '==', oldName)));
+    for (let i = 0; i < items.docs.length; i += BATCH_LIMIT) {
+      const batch = writeBatch(db);
+      items.docs.slice(i, i + BATCH_LIMIT).forEach((d) => batch.update(d.ref, { category: name, updatedAt: serverTimestamp() }));
+      await batch.commit();
     }
+    itemsRenamed = items.size;
+  }
+  await logAudit('Editar', `Editó la categoría «${oldName}»${oldName !== name ? ` → «${name}» (${itemsRenamed} artículo(s) actualizados)` : ''}.`, {
+    entityType: 'Inventario',
+    entityId: id,
+    userId: actor.id,
+    userName: actor.name,
+  });
+  return { id, itemsRenamed };
 };
 
-const deleteCategory = async (id: string): Promise<void> => {
-  if (!db) throw new Error("Database not initialized.");
-  await fbDeleteDoc(doc(db, "inventoryCategories", id));
+const deleteCategory = async (id: string, actorInput: CashActor | null): Promise<void> => {
+  const actor = requireActor(actorInput);
+  const ref = doc(db, 'inventoryCategories', id);
+  const current = await getDoc(ref);
+  if (!current.exists()) return;
+  const name = String(current.get('name') ?? '');
+  const twin = name ? await getDocs(query(collection(db, 'inventoryCategories'), where('name', '==', name), limit(2))) : null;
+  const hasTwin = Boolean(twin?.docs.some((d) => d.id !== id));
+  const inUse = name && !hasTwin ? await countItemsInCategory(name) : 0;
+  if (inUse > 0) throw new PosError('IN_USE', `La categoría «${name}» la usan ${inUse} artículo(s): cámbialos de categoría antes de borrarla.`);
+  await fbDeleteDoc(ref);
+  await logAudit('Eliminar', `Borró la categoría «${name}».`, { entityType: 'Inventario', entityId: id, userId: actor.id, userName: actor.name });
 };
 
-const onSuppliersUpdate = (callback: (suppliers: Supplier[]) => void): (() => void) => {
+// ── Proveedores ──────────────────────────────────────────────────────────────
+const onSuppliersUpdate = (callback: (suppliers: Supplier[]) => void, onError?: (error: Error) => void): (() => void) => {
     if (!db) return () => {};
-    const q = query(collection(db, "suppliers"));
-    return onSnapshot(q, (snapshot) => {
+    return onSnapshot(query(collection(db, "suppliers"), orderBy('name')), (snapshot) => {
         callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Supplier)));
+    }, (err) => {
+        console.warn('[suppliers]', err.message);
+        onError?.(err);
     });
 };
 
@@ -250,20 +369,44 @@ const onSuppliersUpdatePromise = async (): Promise<Supplier[]> => {
     return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Supplier));
 };
 
-const saveSupplier = async (data: Omit<Supplier, 'id'>, id?: string): Promise<Supplier> => {
-    if (!db) throw new Error("Database not initialized.");
-    if (id) {
-        await updateDoc(doc(db, 'suppliers', id), data as any);
-        return { id, ...data };
-    } else {
-        const docRef = await addDoc(collection(db, 'suppliers'), data as any);
-        return { id: docRef.id, ...data };
-    }
+export type SupplierInput = Omit<Supplier, 'id' | 'debtAmount'>;
+
+/** La deuda (`debtAmount`) solo la mueven compras a crédito, pagos y anulaciones: el formulario nunca la escribe. */
+const saveSupplier = async (input: SupplierInput, id: string | undefined, actorInput: CashActor | null): Promise<string> => {
+  const actor = requireActor(actorInput);
+  const name = isNonEmptyString(input.name) ? input.name.trim() : '';
+  if (!name) throw new PosError('INVALID', 'El nombre del proveedor es obligatorio.');
+  const data = cleanObjectForFirestore({
+    name,
+    contactPerson: input.contactPerson?.trim() ?? '',
+    phone: input.phone?.trim() ?? '',
+    email: input.email?.trim() ?? '',
+    address: input.address?.trim() ?? '',
+    rfc: input.rfc?.trim().toUpperCase() ?? '',
+    taxRegime: input.taxRegime?.trim() ?? '',
+    description: input.description?.trim() ?? '',
+    updatedAt: serverTimestamp(),
+  });
+  if (id) {
+    await updateDoc(doc(db, 'suppliers', id), data);
+    await logAudit('Editar', `Editó el proveedor «${name}».`, { entityType: 'Proveedor', entityId: id, userId: actor.id, userName: actor.name });
+    return id;
+  }
+  const ref = await addDoc(collection(db, 'suppliers'), { ...data, debtAmount: 0, createdAt: serverTimestamp() });
+  await logAudit('Crear', `Registró el proveedor «${name}».`, { entityType: 'Proveedor', entityId: ref.id, userId: actor.id, userName: actor.name });
+  return ref.id;
 };
 
-const deleteSupplier = async (id: string): Promise<void> => {
-  if (!db) throw new Error("Database not initialized.");
-  await fbDeleteDoc(doc(db, "suppliers", id));
+/** Con saldo por pagar no se borra; sus compras conservan el nombre, así que el historial no se pierde. */
+const deleteSupplier = async (id: string, actorInput: CashActor | null): Promise<void> => {
+  const actor = requireActor(actorInput);
+  const ref = doc(db, 'suppliers', id);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return;
+  const debt = round2(toNumber(snap.get('debtAmount')));
+  if (debt > 0) throw new PosError('IN_USE', 'El proveedor tiene saldo por pagar: liquida o anula sus cuentas antes de borrarlo.');
+  await fbDeleteDoc(ref);
+  await logAudit('Eliminar', `Borró el proveedor «${String(snap.get('name') ?? '')}».`, { entityType: 'Proveedor', entityId: id, userId: actor.id, userName: actor.name });
 };
 
 const getVehicleCount = async (): Promise<number> => {
@@ -408,30 +551,6 @@ const deleteVehicle = async (id: string): Promise<void> => {
     await fbDeleteDoc(doc(db, "vehicles", id));
 };
 
-const onFixedExpensesUpdate = (callback: (expenses: MonthlyFixedExpense[]) => void): (() => void) => {
-    if (!db) return () => {};
-    const q = query(collection(db, "fixedMonthlyExpenses"));
-    return onSnapshot(q, (snapshot) => {
-        callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as MonthlyFixedExpense)));
-    });
-};
-
-const saveFixedExpense = async (data: Omit<MonthlyFixedExpense, 'id'>, id?: string): Promise<MonthlyFixedExpense> => {
-    if (!db) throw new Error("Database not initialized.");
-    if (id) {
-        await updateDoc(doc(db, 'fixedMonthlyExpenses', id), data as any);
-        return { id, ...data } as MonthlyFixedExpense;
-    } else {
-        const docRef = await addDoc(collection(db, 'fixedMonthlyExpenses'), data as any);
-        return { id: docRef.id, ...data } as MonthlyFixedExpense;
-    }
-};
-
-const deleteFixedExpense = async (id: string): Promise<void> => {
-  if (!db) throw new Error("Database not initialized.");
-  await fbDeleteDoc(doc(db, "fixedMonthlyExpenses", id));
-};
-
 const onVehicleDataUpdate = (callback: (data: any[]) => void): (() => void) => {
     if (!db) return () => {};
     const q = query(collection(db, VEHICLE_COLLECTION));
@@ -515,12 +634,6 @@ const deletePricingGroup = async (id: string): Promise<void> => {
 };
 
 // ── Oils Catalog (single doc: oilsCatalog/main) ───────────────────────────
-
-const getOilsCatalog = async (): Promise<any[]> => {
-    if (!db) return [];
-    const snap = await getDoc(doc(db, "oilsCatalog", "main"));
-    return snap.exists() ? (snap.data().oils ?? []) : [];
-};
 
 const onOilsCatalogUpdate = (callback: (oils: any[]) => void): (() => void) => {
     if (!db) return () => {};
@@ -636,14 +749,14 @@ const deleteMakeModel = (makeName: string, modelName: string): Promise<void> =>
 
 
 export const inventoryService = {
-  getDocById,
   onItemsUpdate,
   onItemsUpdatePromise,
+  onItemDocsUpdate,
+  getActiveItemDocs,
   saveItem,
   addItem,
-  deleteItem,
-  updateInventoryStock,
-  getSuppliesCostForItem,
+  adjustStock,
+  setItemArchived,
   onServiceTypesUpdate,
   onServiceTypesUpdatePromise,
   saveServiceType,
@@ -665,9 +778,6 @@ export const inventoryService = {
   saveVehicle,
   deleteVehicle,
   getVehicleDocRef,
-  onFixedExpensesUpdate,
-  saveFixedExpense,
-  deleteFixedExpense,
   onVehicleDataUpdate,
   onVehicleMakeDataUpdate,
   getVehicleCatalog,
@@ -687,7 +797,6 @@ export const inventoryService = {
   savePricingGroup,
   deletePricingGroup,
   // Oils Catalog
-  getOilsCatalog,
   onOilsCatalogUpdate,
   saveOilsCatalog,
   // Part Types Catalog

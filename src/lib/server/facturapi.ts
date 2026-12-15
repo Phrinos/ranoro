@@ -2,8 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import Facturapi from 'facturapi';
 import { getAdminDb } from '@/lib/firebaseAdmin';
-
-const IVA_RATE = 0.16;
+import { IVA_RATE } from '@/lib/money';
 
 export const satCustomerSchema = z.object({
   rfc: z
@@ -93,7 +92,8 @@ export async function createSatInvoice(params: {
 
     if (isSale) {
       for (const item of ticket.items as Array<Record<string, unknown>>) {
-        const quantity = Math.max(1, Number(item.quantity) || 1);
+        const rawQuantity = Number(item.quantity);
+        const quantity = Number.isFinite(rawQuantity) && rawQuantity > 0 ? rawQuantity : 1;
         const explicitUnitPrice = Number(item.unitPrice);
         const lineTotal = Number(item.total ?? item.totalPrice ?? 0);
         const unitPriceWithTax =

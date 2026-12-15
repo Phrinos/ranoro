@@ -1,12 +1,12 @@
 // src/app/(app)/punto-de-venta/components/dialogs/item-dialog.tsx
 "use client";
 
-import React, { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import React, { useEffect, useState } from "react";
+import { useForm, type ControllerRenderProps } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
+  Dialog, DialogContent, DialogTitle, DialogDescription,
 } from "@/components/ui/dialog";
 import {
   Form, FormControl, FormField, FormItem, FormLabel, FormMessage,
@@ -15,10 +15,13 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 import {
-  Package, Wrench, Trash2, DollarSign, Boxes, Package2,
-  Tag, Store, Building2,
+  Package, Wrench, Archive, DollarSign, Boxes, Tag,
 } from "lucide-react";
 import type { PosInventoryItem, PosCategory } from "../../hooks/use-pos-data";
 import type { Supplier } from "@/types";
@@ -39,7 +42,11 @@ const schema = z.object({
   supplierName: z.string().optional(),
 });
 
-export type ItemFormValues = z.infer<typeof schema>;
+type ItemFormInput = z.input<typeof schema>;
+export type ItemFormValues = z.output<typeof schema>;
+
+// Valor solo de pantalla para «sin proveedor»: en los datos se guarda ''.
+const NO_SUPPLIER = "none";
 
 interface Props {
   open: boolean;
@@ -48,6 +55,7 @@ interface Props {
   categories: PosCategory[];
   suppliers?: Supplier[];
   onSave: (values: ItemFormValues, id?: string) => Promise<void>;
+  /** Archiva el artículo (no se borra: lo citan ventas, compras y órdenes). */
   onDelete?: (id: string) => Promise<void>;
 }
 
@@ -64,7 +72,7 @@ function SectionHeader({ icon: Icon, label, color }: { icon: React.ElementType; 
   );
 }
 
-function PriceInput({ label, field, required }: { label: string; field: any; required?: boolean }) {
+function PriceInput({ label, field, required }: { label: string; field: ControllerRenderProps<ItemFormInput, "costPrice" | "salePrice">; required?: boolean }) {
   return (
     <div>
       <label className="text-xs font-semibold text-slate-500 uppercase tracking-wide block mb-1.5">
@@ -75,7 +83,11 @@ function PriceInput({ label, field, required }: { label: string; field: any; req
         <Input
           type="number" step="0.01" min="0"
           className="bg-white border-slate-200 h-10 pl-7 text-right font-mono tabular-nums"
-          {...field}
+          name={field.name}
+          ref={field.ref}
+          onBlur={field.onBlur}
+          onChange={field.onChange}
+          value={String(field.value ?? "")}
         />
       </div>
     </div>
@@ -86,9 +98,11 @@ function PriceInput({ label, field, required }: { label: string; field: any; req
 
 export function ItemDialog({ open, onOpenChange, item, categories, suppliers = [], onSave, onDelete }: Props) {
   const isEditing = !!item?.id;
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const [archiving, setArchiving] = useState(false);
 
-  const form = useForm<ItemFormValues>({
-    resolver: zodResolver(schema) as any,
+  const form = useForm<ItemFormInput, unknown, ItemFormValues>({
+    resolver: zodResolver(schema),
     defaultValues: {
       name: "", sku: "", description: "", category: "", brand: "",
       isService: false, unitType: "pieza",
@@ -106,7 +120,7 @@ export function ItemDialog({ open, onOpenChange, item, categories, suppliers = [
         sku: item?.sku ?? "",
         description: item?.description ?? "",
         category: item?.category ?? "",
-        brand: (item as any)?.brand ?? "",
+        brand: item?.brand ?? "",
         isService: item?.isService ?? false,
         unitType: item?.unitType ?? "pieza",
         costPrice: item?.costPrice ?? 0,
@@ -114,19 +128,36 @@ export function ItemDialog({ open, onOpenChange, item, categories, suppliers = [
         stock: item?.stock ?? 0,
         lowStockThreshold: item?.lowStockThreshold ?? 5,
         supplierId: item?.supplierId ?? "",
-        supplierName: (item as any)?.supplierName ?? "",
+        supplierName: item?.supplierName ?? "",
       });
     }
   }, [open, item, form]);
 
   const onSubmit = async (values: ItemFormValues) => {
-    // Auto-set supplierName from selected supplier
-    if (values.supplierId) {
-      const sup = suppliers.find((s) => s.id === values.supplierId);
-      if (sup) values.supplierName = sup.name;
+    const supplier = values.supplierId ? suppliers.find((s) => s.id === values.supplierId) : undefined;
+    const payload: ItemFormValues = supplier
+      ? { ...values, supplierId: supplier.id, supplierName: supplier.name }
+      : { ...values, supplierId: "", supplierName: "" };
+    try {
+      await onSave(payload, item?.id);
+    } catch {
+      return;
     }
-    await onSave(values, item?.id);
     onOpenChange(false);
+  };
+
+  const handleArchive = async () => {
+    if (!item?.id || !onDelete || archiving) return;
+    setArchiving(true);
+    try {
+      await onDelete(item.id);
+      setConfirmArchive(false);
+      onOpenChange(false);
+    } catch {
+      // quien llama ya avisó del error; el diálogo se queda abierto
+    } finally {
+      setArchiving(false);
+    }
   };
 
   const productCats = categories.filter((c) => c.type === "product");
@@ -228,14 +259,17 @@ export function ItemDialog({ open, onOpenChange, item, categories, suppliers = [
                       <FormField control={form.control} name="supplierId" render={({ field }) => (
                         <FormItem>
                           <FormLabel className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Proveedor</FormLabel>
-                          <Select onValueChange={field.onChange} value={field.value}>
+                          <Select
+                            onValueChange={(v) => field.onChange(v === NO_SUPPLIER ? "" : v)}
+                            value={field.value || NO_SUPPLIER}
+                          >
                             <FormControl>
                               <SelectTrigger className={sCls}>
                                 <SelectValue placeholder="Seleccionar..." />
                               </SelectTrigger>
                             </FormControl>
                             <SelectContent>
-                              <SelectItem value="none">Sin proveedor</SelectItem>
+                              <SelectItem value={NO_SUPPLIER}>Sin proveedor</SelectItem>
                               {suppliers.map((s) => (
                                 <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
                               ))}
@@ -347,20 +381,32 @@ export function ItemDialog({ open, onOpenChange, item, categories, suppliers = [
                         <div>
                           <SectionHeader icon={Boxes} label="Inventario" color="text-blue-600" />
                           <div className="space-y-3">
-                            <FormField control={form.control} name="stock" render={({ field }) => (
-                              <FormItem>
-                                <FormLabel className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Stock Actual</FormLabel>
-                                <FormControl>
-                                  <Input type="number" min="0" className={iCls} {...field} />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )} />
+                            {isEditing ? (
+                              <div>
+                                <label htmlFor="item-stock-readonly" className="text-xs font-semibold text-slate-500 uppercase tracking-wide block mb-1.5">
+                                  Stock Actual
+                                </label>
+                                <Input id="item-stock-readonly" readOnly disabled value={String(item?.stock ?? 0)} className={iCls} />
+                                <p className="text-[11px] text-muted-foreground mt-1.5 leading-snug">
+                                  Para corregir el stock usa “Ajustar stock” en Inventario.
+                                </p>
+                              </div>
+                            ) : (
+                              <FormField control={form.control} name="stock" render={({ field }) => (
+                                <FormItem>
+                                  <FormLabel className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Stock Inicial</FormLabel>
+                                  <FormControl>
+                                    <Input type="number" step="any" min="0" className={iCls} name={field.name} ref={field.ref} onBlur={field.onBlur} onChange={field.onChange} value={String(field.value ?? "")} />
+                                  </FormControl>
+                                  <FormMessage />
+                                </FormItem>
+                              )} />
+                            )}
                             <FormField control={form.control} name="lowStockThreshold" render={({ field }) => (
                               <FormItem>
                                 <FormLabel className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Alerta Mínimo</FormLabel>
                                 <FormControl>
-                                  <Input type="number" min="0" className={iCls} {...field} />
+                                  <Input type="number" step="any" min="0" className={iCls} name={field.name} ref={field.ref} onBlur={field.onBlur} onChange={field.onChange} value={String(field.value ?? "")} />
                                 </FormControl>
                                 <FormMessage />
                               </FormItem>
@@ -377,7 +423,7 @@ export function ItemDialog({ open, onOpenChange, item, categories, suppliers = [
                             <div>
                               <p className="text-xs font-bold text-purple-700 mb-1">Servicio de mano de obra</p>
                               <p className="text-[11px] text-purple-600 leading-relaxed">
-                                Los servicios no llevan control de stock ni precio de costo. Solo se requiere el precio de venta.
+                                Los servicios no llevan control de stock. El precio de costo es opcional (por ejemplo, mano de obra subcontratada); el precio de venta es obligatorio.
                               </p>
                             </div>
                           </div>
@@ -411,9 +457,10 @@ export function ItemDialog({ open, onOpenChange, item, categories, suppliers = [
                         variant="ghost"
                         size="sm"
                         className="w-full text-destructive hover:bg-red-50 gap-1.5"
-                        onClick={() => { onDelete(item!.id!); onOpenChange(false); }}
+                        disabled={form.formState.isSubmitting}
+                        onClick={() => setConfirmArchive(true)}
                       >
-                        <Trash2 className="h-3.5 w-3.5" /> Eliminar ítem
+                        <Archive className="h-3.5 w-3.5" /> Archivar ítem
                       </Button>
                     )}
                   </div>
@@ -423,6 +470,27 @@ export function ItemDialog({ open, onOpenChange, item, categories, suppliers = [
           </Form>
         </div>
       </DialogContent>
+
+      <AlertDialog open={confirmArchive} onOpenChange={(v) => !archiving && setConfirmArchive(v)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Archivar ítem</AlertDialogTitle>
+            <AlertDialogDescription>
+              «{item?.name}» dejará de ofrecerse en ventas y compras. Su historial se conserva y puedes restaurarlo desde la vista «Archivados».
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={archiving}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive hover:bg-destructive/90"
+              disabled={archiving}
+              onClick={(e) => { e.preventDefault(); void handleArchive(); }}
+            >
+              {archiving ? "Archivando…" : "Archivar"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Dialog>
   );
 }

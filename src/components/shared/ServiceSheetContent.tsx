@@ -51,7 +51,7 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs";
 import { toWaMe } from "@/lib/constants/business";
-import { IVA_RATE } from "@/lib/money";
+import { splitIva } from "@/lib/money";
 import { displayServiceFolio } from "@/lib/service-folio";
 import { workshopMapsUrl, type WorkshopConfig } from "@/lib/workshop/config";
 import { useWorkshopConfig } from "@/lib/workshop/use-workshop-config";
@@ -760,10 +760,9 @@ function ServiceOrderTab({
     [service?.serviceItems]
   );
   const { subTotal, taxAmount, totalCost } = useMemo(() => {
-    const total = items.reduce((acc, it: any) => acc + (it.price || 0), 0);
-    const sub = total / (1 + IVA_RATE);
-    const tax = total - sub;
-    return { subTotal: sub, taxAmount: tax, totalCost: total };
+    const total = items.reduce((acc, it) => acc + (it.price || 0), 0);
+    const { net, iva } = splitIva(total);
+    return { subTotal: net, taxAmount: iva, totalCost: total };
   }, [items]);
 
   const statusLower = (service.status || "").toLowerCase();

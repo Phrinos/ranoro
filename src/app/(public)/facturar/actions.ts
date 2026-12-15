@@ -8,10 +8,13 @@ import { getAdminDb } from '@/lib/firebaseAdmin';
 import { FieldValue, type DocumentReference } from 'firebase-admin/firestore';
 import { toZonedTime } from 'date-fns-tz';
 import { endOfMonth } from 'date-fns';
+import { isCreditSale } from '@/lib/pos/sale-math';
 
 const LOCK_TTL_MS = 60_000;
 const TZ = 'America/Mexico_City';
 const MAX_HOURS_TO_INVOICE = 48;
+// D19: una venta de mostrador con parte a crédito no se autofactura; la factura se pide en el taller.
+const CREDIT_SALE_ERROR = 'Las ventas a crédito no se facturan en línea. Solicita tu factura directamente en el taller.';
 
 // Rate-limit ligero en memoria por instancia para frenar enumeración en /facturar
 const searchBuckets = new Map<string, { count: number; resetAt: number }>();
@@ -140,6 +143,9 @@ export async function createInvoiceAction(
       const windowError = validateInvoicingWindow(data);
       if (windowError) {
         throw new Error(windowError);
+      }
+      if (primaryCollection === 'sales' && isCreditSale(data)) {
+        throw new Error(CREDIT_SALE_ERROR);
       }
 
       const lockField = data.invoicingLockAt as { toMillis?: () => number } | undefined;
@@ -344,6 +350,10 @@ export async function findTicketAction(folio: string, total: number) {
         success: false,
         error: 'Este ticket fue cancelado y no puede ser facturado.',
       };
+    }
+
+    if (isSale && isCreditSale(foundDoc)) {
+      return { success: false, error: CREDIT_SALE_ERROR };
     }
 
     const toIso = (val: unknown) => parseFirestoreDate(val)?.toISOString() ?? null;

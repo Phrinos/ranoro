@@ -1,7 +1,10 @@
 // src/components/shared/InventorySearchDialog.tsx
 "use client";
 
-import React, { useEffect, useMemo, useState, useRef } from "react";
+// Buscador de artículos del inventario (SHARED-08). Usa la lista que le pase quien lo abre (el POS ya la tiene en vivo);
+// si no recibe lista, la lee UNA vez al abrir, sin listener. Nunca ofrece archivados y respeta `includeServices`
+// (una compra no lleva servicios).
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from "@/components/ui/dialog";
@@ -10,35 +13,57 @@ import { Input } from "@/components/ui/input";
 import { PackagePlus, Tags, Package, Car, Search as SearchIcon, Loader2 } from "lucide-react";
 import type { InventoryItem } from "@/types";
 import { formatCurrency, cn } from "@/lib/utils";
-import { collection, onSnapshot, query, where } from "firebase/firestore";
-import { db } from "@/lib/firebaseClient";
 import { Badge } from "@/components/ui/badge";
+import { inventoryService } from "@/lib/services/inventory.service";
+import { toNumber } from "@/lib/money";
+import { isLowStock, isOutOfStock } from "@/lib/pos/inventory-math";
+
+/** Cualquier forma de artículo que circula en la app (documento crudo, InventoryItem o el del POS). */
+export interface SearchableItem {
+  id: string;
+  name?: string;
+  sku?: string;
+  category?: string;
+  brand?: string;
+  description?: string;
+  unitType?: string;
+  isService?: boolean;
+  isArchived?: boolean;
+  stock?: number;
+  quantity?: number;
+  costPrice?: number;
+  unitPrice?: number;
+  salePrice?: number;
+  sellingPrice?: number;
+  lowStockThreshold?: number;
+  supplierName?: string;
+  supplier?: string;
+}
 
 interface InventorySearchDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  inventoryItems?: InventoryItem[]; // kept for API compat, ignored — we always query Firestore
+  inventoryItems?: ReadonlyArray<SearchableItem>;
   onItemSelected: (item: InventoryItem, quantity: number) => void;
   onNewItemRequest?: (searchTerm: string) => void;
   includeServices?: boolean;
 }
 
 const normalize = (s?: string) =>
-  (s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  (s ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
-// Converts a raw inventoryItems doc to the InventoryItem shape
-function toInventoryItem(id: string, d: any): InventoryItem {
+function toInventoryItem(d: SearchableItem): InventoryItem {
   return {
-    id,
+    id: d.id,
     name: d.name ?? "",
     sku: d.sku ?? "",
     category: d.category ?? "",
     supplier: d.supplierName ?? d.supplier ?? "",
-    isService: d.isService ?? false,
-    quantity: Number(d.stock ?? d.quantity ?? 0),
-    unitPrice: Number(d.costPrice ?? d.unitPrice ?? 0),
-    sellingPrice: Number(d.salePrice ?? d.sellingPrice ?? 0),
-    lowStockThreshold: Number(d.lowStockThreshold ?? 5),
+    isService: d.isService === true,
+    quantity: toNumber(d.stock ?? d.quantity),
+    unitPrice: toNumber(d.costPrice ?? d.unitPrice),
+    sellingPrice: toNumber(d.salePrice ?? d.sellingPrice),
+    lowStockThreshold: toNumber(d.lowStockThreshold ?? 5),
     brand: d.brand,
     description: d.description,
     unitType: d.unitType,
@@ -48,67 +73,70 @@ function toInventoryItem(id: string, d: any): InventoryItem {
 export function InventorySearchDialog({
   open,
   onOpenChange,
+  inventoryItems,
   onItemSelected,
   onNewItemRequest,
   includeServices = true,
 }: InventorySearchDialogProps) {
   const [searchTerm, setSearchTerm] = useState("");
-  const [items, setItems] = useState<InventoryItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [fetched, setFetched] = useState<SearchableItem[] | null>(null);
+  const [fetchError, setFetchError] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const hasList = inventoryItems !== undefined;
 
-  // ── Firestore listener — only inventoryItems ──────────────────────────────
+  useEffect(() => {
+    if (!open || hasList) return;
+    let cancelled = false;
+    setFetched(null);
+    setFetchError(false);
+    inventoryService
+      .getActiveItemDocs()
+      .then((docs) => {
+        if (!cancelled) setFetched(docs as SearchableItem[]);
+      })
+      .catch((err: unknown) => {
+        console.warn("[InventorySearch] no se pudo leer el inventario:", err);
+        if (!cancelled) {
+          setFetched([]);
+          setFetchError(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, hasList]);
+
   useEffect(() => {
     if (!open) return;
-
-    setIsLoading(true);
     setSearchTerm("");
-
-    const q = includeServices
-      ? query(collection(db, "inventoryItems"))
-      : query(collection(db, "inventoryItems"), where("isService", "==", false));
-
-    const unsub = onSnapshot(
-      q,
-      (snap) => {
-        const loaded = snap.docs.map((d) => toInventoryItem(d.id, d.data()));
-        console.log(`[InventorySearch] ${loaded.length} items from inventoryItems`);
-        setItems(loaded);
-        setIsLoading(false);
-      },
-      (err) => {
-        console.error("[InventorySearch] Firestore error:", err);
-        setIsLoading(false);
-      }
-    );
-
-    return () => unsub();
-  }, [open, includeServices]);
-
-  // Autofocus
-  useEffect(() => {
-    if (open) setTimeout(() => inputRef.current?.focus(), 80);
+    const t = setTimeout(() => inputRef.current?.focus(), 80);
+    return () => clearTimeout(t);
   }, [open]);
 
-  // ── Scoring & Filtering ───────────────────────────────────────────────────
-  const score = (it: InventoryItem) =>
-    ((it as any).timesSold ?? 0) * 3 + ((it as any).timesUsed ?? 0) * 3 + ((it.quantity ?? 0) > 0 ? 1 : 0);
+  const source = hasList ? inventoryItems : fetched;
+  const isLoading = source === null;
+
+  const items = useMemo(
+    () =>
+      (source ?? [])
+        .filter((d) => d.isArchived !== true && (includeServices || d.isService !== true))
+        .map(toInventoryItem),
+    [source, includeServices],
+  );
 
   const filteredItems = useMemo(() => {
     const trimmed = searchTerm.trim();
-    if (!trimmed) {
-      return [...items].sort((a, b) => score(b) - score(a)).slice(0, 30);
-    }
+    const inStockFirst = (a: InventoryItem, b: InventoryItem) =>
+      Number(isOutOfStock(a)) - Number(isOutOfStock(b)) || a.name.localeCompare(b.name, "es");
+    if (!trimmed) return [...items].sort(inStockFirst).slice(0, 30);
     if (trimmed.length < 2) return [];
     const tokens = normalize(trimmed).split(/\s+/).filter(Boolean);
     return items
       .filter((item) => {
-        const haystack = normalize(
-          [item.name, item.sku, (item as any).brand, item.category].filter(Boolean).join(" ")
-        );
+        const haystack = normalize([item.name, item.sku, item.brand, item.category].filter(Boolean).join(" "));
         return tokens.every((t) => haystack.includes(t));
       })
-      .sort((a, b) => score(b) - score(a))
+      .sort(inStockFirst)
       .slice(0, 100);
   }, [items, searchTerm]);
 
@@ -149,7 +177,7 @@ export function InventorySearchDialog({
         </div>
 
         <div className="px-6 pb-2">
-          {/* Using plain div instead of Radix ScrollArea to avoid double-click-to-focus bug */}
+          {/* div simple en vez del ScrollArea de Radix: con él hacía falta doble clic para enfocar */}
           <div className="h-[50vh] overflow-y-auto pr-1">
             {isLoading ? (
               <div className="flex flex-col items-center justify-center py-16 gap-3">
@@ -164,9 +192,11 @@ export function InventorySearchDialog({
             ) : filteredItems.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-16 gap-2">
                 <p className="text-muted-foreground text-sm">
-                  {items.length === 0
-                    ? "No hay artículos en el inventario."
-                    : "No se encontraron artículos que coincidan."}
+                  {fetchError
+                    ? "No se pudo cargar el inventario. Cierra y vuelve a intentar."
+                    : items.length === 0
+                      ? "No hay artículos en el inventario."
+                      : "No se encontraron artículos que coincidan."}
                 </p>
                 {!!onNewItemRequest && (
                   <Button variant="link" onClick={() => onNewItemRequest(searchTerm)} className="font-bold text-primary">
@@ -177,14 +207,9 @@ export function InventorySearchDialog({
               </div>
             ) : (
               <div className="space-y-0.5 pr-2">
-                {!searchTerm.trim() && (
-                  <p className="text-[10px] text-muted-foreground font-bold uppercase tracking-widest px-3 py-2 bg-muted/30 rounded-md mb-1">
-                    Sugerencias frecuentes
-                  </p>
-                )}
                 {filteredItems.map((item) => {
-                  const itemStock = item.stock ?? item.quantity ?? 0;
-                  const isLowStock = !item.isService && itemStock <= (item.lowStockThreshold || 0);
+                  const out = isOutOfStock(item);
+                  const low = isLowStock(item);
                   return (
                     <button
                       key={item.id}
@@ -215,13 +240,18 @@ export function InventorySearchDialog({
                         {!item.isService && (
                           <div className="flex items-center gap-1.5">
                             <Package className="h-3.5 w-3.5 opacity-50" />
-                            <span>Stock: <span className={cn("font-bold", isLowStock ? "text-destructive" : "text-foreground")}>{item.quantity}</span></span>
+                            <span>
+                              Stock:{" "}
+                              <span className={cn("font-bold", out ? "text-destructive" : low ? "text-amber-600" : "text-foreground")}>
+                                {out ? `Sin stock (${item.quantity})` : item.quantity}
+                              </span>
+                            </span>
                           </div>
                         )}
-                        {(item as any).brand && (
+                        {item.brand && (
                           <div className="flex items-center gap-1.5">
                             <Car className="h-3.5 w-3.5 opacity-50" />
-                            <span>Marca: <span className="font-medium text-foreground">{(item as any).brand}</span></span>
+                            <span>Marca: <span className="font-medium text-foreground">{item.brand}</span></span>
                           </div>
                         )}
                       </div>

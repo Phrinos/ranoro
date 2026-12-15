@@ -44,7 +44,7 @@ export function UnifiedPreviewDialog({
         )}>
           <div className={cn(
             "bg-white mx-auto my-4 shadow-lg w-full print:shadow-none",
-            isTicket && "w-[300px]" // Fix ticket width for consistent rendering
+            isTicket && "w-[302px]" // el ticket mide 302 px (80 mm a 96 dpi)
           )}>
             {children}
           </div>

@@ -34,7 +34,7 @@ interface Props {
 export function SupplierDialog({ open, onOpenChange, supplier, onSave }: Props) {
   const isEditing = !!supplier?.id;
 
-  const form = useForm<SupplierFormValues, any, SupplierFormValues>({
+  const form = useForm<SupplierFormValues>({
     resolver: zodResolver(schema),
     defaultValues: { name: "", contactPerson: "", phone: "", email: "", address: "", rfc: "", description: "" },
   });
@@ -54,7 +54,11 @@ export function SupplierDialog({ open, onOpenChange, supplier, onSave }: Props) 
   }, [open, supplier, form]);
 
   const onSubmit = async (values: SupplierFormValues) => {
-    await onSave(values, supplier?.id);
+    try {
+      await onSave(values, supplier?.id);
+    } catch {
+      return;
+    }
     onOpenChange(false);
   };
 
@@ -88,7 +92,7 @@ export function SupplierDialog({ open, onOpenChange, supplier, onSave }: Props) 
                 <FormField control={form.control} name="phone" render={({ field }) => (
                   <FormItem>
                     <FormLabel>Teléfono</FormLabel>
-                    <FormControl><Input className="bg-white border-slate-200" type="tel" placeholder="55 1234 5678" {...field} /></FormControl>
+                    <FormControl><Input className="bg-white border-slate-200" type="tel" placeholder="618 123 4567" {...field} /></FormControl>
                     <FormMessage />
                   </FormItem>
                 )} />
@@ -128,7 +132,7 @@ export function SupplierDialog({ open, onOpenChange, supplier, onSave }: Props) 
               )} />
 
               <DialogFooter className="pt-2">
-                <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
+                <Button type="button" variant="outline" disabled={form.formState.isSubmitting} onClick={() => onOpenChange(false)}>Cancelar</Button>
                 <Button type="submit" className="bg-primary hover:bg-primary/90 text-white" disabled={form.formState.isSubmitting}>
                   {form.formState.isSubmitting ? "Guardando…" : isEditing ? "Actualizar" : "Crear Proveedor"}
                 </Button>

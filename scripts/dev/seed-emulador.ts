@@ -94,7 +94,8 @@ if (permisosTodos.length < 30) abortar(`no pude leer los permisos de src/lib/per
 poner('appRoles', 'superadmin_role', { name: 'Superadministrador', permissions: permisosTodos, ...meta });
 poner('appRoles', 'asesor_role', {
   name: 'Asesor',
-  permissions: ['inventory:view', 'services:view', 'services:create', 'services:edit', 'pos:view_sales', 'pos:create_sale', 'purchases:view', 'finances:view', 'agenda:view', 'agenda:manage', 'vehicles:view', 'vehicles:manage'],
+  // D25: el Asesor cancela las ventas del día (pos:delete_sale); las de otros días piden además finances:delete_entries.
+  permissions: ['inventory:view', 'services:view', 'services:create', 'services:edit', 'pos:view_sales', 'pos:create_sale', 'pos:delete_sale', 'purchases:view', 'finances:view', 'agenda:view', 'agenda:manage', 'vehicles:view', 'vehicles:manage'],
   ...meta,
 });
 poner('appRoles', 'tech_role', { name: 'Técnico', permissions: ['services:view', 'services:edit', 'inventory:view', 'vehicles:view', 'agenda:view'], ...meta });
@@ -152,7 +153,8 @@ const inventario = ARTICULOS.map(([name, category, sku, costPrice, salePrice, st
   category,
   sku,
   supplier: 'Proveedor Sintético',
-  supplierName: 'Proveedor Sintético',
+  supplierId: isService ? '' : 'emu-sup-1',
+  supplierName: isService ? '' : 'Proveedor Sintético',
   costPrice,
   salePrice,
   stock,
@@ -162,8 +164,24 @@ const inventario = ARTICULOS.map(([name, category, sku, costPrice, salePrice, st
 }));
 for (const it of inventario) {
   const { id, ...resto } = it satisfies InventoryItem;
-  poner('inventoryItems', id, { ...resto, createdAt: iso(-60, '10:00'), ...meta });
+  poner('inventoryItems', id, { ...resto, isArchived: false, createdAt: iso(-60, '10:00'), ...meta });
 }
+for (const [i, nombre] of [...new Set(ARTICULOS.map((a) => a[1]))].entries()) {
+  poner('inventoryCategories', `emu-cat-${i + 1}`, { name: nombre, type: nombre === 'Servicios' ? 'service' : 'product', ...meta });
+}
+poner('suppliers', 'emu-sup-1', { name: 'Proveedor Sintético', contactPerson: 'Contacto (EMU)', phone: '6180000002', rfc: 'XAXX010101000', debtAmount: 300, ...meta });
+// Compra a crédito de ayer, con su cuenta por pagar (vence en 15 días) y la deuda del proveedor.
+poner('purchases', 'emu-pur-1', {
+  supplierId: 'emu-sup-1', supplierName: 'Proveedor Sintético', invoiceId: 'EMU-F-0001', invoiceDate: iso(-1, '10:30'), dueDate: dia(14),
+  items: [{ inventoryItemId: 'emu-inv-2', itemName: 'Filtro de aceite', quantity: 5, purchasePrice: 60, sellingPrice: null, subtotal: 300 }],
+  taxes: 41.38, invoiceTotal: 300, paymentMethod: 'Crédito', status: 'Completado', paymentStatus: 'Pendiente',
+  payableAccountId: 'emu-pur-1', cashTransactionId: null, note: 'Compra sintética a crédito',
+  createdBy: { userId: AUTHOR_UID, userName: AUTHOR_NAME }, ...meta,
+});
+poner('payableAccounts', 'emu-pur-1', {
+  supplierId: 'emu-sup-1', supplierName: 'Proveedor Sintético', invoiceId: 'EMU-F-0001', invoiceDate: iso(-1, '10:30'), dueDate: dia(14),
+  totalAmount: 300, paidAmount: 0, payments: [], status: 'Pendiente', purchaseId: 'emu-pur-1', ...meta,
+});
 
 // ── Servicios (uno por estado) ────────────────────────────────────────────────
 const aceite = { id: 'emu-item-aceite', name: 'Cambio de aceite y filtro', itemName: 'Cambio de aceite y filtro', quantity: 1, sellingPrice: 1160, suppliesUsed: [{ supplyId: 'emu-inv-1', supplyName: 'Aceite sintético 5W-30 (litro)', quantity: 4, unitPrice: 95, sellingPrice: 160, isService: false }, { supplyId: 'emu-inv-2', supplyName: 'Filtro de aceite', quantity: 1, unitPrice: 60, sellingPrice: 120, isService: false }] };
@@ -288,6 +306,17 @@ for (const [i, s] of VENTAS.entries()) {
     });
   }
 }
+// Venta a crédito de hoy (D19), con costo congelado: queda como saldo del cliente y no entra a caja hasta que abone.
+poner('sales', 'emu-sale-4', {
+  saleDate: iso(0, '15:20'),
+  items: [{ itemId: 'emu-inv-4', inventoryItemId: 'emu-inv-4', itemName: 'Balatas delanteras', quantity: 1, unitPrice: 620, totalPrice: 620, total: 620, unitCost: 320, isService: false }],
+  subTotal: 534.48, tax: 85.52, totalAmount: 620, totalCost: 320, costBasis: 'frozen',
+  payments: [{ method: 'Crédito', amount: 620, date: iso(0, '15:20') }], cardCommission: 0, cashReceived: 0, changeGiven: 0,
+  customerName: 'Cliente Crédito (EMU)', customerPhone: '526180000001',
+  creditAmount: 620, creditPaid: 0, creditPayments: [], creditStatus: 'Pendiente',
+  stockDiscounted: { 'emu-inv-4': 1 },
+  registeredById: asesor.uid, registeredByName: asesor.name, status: 'Completado', ...meta,
+});
 poner('cashDrawerTransactions', 'emu-cash-svc-entregado', {
   date: iso(0, '11:00'), type: 'Entrada', amount: totalEntregado, concept: 'Pago de servicio #EMU-0004',
   userId: asesor.uid, userName: asesor.name, relatedType: 'Servicio', relatedId: 'emu-svc-entregado', paymentMethod: 'Efectivo', ...meta,

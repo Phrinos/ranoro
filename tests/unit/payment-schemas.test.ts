@@ -8,7 +8,7 @@ const LARGOS = ['Tarjeta 9 MSI', 'Tarjeta 12 MSI', 'Tarjeta 18 MSI', 'Tarjeta 24
 const MENSAJE = 'Ese plazo ya no se ofrece: solo 3 y 6 MSI.';
 
 const venta = (method: string) => ({
-  items: [{ inventoryItemId: 'inv-1', itemName: 'Pieza', quantity: 1, unitPrice: 50, totalPrice: 100 }],
+  items: [{ inventoryItemId: 'inv-1', itemName: 'Pieza', quantity: 1, unitPrice: 100, totalPrice: 100 }],
   payments: [{ method, amount: 100, folio: 'F-1' }],
 });
 const cobro = (method: string) => ({ payments: [{ method, amount: 100, folio: 'F-1' }] });

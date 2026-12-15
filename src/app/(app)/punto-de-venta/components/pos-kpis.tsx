@@ -5,6 +5,7 @@ import React from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Package, Wrench, AlertTriangle, XCircle, DollarSign } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
+import { usePermissions } from "@/hooks/usePermissions";
 
 interface PosKpisProps {
   kpis: {
@@ -18,8 +19,9 @@ interface PosKpisProps {
 }
 
 export function PosKpis({ kpis }: PosKpisProps) {
+  const canViewCosts = usePermissions().has("inventory:view_costs");
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+    <div className={`grid grid-cols-2 sm:grid-cols-3 gap-3 ${canViewCosts ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
 
       <Card className="border bg-blue-50 border-blue-200 shadow-xs overflow-hidden transition-transform hover:scale-[1.02]">
         <CardContent className="p-4">
@@ -65,11 +67,10 @@ export function PosKpis({ kpis }: PosKpisProps) {
             </div>
           </div>
           <p className="text-xl font-black text-red-600">{kpis.outOfStock}</p>
-          <p className="text-[11px] text-muted-foreground font-medium uppercase tracking-wide mt-0.5">Sin Stock</p>
+          <p className="text-[11px] text-muted-foreground font-medium uppercase tracking-wide mt-0.5">Sin Stock (≤ 0)</p>
         </CardContent>
       </Card>
 
-      {/* Inventory value card — dual: costo + venta */}
       <Card className="border bg-emerald-50 border-emerald-200 shadow-xs overflow-hidden transition-transform hover:scale-[1.02] col-span-2 sm:col-span-1">
         <CardContent className="p-4">
           <div className="flex items-start justify-between mb-2">
@@ -78,9 +79,13 @@ export function PosKpis({ kpis }: PosKpisProps) {
             </div>
             <span className="text-[10px] font-bold text-emerald-600 bg-emerald-100 px-1.5 py-0.5 rounded-full">Inventario</span>
           </div>
-          <p className="text-lg font-black text-emerald-600 leading-none">{formatCurrency(kpis.inventoryValue)}</p>
-          <p className="text-[11px] text-muted-foreground mt-0.5">Valor a costo</p>
-          <div className="mt-1.5 pt-1.5 border-t border-emerald-100">
+          {canViewCosts && (
+            <>
+              <p className="text-lg font-black text-emerald-600 leading-none">{formatCurrency(kpis.inventoryValue)}</p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">Valor a costo</p>
+            </>
+          )}
+          <div className={canViewCosts ? "mt-1.5 pt-1.5 border-t border-emerald-100" : ""}>
             <p className="text-base font-bold text-emerald-700 leading-none">{formatCurrency(kpis.inventorySaleValue)}</p>
             <p className="text-[11px] text-muted-foreground mt-0.5">Valor a venta</p>
           </div>

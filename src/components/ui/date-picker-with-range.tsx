@@ -3,7 +3,7 @@
 
 import * as React from "react"
 import { Calendar as CalendarIcon } from "lucide-react"
-import { format, startOfWeek, endOfWeek, subDays, startOfMonth, endOfMonth } from "date-fns"
+import { format, startOfWeek, endOfWeek, startOfDay, endOfDay } from "date-fns"
 import { es } from "date-fns/locale"
 
 import { cn } from "@/lib/utils"
@@ -27,22 +27,11 @@ export function DatePickerWithRange({ className, date, onDateChange }: DatePicke
   const setDate = onDateChange
   const [open, setOpen] = React.useState(false)
 
-  // Controlamos el mes mostrado por el calendario (en vez de defaultMonth)
-  const [month, setMonth] = React.useState<Date>(date?.from ?? new Date())
-  React.useEffect(() => {
-    if (date?.from) setMonth(date.from)
-  }, [date?.from])
-
   const today = new Date()
 
-  // Normaliza a 00:00 para evitar off-by-one por TZ
-  const normalize = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate())
-
+  // El final del rango es el FIN del día (POS-05): con 00:00 un filtro «hasta hoy» dejaba fuera todo lo de hoy.
   const selectRange = (from: Date, to: Date) => {
-    const start = normalize(from)
-    const end = normalize(to)
-    setDate({ from: start, to: end })
-    setMonth(start)
+    setDate({ from: startOfDay(from), to: endOfDay(to) })
   }
 
   const thisMonth = () => {

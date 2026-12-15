@@ -1,7 +1,7 @@
 // src/app/(app)/servicios/components/dialogs/service-purchase-dialog.tsx
 "use client";
 
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useRef } from "react";
 import { useForm, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useFormContext } from "react-hook-form";
@@ -24,8 +24,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DatePicker } from "@/components/ui/date-picker";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
-import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import {
   Trash2, Plus, Minus, PackagePlus, Package, ShoppingBag,
   Receipt, Link, Search, PlusCircle,
@@ -33,11 +31,13 @@ import {
 import { formatCurrency, cn } from "@/lib/utils";
 import { purchaseService } from "@/lib/services";
 import { useToast } from "@/hooks/use-toast";
+import { useAuthContext } from "@/lib/contexts/auth-context";
+import { PURCHASE_PAYMENT_METHODS, isCreditPurchaseMethod } from "@/lib/pos/purchase-math";
+import { PosError, posErrorMessage } from "@/lib/pos/errors";
 import { InventorySearchDialog } from "@/components/shared/InventorySearchDialog";
 import { ItemDialog, type ItemFormValues } from "@/app/(app)/punto-de-venta/components/dialogs/item-dialog";
 import { createInventoryItemFromForm } from "../new-inventory-item";
 
-const PAYMENT_METHODS = ["Efectivo", "Tarjeta", "Tarjeta 3 MSI", "Tarjeta 6 MSI", "Transferencia", "Crédito"];
 const inputCls = "bg-white border-slate-200 focus:border-primary h-10";
 const selectCls = "bg-white border-slate-200 h-10";
 
@@ -52,15 +52,6 @@ interface ServicePurchaseDialogProps {
   onPurchaseRegistered?: () => void;
 }
 
-// Each purchase item can be individually toggled for service
-interface ItemWithToggle {
-  inventoryItemId: string;
-  itemName: string;
-  quantity: number;
-  purchasePrice: number;
-  sellingPrice: number;
-  addToService: boolean; // per-item toggle
-}
 
 export function ServicePurchaseDialog({
   open,
@@ -72,9 +63,13 @@ export function ServicePurchaseDialog({
   onPurchaseRegistered,
 }: ServicePurchaseDialogProps) {
   const { toast } = useToast();
+  const { currentUser } = useAuthContext();
   const { setValue: setServiceFormValue, getValues } = useFormContext<ServiceFormValues>();
 
   const [isSaving, setIsSaving] = useState(false);
+  // Un reintento tras un error de red reusa el id: registerPurchase es idempotente con él y no duplica stock ni deuda.
+  const purchaseIdRef = useRef<string | null>(null);
+  const savingRef = useRef(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [targetServiceIndex, setTargetServiceIndex] = useState<number>(defaultServiceItemIndex ?? 0);
@@ -96,6 +91,7 @@ export function ServicePurchaseDialog({
   const { fields, append, remove } = useFieldArray({ control: form.control, name: "items" });
   const watchedItems = form.watch("items");
   const total = watchedItems.reduce((s, i) => s + (i.quantity || 0) * (i.purchasePrice || 0), 0);
+  const isCredit = isCreditPurchaseMethod(form.watch("paymentMethod"));
 
   // ── Item selection ──────────────────────────────────────────────────────
   const handleItemSelected = useCallback((item: InventoryItem) => {
@@ -154,10 +150,21 @@ export function ServicePurchaseDialog({
       toast({ title: "Agrega al menos un artículo", variant: "destructive" });
       return;
     }
+    if (!currentUser) {
+      toast({ title: "Sesión no disponible", description: "Vuelve a iniciar sesión.", variant: "destructive" });
+      return;
+    }
+    if (savingRef.current) return;
+    savingRef.current = true;
     setIsSaving(true);
     try {
       const invoiceTotal = data.items.reduce((s, i) => s + (i.quantity || 0) * (i.purchasePrice || 0), 0);
-      await purchaseService.registerPurchase({ ...data, invoiceTotal });
+      purchaseIdRef.current ??= purchaseService.newPurchaseId();
+      const { alreadyRegistered } = await purchaseService.registerPurchase({ ...data, invoiceTotal, purchaseId: purchaseIdRef.current }, { id: currentUser.id, name: currentUser.name });
+      purchaseIdRef.current = null;
+      if (alreadyRegistered) {
+        toast({ title: "Esta compra ya estaba registrada", description: "No se duplicó en inventario ni en la deuda del proveedor." });
+      }
 
       // Load items that have addToService toggled ON
       if (serviceItemNames.length > 0) {
@@ -192,9 +199,11 @@ export function ServicePurchaseDialog({
       setItemToggles([]);
       onOpenChange(false);
       onPurchaseRegistered?.();
-    } catch (e: any) {
-      toast({ title: "Error al registrar compra", description: e.message, variant: "destructive" });
+    } catch (e) {
+      if (!(e instanceof PosError)) console.error(e);
+      toast({ title: "No se registró la compra", description: posErrorMessage(e, "Intenta de nuevo."), variant: "destructive" });
     } finally {
+      savingRef.current = false;
       setIsSaving(false);
     }
   };
@@ -205,7 +214,13 @@ export function ServicePurchaseDialog({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) purchaseIdRef.current = null;
+          onOpenChange(next);
+        }}
+      >
         {/* max-w-6xl for more horizontal space — no X button */}
         <DialogContent hideClose className="max-w-6xl max-h-[92vh] p-0 overflow-hidden">
           <div className="flex h-full min-h-[560px]">
@@ -482,12 +497,25 @@ export function ServicePurchaseDialog({
                             <SelectTrigger className={selectCls}><SelectValue /></SelectTrigger>
                           </FormControl>
                           <SelectContent>
-                            {PAYMENT_METHODS.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+                            {PURCHASE_PAYMENT_METHODS.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
                           </SelectContent>
                         </Select>
                         <FormMessage />
                       </FormItem>
                     )} />
+
+                    {isCredit && (
+                      <FormField control={form.control} name="dueDate" render={({ field }) => (
+                        <FormItem>
+                          <FormLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Vencimiento *</FormLabel>
+                          <FormControl>
+                            <DatePicker date={field.value} onDateChange={field.onChange}
+                              className="bg-white border-slate-200 h-10 w-full" />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )} />
+                    )}
 
                     {/* Destino del servicio */}
                     {serviceItemNames.length > 0 && (

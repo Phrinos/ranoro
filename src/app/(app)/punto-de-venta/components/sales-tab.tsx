@@ -6,13 +6,20 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatCurrency, cn } from "@/lib/utils";
-import { format, isValid, startOfMonth, endOfMonth, isWithinInterval, parseISO } from "date-fns";
-import { es } from "date-fns/locale";
-import { Search, ChevronLeft, ChevronRight, Receipt, Eye, Share2, Copy } from "lucide-react";
+import {
+  dayKeyFromPickerDate, formatMx, mxMonthKey, parseAnyDate, pickerDateFromDayKey, shiftDayKey, shiftMonthKey,
+} from "@/lib/date-mx";
+import { Search, ChevronLeft, ChevronRight, Receipt, Eye, Share2, Copy, Ban, AlertTriangle } from "lucide-react";
 import { DatePickerWithRange } from "@/components/ui/date-picker-with-range";
-import { saleService } from "@/lib/services";
+import { saleService, isSameMxDay } from "@/lib/services";
+import type { CostLookup } from "@/lib/finance-metrics";
+import { saleCreditState, salesKpis } from "@/lib/pos/sale-math";
+import { PosError, posErrorMessage } from "@/lib/pos/errors";
+import { usePermissions } from "@/hooks/usePermissions";
+import { useAuthContext } from "@/lib/contexts/auth-context";
 import { useToast } from "@/hooks/use-toast";
 import html2canvas from "html2canvas-pro";
 import Link from "next/link";
@@ -20,120 +27,252 @@ import type { SaleReceipt } from "@/types";
 import { UnifiedPreviewDialog } from "@/components/shared/unified-preview-dialog";
 import { TicketContent } from "@/app/(app)/ticket/components";
 import { waShareUrl } from "@/lib/constants/business";
+import { ReasonDialog } from "@/app/(app)/administracion/components/dialogs/reason-dialog";
 import {
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useSalesInRange } from "../hooks/use-pos-data";
 
 const PAGE_SIZE = 25;
 
-function parseAnyDate(v: any): Date | null {
-  if (!v) return null;
-  if (v?.toDate) return v.toDate();
-  const d = typeof v === "string" ? parseISO(v) : new Date(v);
-  return isValid(d) ? d : null;
+type PickerRange = { from: Date | undefined; to?: Date | undefined };
+type StatusFilter = "all" | "Completado" | "Cancelado" | "credito";
+
+const STATUS_FILTERS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
+  { value: "all", label: "Todas" },
+  { value: "Completado", label: "Completadas" },
+  { value: "Cancelado", label: "Canceladas" },
+  { value: "credito", label: "Con saldo a crédito" },
+];
+
+function currentMonthPickerRange(): PickerRange {
+  const month = mxMonthKey();
+  return {
+    from: pickerDateFromDayKey(`${month}-01`),
+    to: pickerDateFromDayKey(shiftDayKey(`${shiftMonthKey(month, 1)}-01`, -1)),
+  };
 }
 
-interface Props {
-  sales: SaleReceipt[];
-}
-
-const STATUS_COLORS: Record<string, string> = {
-  Completado: "border-emerald-400 text-emerald-700",
-  Cancelado: "border-red-400 text-red-600",
-  Pendiente: "border-amber-400 text-amber-700",
+const saleFolio = (id: string) => (id.startsWith("RNR-") ? id : id.slice(-6).toUpperCase());
+const customerOf = (sale: SaleReceipt): string => (typeof sale.customerName === "string" && sale.customerName.trim()) || "Mostrador";
+const saleDateLabel = (sale: SaleReceipt): string => {
+  const d = parseAnyDate(sale.saleDate);
+  return d ? formatMx(d, "dd/MM/yy HH:mm") : "—";
 };
+const isAbort = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
 
-export function SalesTab({ sales }: Props) {
+async function ticketImage(node: HTMLElement): Promise<Blob | null> {
+  const canvas = await html2canvas(node, { scale: 2.5, backgroundColor: null, useCORS: true });
+  return new Promise<Blob | null>((res) => canvas.toBlob(res, "image/png"));
+}
+
+function SaleBadges({ sale }: { sale: SaleReceipt }) {
+  if (sale.status === "Cancelado") {
+    return <Badge variant="outline" className="text-[11px] border-red-400 text-red-600">Cancelada</Badge>;
+  }
+  const credit = saleCreditState(sale);
+  return (
+    <div className="flex flex-wrap justify-center gap-1">
+      <Badge variant="outline" className="text-[11px] border-emerald-400 text-emerald-700">Completada</Badge>
+      {credit.pending > 0 && (
+        <Badge variant="outline" className="text-[11px] border-amber-400 text-amber-700">
+          Crédito · pendiente {formatCurrency(credit.pending)}
+        </Badge>
+      )}
+      {credit.status === "Pagado" && (
+        <Badge variant="outline" className="text-[11px] border-sky-400 text-sky-700">Crédito pagado</Badge>
+      )}
+    </div>
+  );
+}
+
+interface CancelActionProps {
+  sale: SaleReceipt;
+  canCancel: boolean;
+  canCancelPastDays: boolean;
+  onCancel: (sale: SaleReceipt) => void;
+  className?: string;
+}
+
+/** D25: el Asesor cancela las ventas del día; las de otro día, solo quien también puede revertir movimientos de caja. */
+function CancelSaleAction({ sale, canCancel, canCancelPastDays, onCancel, className }: CancelActionProps) {
+  if (!canCancel || sale.status === "Cancelado") return null;
+  if (!canCancelPastDays && !isSameMxDay(sale.saleDate)) {
+    return (
+      <Button variant="ghost" size="sm" className={cn("h-8 text-xs", className)} disabled>
+        Solo las ventas de hoy
+      </Button>
+    );
+  }
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className={cn("h-8 gap-1 text-xs text-destructive hover:bg-red-50 hover:text-destructive", className)}
+      onClick={() => onCancel(sale)}
+    >
+      <Ban className="h-3.5 w-3.5" /> Cancelar venta
+    </Button>
+  );
+}
+
+interface SalesTabProps {
+  /** Costo actual por artículo (archivados incluidos) para la utilidad de las ventas sin costo congelado. */
+  costs: CostLookup;
+}
+
+export function SalesTab({ costs }: SalesTabProps) {
   const { toast } = useToast();
+  const permissions = usePermissions();
+  const { currentUser } = useAuthContext();
   const ticketRef = useRef<HTMLDivElement>(null);
 
+  const canView = permissions.has("pos:view_sales");
+  const canCreate = permissions.has("pos:create_sale");
+  const canCancel = permissions.has("pos:delete_sale");
+  const canCancelPastDays = canCancel && permissions.has("finances:delete_entries");
+  const canViewCosts = permissions.has("inventory:view_costs");
+
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [dateRange, setDateRange] = useState<{ from: Date | undefined; to?: Date | undefined } | undefined>(() => {
-    const now = new Date();
-    return { from: startOfMonth(now), to: endOfMonth(now) };
-  });
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [dateRange, setDateRange] = useState<PickerRange | undefined>(currentMonthPickerRange);
   const [page, setPage] = useState(1);
   const [ticketSale, setTicketSale] = useState<SaleReceipt | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<SaleReceipt | null>(null);
+  const [cancelOpen, setCancelOpen] = useState(false);
+
+  const range = useMemo(() => {
+    if (!dateRange?.from) return null;
+    const fromKey = dayKeyFromPickerDate(dateRange.from);
+    return { fromKey, toKey: dateRange.to ? dayKeyFromPickerDate(dateRange.to) : fromKey };
+  }, [dateRange]);
+
+  const { sales, meta } = useSalesInRange(range, canView);
 
   const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return sales.filter((s) => {
-      const q = search.trim().toLowerCase();
-      if (q && !`${s.id} ${(s as any).customerName ?? ""}`.toLowerCase().includes(q)) return false;
-      if (statusFilter !== "all" && s.status !== statusFilter) return false;
-      if (dateRange?.from) {
-        const d = parseAnyDate((s as any).saleDate);
-        if (!d) return false;
-        const interval = { start: dateRange.from, end: dateRange.to ?? dateRange.from };
-        if (!isWithinInterval(d, interval)) return false;
-      }
+      if (q && !`${s.id} ${customerOf(s)}`.toLowerCase().includes(q)) return false;
+      if (statusFilter === "Cancelado") return s.status === "Cancelado";
+      if (statusFilter === "Completado") return s.status !== "Cancelado";
+      if (statusFilter === "credito") return saleCreditState(s).pending > 0;
       return true;
     });
-  }, [sales, search, statusFilter, dateRange]);
+  }, [sales, search, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const currentPage = Math.min(page, totalPages);
+  const paged = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const kpis = useMemo(() => {
-    const completed = filtered.filter((s) => s.status === "Completado");
-    return {
-      count: completed.length,
-      total: completed.reduce((s, v) => s + (v.totalAmount || 0), 0),
-      avg: completed.length ? completed.reduce((s, v) => s + (v.totalAmount || 0), 0) / completed.length : 0,
-    };
-  }, [filtered]);
+    const k = salesKpis(filtered, costs);
+    return canViewCosts ? k : { ...k, profit: 0 };
+  }, [filtered, costs, canViewCosts]);
+
+  const openCancel = useCallback((sale: SaleReceipt) => {
+    setCancelTarget(sale);
+    setCancelOpen(true);
+  }, []);
+
+  const handleCancel = async (reason: string) => {
+    const sale = cancelTarget;
+    if (!sale) return;
+    if (!permissions.has("pos:delete_sale")) {
+      toast({ title: "Sin permiso", description: "No puedes cancelar ventas.", variant: "destructive" });
+      return;
+    }
+    if (!currentUser) {
+      toast({ title: "Sesión no disponible", description: "Vuelve a iniciar sesión.", variant: "destructive" });
+      return;
+    }
+    const allowPastDays = permissions.has("pos:delete_sale") && permissions.has("finances:delete_entries");
+    if (!allowPastDays && !isSameMxDay(sale.saleDate)) {
+      toast({ title: "Sin permiso", description: "Solo puedes cancelar las ventas de hoy.", variant: "destructive" });
+      return;
+    }
+    let result: Awaited<ReturnType<typeof saleService.cancelSale>>;
+    try {
+      result = await saleService.cancelSale(sale.id, { reason, actor: { id: currentUser.id, name: currentUser.name }, allowPastDays });
+    } catch (e) {
+      if (!(e instanceof PosError)) console.error(e);
+      throw new Error(posErrorMessage(e, "No se pudo cancelar la venta. Revisa tu conexión e inténtalo de nuevo."), { cause: e });
+    }
+    if (result.alreadyCancelled) {
+      toast({ title: "La venta ya estaba cancelada", description: `#${saleFolio(sale.id)}` });
+      return;
+    }
+    const reversals = result.reversals === 0
+      ? "Sin movimientos de caja que revertir."
+      : `${result.reversals} contra-asiento${result.reversals === 1 ? "" : "s"} de caja con fecha de hoy.`;
+    toast({ title: "Venta cancelada", description: `#${saleFolio(sale.id)}: ${reversals}` });
+    const missing = result.stockNotRestored.length;
+    if (missing) {
+      toast({
+        title: "Revisa el inventario",
+        description: missing === 1
+          ? "Un artículo de la venta ya no existe en el inventario y no recibió su stock de regreso."
+          : `${missing} artículos de la venta ya no existen en el inventario y no recibieron su stock de regreso.`,
+        variant: "destructive",
+      });
+    }
+  };
 
   const handleCopy = useCallback(async () => {
     if (!ticketRef.current || !ticketSale) return;
     try {
-      const canvas = await html2canvas(ticketRef.current, { scale: 2.5, backgroundColor: null, useCORS: true });
-      const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/png"));
-      if (!blob) throw new Error();
-      const _CI = (window as any).ClipboardItem ?? (globalThis as any).ClipboardItem;
-      if (_CI && (navigator.clipboard as any)?.write) {
-        await (navigator.clipboard as any).write([new _CI({ "image/png": blob })]);
-        toast({ title: "Imagen copiada" });
-      } else {
-        toast({ title: "No disponible", description: "Tu navegador no soporta copiar imágenes." });
+      const blob = await ticketImage(ticketRef.current);
+      if (!blob) throw new Error("No se generó la imagen del ticket.");
+      if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
+        toast({ title: "No disponible", description: "Tu navegador no permite copiar imágenes." });
+        return;
       }
-    } catch {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      toast({ title: "Imagen copiada" });
+    } catch (e) {
+      console.error(e);
       toast({ title: "Error al copiar", variant: "destructive" });
     }
-  }, [ticketRef, ticketSale, toast]);
+  }, [ticketSale, toast]);
 
   const handleShare = useCallback(async () => {
     if (!ticketRef.current || !ticketSale) return;
     try {
-      const canvas = await html2canvas(ticketRef.current, { scale: 2.5, backgroundColor: null, useCORS: true });
-      const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/png"));
-      if (!blob) return;
+      const blob = await ticketImage(ticketRef.current);
+      if (!blob) throw new Error("No se generó la imagen del ticket.");
       const file = new File([blob], `ticket_${ticketSale.id}.png`, { type: "image/png" });
-      if ((navigator as any).share) {
-        await (navigator as any).share({ files: [file], title: "Ticket de Venta" });
+      if (typeof navigator.share === "function" && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: "Ticket de Venta" });
       } else {
-        const name = (ticketSale as any).customerName || "Cliente";
-        const total = formatCurrency(ticketSale.totalAmount);
-        const text = `Hola ${name}, aquí tu ticket de compra.\nFolio: ${ticketSale.id.slice(-6)}\nTotal: ${total}\n¡Gracias!`;
-        window.open(waShareUrl(text), "_blank");
+        const text = `Hola ${customerOf(ticketSale)}, aquí tu ticket de compra.\nFolio: ${ticketSale.id}\nTotal: ${formatCurrency(ticketSale.totalAmount)}\n¡Gracias!`;
+        window.open(waShareUrl(text), "_blank", "noopener");
       }
     } catch (e) {
-      if (!String(e).includes("AbortError")) toast({ title: "Error al compartir", variant: "destructive" });
+      if (!isAbort(e)) {
+        console.error(e);
+        toast({ title: "Error al compartir", variant: "destructive" });
+      }
     }
-  }, [ticketRef, ticketSale, toast]);
+  }, [ticketSale, toast]);
+
+  const kpiCards = [
+    { label: "Ventas (sin canceladas)", value: kpis.count.toString() },
+    { label: "Total del período", value: formatCurrency(kpis.total), color: "text-emerald-600" },
+    { label: "Ticket promedio", value: formatCurrency(kpis.avg) },
+    ...(canViewCosts ? [{ label: "Utilidad (sin IVA)", value: formatCurrency(kpis.profit), color: kpis.profit < 0 ? "text-destructive" : "text-sky-700" }] : []),
+  ];
+
+  const loading = !meta.loaded;
+  const cancelFolio = cancelTarget ? saleFolio(cancelTarget.id) : "";
 
   return (
     <>
       <div className="space-y-4">
         {/* KPIs */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-          {[
-            { label: "Ventas completadas", value: kpis.count.toString() },
-            { label: "Total del período", value: formatCurrency(kpis.total), color: "text-emerald-600" },
-            { label: "Ticket promedio", value: formatCurrency(kpis.avg) },
-          ].map(({ label, value, color }) => (
+        <div className={cn("grid grid-cols-2 gap-3", canViewCosts ? "sm:grid-cols-4" : "sm:grid-cols-3")}>
+          {kpiCards.map(({ label, value, color }) => (
             <Card key={label} className="shadow-xs">
               <CardContent className="p-4">
-                <p className={cn("text-xl font-black", color)}>{value}</p>
+                {loading ? <Skeleton className="h-7 w-24" /> : <p className={cn("text-xl font-black", color)}>{value}</p>}
                 <p className="text-[11px] text-muted-foreground uppercase tracking-wide mt-0.5">{label}</p>
               </CardContent>
             </Card>
@@ -144,27 +283,44 @@ export function SalesTab({ sales }: Props) {
         <div className="flex flex-col sm:flex-row gap-3 flex-wrap items-start sm:items-center justify-between">
           <div className="relative flex-1 min-w-[200px]">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input placeholder="Buscar folio, cliente…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="pl-8" />
+            <Input
+              placeholder="Buscar folio, cliente…"
+              aria-label="Buscar por folio o cliente"
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              className="pl-8"
+            />
           </div>
           <div className="flex gap-2 flex-wrap items-center">
-            {["all", "Completado", "Cancelado", "Pendiente"].map((s) => (
+            {STATUS_FILTERS.map(({ value, label }) => (
               <button
-                key={s}
-                onClick={() => { setStatusFilter(s); setPage(1); }}
+                key={value}
+                type="button"
+                aria-pressed={statusFilter === value}
+                onClick={() => { setStatusFilter(value); setPage(1); }}
                 className={cn(
                   "px-3 py-1 rounded-full text-xs font-semibold border transition-all",
-                  statusFilter === s ? "bg-foreground text-background border-foreground" : "bg-card text-muted-foreground border-border hover:border-foreground"
+                  statusFilter === value ? "bg-foreground text-background border-foreground" : "bg-card text-muted-foreground border-border hover:border-foreground"
                 )}
               >
-                {s === "all" ? "Todos" : s}
+                {label}
               </button>
             ))}
             <DatePickerWithRange date={dateRange} onDateChange={(d) => { setDateRange(d); setPage(1); }} />
           </div>
-          <Button asChild className="w-full sm:w-auto">
-            <Link href="/punto-de-venta/nueva-venta">Nueva Venta</Link>
-          </Button>
+          {canCreate && (
+            <Button asChild className="w-full sm:w-auto">
+              <Link href="/punto-de-venta/nueva-venta">Nueva Venta</Link>
+            </Button>
+          )}
         </div>
+
+        {meta.error && (
+          <p role="alert" className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            No se pudieron leer todas las ventas del período; la lista puede estar incompleta. Recarga la página para reintentar.
+          </p>
+        )}
 
         {/* Table */}
         <div className="hidden md:block">
@@ -180,34 +336,36 @@ export function SalesTab({ sales }: Props) {
                       <TableHead>Ítems</TableHead>
                       <TableHead className="text-center">Estado</TableHead>
                       <TableHead className="text-right">Total</TableHead>
-                      <TableHead />
+                      <TableHead><span className="sr-only">Acciones</span></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {paged.length > 0 ? paged.map((sale) => {
-                      const d = parseAnyDate((sale as any).saleDate);
-                      return (
-                        <TableRow key={sale.id} className="hover:bg-muted/40">
-                          <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                            {d ? format(d, "dd/MM/yy HH:mm", { locale: es }) : "—"}
-                          </TableCell>
-                          <TableCell className="font-mono text-xs">{sale.id.slice(-6).toUpperCase()}</TableCell>
-                          <TableCell className="text-sm">{(sale as any).customerName || "Mostrador"}</TableCell>
-                          <TableCell className="text-xs text-muted-foreground">{sale.items?.length ?? 0} ítems</TableCell>
-                          <TableCell className="text-center">
-                            <Badge variant="outline" className={cn("text-[11px]", STATUS_COLORS[sale.status ?? ""] ?? "")}>
-                              {sale.status}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="text-right font-bold">{formatCurrency(sale.totalAmount)}</TableCell>
-                          <TableCell>
-                            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setTicketSale(sale)}>
+                    {loading ? (
+                      Array.from({ length: 5 }, (_, i) => (
+                        <TableRow key={`skeleton-${i}`}>
+                          <TableCell colSpan={7}><Skeleton className="h-6 w-full" /></TableCell>
+                        </TableRow>
+                      ))
+                    ) : paged.length > 0 ? paged.map((sale) => (
+                      <TableRow key={sale.id} className={cn("hover:bg-muted/40", sale.status === "Cancelado" && "opacity-70")}>
+                        <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{saleDateLabel(sale)}</TableCell>
+                        <TableCell className="font-mono text-xs">{saleFolio(sale.id)}</TableCell>
+                        <TableCell className="text-sm">{customerOf(sale)}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">{sale.items?.length ?? 0} ítems</TableCell>
+                        <TableCell className="text-center"><SaleBadges sale={sale} /></TableCell>
+                        <TableCell className={cn("text-right font-bold", sale.status === "Cancelado" && "line-through")}>
+                          {formatCurrency(sale.totalAmount)}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center justify-end gap-1">
+                            <CancelSaleAction sale={sale} canCancel={canCancel} canCancelPastDays={canCancelPastDays} onCancel={openCancel} />
+                            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setTicketSale(sale)} aria-label={`Ver ticket de la venta ${saleFolio(sale.id)}`}>
                               <Eye className="h-4 w-4" />
                             </Button>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    }) : (
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )) : (
                       <TableRow>
                         <TableCell colSpan={7} className="h-32 text-center text-muted-foreground">
                           <Receipt className="mx-auto h-8 w-8 mb-2 opacity-20" />
@@ -224,27 +382,31 @@ export function SalesTab({ sales }: Props) {
 
         {/* Cards — mobile */}
         <div className="grid gap-3 md:hidden">
-          {paged.map((sale) => {
-            const d = parseAnyDate((sale as any).saleDate);
-            return (
-              <Card key={sale.id} className="cursor-pointer hover:shadow-md" onClick={() => setTicketSale(sale)}>
-                <CardContent className="p-4 flex items-center justify-between gap-3">
+          {loading && Array.from({ length: 3 }, (_, i) => <Skeleton key={`skeleton-m-${i}`} className="h-24 w-full rounded-xl" />)}
+          {!loading && paged.map((sale) => (
+            <Card key={sale.id} className={cn(sale.status === "Cancelado" && "opacity-70")}>
+              <CardContent className="p-4 space-y-3">
+                <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="font-bold text-sm">#{sale.id.slice(-6).toUpperCase()}</p>
-                    <p className="text-xs text-muted-foreground">{(sale as any).customerName || "Mostrador"}</p>
-                    <p className="text-[11px] text-muted-foreground">{d ? format(d, "dd/MM/yy HH:mm", { locale: es }) : "—"}</p>
+                    <p className="font-bold text-sm">#{saleFolio(sale.id)}</p>
+                    <p className="text-xs text-muted-foreground">{customerOf(sale)}</p>
+                    <p className="text-[11px] text-muted-foreground">{saleDateLabel(sale)}</p>
                   </div>
-                  <div className="text-right shrink-0">
-                    <p className="font-black text-base">{formatCurrency(sale.totalAmount)}</p>
-                    <Badge variant="outline" className={cn("text-[10px]", STATUS_COLORS[sale.status ?? ""] ?? "")}>
-                      {sale.status}
-                    </Badge>
+                  <div className="text-right shrink-0 space-y-1">
+                    <p className={cn("font-black text-base", sale.status === "Cancelado" && "line-through")}>{formatCurrency(sale.totalAmount)}</p>
+                    <SaleBadges sale={sale} />
                   </div>
-                </CardContent>
-              </Card>
-            );
-          })}
-          {paged.length === 0 && (
+                </div>
+                <div className="flex items-center justify-end gap-2">
+                  <CancelSaleAction sale={sale} canCancel={canCancel} canCancelPastDays={canCancelPastDays} onCancel={openCancel} />
+                  <Button variant="outline" size="sm" className="h-8 gap-1 text-xs" onClick={() => setTicketSale(sale)}>
+                    <Eye className="h-3.5 w-3.5" /> Ver ticket
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+          {!loading && paged.length === 0 && (
             <div className="text-center text-muted-foreground py-12">Sin ventas en este período.</div>
           )}
         </div>
@@ -252,26 +414,41 @@ export function SalesTab({ sales }: Props) {
         {/* Pagination */}
         {totalPages > 1 && (
           <div className="flex items-center justify-center gap-2">
-            <Button variant="outline" size="icon" disabled={page === 1} onClick={() => setPage((p) => p - 1)}><ChevronLeft className="h-4 w-4" /></Button>
-            <span className="text-sm text-muted-foreground">Página {page} de {totalPages}</span>
-            <Button variant="outline" size="icon" disabled={page === totalPages} onClick={() => setPage((p) => p + 1)}><ChevronRight className="h-4 w-4" /></Button>
+            <Button variant="outline" size="icon" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)} aria-label="Página anterior"><ChevronLeft className="h-4 w-4" /></Button>
+            <span className="text-sm text-muted-foreground">Página {currentPage} de {totalPages}</span>
+            <Button variant="outline" size="icon" disabled={currentPage === totalPages} onClick={() => setPage(currentPage + 1)} aria-label="Página siguiente"><ChevronRight className="h-4 w-4" /></Button>
           </div>
         )}
       </div>
 
+      <ReasonDialog
+        open={cancelOpen}
+        onOpenChange={setCancelOpen}
+        title={`Cancelar la venta #${cancelFolio}`}
+        description={
+          <>
+            <p>Los productos regresan al inventario.</p>
+            <p>Los cobros y abonos no se borran: se registra hoy un contra-asiento por cada uno.</p>
+            <p>Si la venta tiene un CFDI vigente no se puede cancelar: primero cancélalo en Facturación.</p>
+          </>
+        }
+        confirmLabel="Cancelar venta"
+        onConfirm={handleCancel}
+      />
+
       {/* Ticket preview */}
       {ticketSale && (
         <UnifiedPreviewDialog
-          open={!!ticketSale}
-          onOpenChange={(v) => !v && setTicketSale(null)}
-          title={`Ticket Venta #${ticketSale.id.slice(-6)}`}
+          open
+          onOpenChange={(v) => { if (!v) setTicketSale(null); }}
+          title={`Ticket Venta #${saleFolio(ticketSale.id)}`}
           sale={ticketSale}
           footerContent={
             <div className="flex w-full justify-end gap-2">
               <TooltipProvider>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button variant="outline" size="icon" className="h-11 w-11 bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100" onClick={handleCopy}>
+                    <Button variant="outline" size="icon" className="h-11 w-11 bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100" onClick={handleCopy} aria-label="Copiar imagen del ticket">
                       <Copy className="h-5 w-5" />
                     </Button>
                   </TooltipTrigger>
@@ -279,7 +456,7 @@ export function SalesTab({ sales }: Props) {
                 </Tooltip>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button variant="outline" size="icon" className="h-11 w-11 bg-green-50 text-green-700 border-green-200 hover:bg-green-100" onClick={handleShare}>
+                    <Button variant="outline" size="icon" className="h-11 w-11 bg-green-50 text-green-700 border-green-200 hover:bg-green-100" onClick={handleShare} aria-label="Compartir ticket">
                       <Share2 className="h-5 w-5" />
                     </Button>
                   </TooltipTrigger>

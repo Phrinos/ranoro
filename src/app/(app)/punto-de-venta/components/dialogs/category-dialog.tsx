@@ -5,7 +5,7 @@ import React, { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -23,23 +23,31 @@ interface Props {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   category?: PosCategory | null;
+  /** Artículos que usan la categoría; al renombrar el servicio también los actualiza. */
+  usedCount?: number;
   onSave: (values: CategoryFormValues, id?: string) => Promise<void>;
 }
 
-export function CategoryDialog({ open, onOpenChange, category, onSave }: Props) {
+export function CategoryDialog({ open, onOpenChange, category, usedCount = 0, onSave }: Props) {
   const isEditing = !!category?.id;
-  const form = useForm<CategoryFormValues, any, CategoryFormValues>({
+  const form = useForm<CategoryFormValues>({
     resolver: zodResolver(schema),
     defaultValues: { name: "", type: "product" },
   });
   const type = form.watch("type");
+  const typedName = form.watch("name");
+  const willRename = isEditing && usedCount > 0 && typedName.trim() !== "" && typedName.trim() !== category?.name;
 
   useEffect(() => {
     if (open) form.reset({ name: category?.name ?? "", type: category?.type ?? "product" });
   }, [open, category, form]);
 
   const onSubmit = async (values: CategoryFormValues) => {
-    await onSave(values, category?.id);
+    try {
+      await onSave(values, category?.id);
+    } catch {
+      return;
+    }
     onOpenChange(false);
   };
 
@@ -90,8 +98,14 @@ export function CategoryDialog({ open, onOpenChange, category, onSave }: Props) 
                 </FormItem>
               )} />
 
+              {willRename && (
+                <p className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
+                  Al guardar, también se actualizan {usedCount} artículo{usedCount === 1 ? "" : "s"} con esta categoría.
+                </p>
+              )}
+
               <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
+                <Button type="button" variant="outline" disabled={form.formState.isSubmitting} onClick={() => onOpenChange(false)}>Cancelar</Button>
                 <Button type="submit" className="bg-red-700 hover:bg-red-800 text-white" disabled={form.formState.isSubmitting}>
                   {form.formState.isSubmitting ? "Guardando…" : isEditing ? "Actualizar" : "Crear"}
                 </Button>

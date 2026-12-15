@@ -2,7 +2,7 @@
 // Sin imports a propósito: functions/src/shared/money.ts es una copia exacta (la vigila tests/unit/functions-shared.test.ts).
 export const toNumber = (v: unknown, fallback = 0) => {
   if (v === null || v === undefined || v === '') return fallback;
-  const n = typeof v === 'bigint' ? Number(v) : Number(v);
+  const n = Number(v);
   return Number.isFinite(n) ? n : fallback;
 };
 

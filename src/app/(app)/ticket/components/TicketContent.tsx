@@ -6,10 +6,11 @@ import type { SaleReceipt, ServiceRecord, Vehicle, User } from '@/types';
 import { format, isValid } from 'date-fns';
 import { es } from 'date-fns/locale';
 import React, { useMemo } from 'react';
-import { cn, formatCurrency, formatNumber, normalizeDataUrl } from "@/lib/utils";
+import { cn, formatCurrency, formatNumber } from "@/lib/utils";
 import { parseDate } from '@/lib/forms';
 import Image from 'next/image';
-import { IVA_RATE } from '@/lib/money';
+import { splitIva, toNumber } from '@/lib/money';
+import { WALK_IN_CUSTOMER, saleCreditState } from '@/lib/pos/sale-math';
 import { displayServiceFolio } from '@/lib/service-folio';
 import { toTicketSettings, type TicketSettings } from '@/lib/workshop/config';
 import { useWorkshopConfig } from '@/lib/workshop/use-workshop-config';
@@ -59,16 +60,19 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
     const formattedPrintDateTime = format(new Date(), "dd/MM/yyyy HH:mm:ss", { locale: es });
 
     const calculatedTotals = useMemo(() => {
+      // SHARED-09: el IVA se desglosa siempre con splitIva (el mismo redondeo que la venta y la hoja de servicio).
       if (sale) {
-        return { subTotal: sale.subTotal || 0, tax: sale.tax || 0, totalAmount: sale.totalAmount || 0 };
+        const totalAmount = toNumber(sale.totalAmount);
+        if (sale.subTotal != null && sale.tax != null) return { subTotal: toNumber(sale.subTotal), tax: toNumber(sale.tax), totalAmount };
+        const { net, iva } = splitIva(totalAmount);
+        return { subTotal: net, tax: iva, totalAmount };
       }
       if (service) {
         const itemsTotal = (service.serviceItems || []).reduce(
           (sum, item) => sum + (Number(item.sellingPrice) || 0), 0
         );
-        const subTotal = itemsTotal / (1 + IVA_RATE);
-        const tax = itemsTotal - subTotal;
-        return { subTotal, tax, totalAmount: itemsTotal };
+        const { net, iva } = splitIva(itemsTotal);
+        return { subTotal: net, tax: iva, totalAmount: itemsTotal };
       }
       return { subTotal: 0, tax: 0, totalAmount: 0 };
     }, [sale, service]);
@@ -78,7 +82,9 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
     const serviceItems = service?.serviceItems || [];
 
     const customerNameToDisplay =
-      sale?.customerName || service?.customerName || vehicle?.ownerName || 'Cliente Mostrador';
+      sale?.customerName || service?.customerName || vehicle?.ownerName || WALK_IN_CUSTOMER;
+    const changeGiven = toNumber(sale?.changeGiven);
+    const credit = sale ? saleCreditState(sale) : null;
 
     const renderLine = (label: string, value: string, isBold = false) => (
       <div className="flex justify-between">
@@ -152,18 +158,13 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
 
         {/* Items */}
         <div className="py-0.5 space-y-1" style={{ fontSize: `${itemsFontSize}px` }}>
-          {(items as any[])
-            .filter((item: any) => item.inventoryItemId !== 'COMMISSION_FEE')
-            .map((item: any, idx: number) => {
-              const unitPrice = 'unitPrice' in item
-                ? item.unitPrice
-                : ('total' in item && 'quantity' in item ? item.total / item.quantity : 0);
-              const totalPrice = 'totalPrice' in item
-                ? item.totalPrice
-                : ('total' in item ? item.total : unitPrice * item.quantity);
-              const itemName = 'itemName' in item
-                ? item.itemName
-                : ('supplyName' in item ? item.supplyName : 'Artículo');
+          {items
+            .filter((item) => item.inventoryItemId !== 'COMMISSION_FEE')
+            .map((item, idx) => {
+              const quantity = toNumber(item.quantity);
+              const unitPrice = item.unitPrice ?? (quantity ? toNumber(item.total) / quantity : 0);
+              const totalPrice = item.totalPrice ?? item.total ?? unitPrice * quantity;
+              const itemName = item.itemName || 'Artículo';
               return (
                 <div key={`sale-${idx}`}>
                   <div className="w-full">{itemName}</div>
@@ -211,7 +212,7 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
             {renderDashedLine()}
             <div className="text-center" style={{ fontSize: `${bodyFontSize}px` }}>
               <p className="font-bold">Forma(s) de Pago:</p>
-              <div className="text-center text-xs">
+              <div className="text-center">
                 {operation.payments.map((p, index) => (
                   <p key={index}>
                     {p.method}: {formatCurrency(p.amount)}
@@ -220,6 +221,19 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
                 ))}
               </div>
             </div>
+            {changeGiven > 0 && (
+              <div className="mt-1" style={{ fontSize: `${bodyFontSize}px` }}>
+                {renderLine("Recibido en efectivo:", formatCurrency(sale?.cashReceived))}
+                {renderLine("Cambio:", formatCurrency(changeGiven), true)}
+              </div>
+            )}
+            {credit?.status && credit.status !== 'Cancelado' && (
+              <div className="mt-1" style={{ fontSize: `${bodyFontSize}px` }}>
+                {renderLine("A crédito:", formatCurrency(credit.credit))}
+                {credit.paid > 0 && renderLine("Abonado:", formatCurrency(credit.paid))}
+                {renderLine("Saldo pendiente:", formatCurrency(credit.pending), true)}
+              </div>
+            )}
           </>
         )}
 

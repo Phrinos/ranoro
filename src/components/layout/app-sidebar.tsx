@@ -3,17 +3,16 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { withSuspense } from "@/lib/withSuspense";
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
 import {
   Settings, LogOut, Wrench, Receipt, Package,
   Users, Truck, PlusCircle, ShoppingCart, Car,
   ListOrdered, BarChart3, FileJson, DollarSign,
-  ChevronDown, Menu, X, CalendarDays,
-  FileText,
+  ChevronDown, Menu, CalendarDays,
+  HandCoins,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -28,10 +27,8 @@ import {
   SheetContent,
   SheetHeader,
   SheetTitle,
-  SheetTrigger,
 } from "@/components/ui/sheet";
 import type { User, NavigationEntry } from "@/types";
-import { AUTH_USER_LOCALSTORAGE_KEY } from '@/lib/constants/app';
 import { ALL_PERMISSIONS } from '@/lib/permissions';
 import { useRoles } from '@/lib/contexts/roles-context';
 import { normalizePermissions } from '@/hooks/usePermissions';
@@ -79,8 +76,9 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Nueva Venta',       path: '/punto-de-venta/nueva-venta', icon: PlusCircle,   permissions: ['pos:create_sale'] },
       { label: 'Inventario',        path: '/punto-de-venta?tab=inventario', icon: Package,   permissions: ['inventory:view'] },
       { label: 'Ventas',            path: '/punto-de-venta?tab=ventas',   icon: Receipt,     permissions: ['pos:view_sales'] },
+      { label: 'Crédito de clientes', path: '/punto-de-venta?tab=credito', icon: HandCoins,  permissions: ['pos:view_sales'] },
       { label: 'Compras',           path: '/punto-de-venta?tab=compras',  icon: ShoppingCart, permissions: ['purchases:view'] },
-      { label: 'Proveedores',       path: '/punto-de-venta?tab=proveedores', icon: Truck,   permissions: ['purchases:view'] },
+      { label: 'Proveedores',       path: '/punto-de-venta?tab=proveedores', icon: Truck,   permissions: ['suppliers:view', 'purchases:view'] },
     ],
   },
   {
