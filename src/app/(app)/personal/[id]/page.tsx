@@ -2,10 +2,12 @@
 "use client";
 import { RequirePermission } from "@/components/auth/RequirePermission";
 
-import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useParams, useRouter, notFound } from "next/navigation";
+import { useState, useEffect } from "react";
 import { withSuspense } from "@/lib/withSuspense";
-import { useStaffData } from "../hooks/use-staff-data";
+import { adminService } from "@/lib/services";
+import type { User as StaffUser } from "@/types";
+import { RoleBadge } from "@/app/(app)/usuarios/components/role-badge";
 import { DocumentsTab } from "@/components/shared/documents-tab";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -15,42 +17,74 @@ import {
   ArrowLeft, Loader2, User, Phone, Mail, Calendar,
   DollarSign, Percent, FileText, LayoutDashboard,
 } from "lucide-react";
-import { formatCurrency, cn } from "@/lib/utils";
+import { formatCurrency } from "@/lib/utils";
 import { format, isValid } from "date-fns";
 import { es } from "date-fns/locale";
 
-const ROLE_COLORS: Record<string, string> = {
-  Superadministrador: "bg-purple-100 text-purple-800 border-purple-300",
-  Administrador: "bg-blue-100 text-blue-800 border-blue-300",
-  Asesor: "bg-emerald-100 text-emerald-800 border-emerald-300",
-  Técnico: "bg-amber-100 text-amber-800 border-amber-300",
-  Recepcionista: "bg-pink-100 text-pink-800 border-pink-300",
-};
-
 function StaffProfilePage() {
   const params = useParams();
-  const memberId = params.id as string;
+  const memberId = decodeURIComponent((params?.id as string) ?? "");
   const router = useRouter();
   const [activeTab, setActiveTab] = useState("overview");
+  const [member, setMember] = useState<StaffUser | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [missing, setMissing] = useState(false);
+  const [loadError, setLoadError] = useState<Error | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
-  const { staff, archivedStaff } = useStaffData();
-  const allStaff = [...staff, ...archivedStaff];
-  const member = allStaff.find((s) => s.id === memberId) ?? null;
+  useEffect(() => {
+    if (!memberId) return;
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
 
-  if (!member && staff.length === 0) {
+    adminService.getUserById(memberId).then(
+      (user) => {
+        if (cancelled) return;
+        if (!user) {
+          setMissing(true);
+          setIsLoading(false);
+          return;
+        }
+        setMember(user);
+        setLoadError(null);
+        setIsLoading(false);
+        unsub = adminService.onUserUpdate(
+          memberId,
+          (live) => {
+            if (!cancelled && live) setMember(live);
+          },
+          (err) => console.warn("[personal/detalle] el listener falló; se conservan los datos:", err.message),
+        );
+      },
+      (err: Error) => {
+        if (cancelled) return;
+        setLoadError(err);
+        setIsLoading(false);
+      },
+    );
+
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
+  }, [memberId, attempt]);
+
+  if (missing) notFound();
+
+  if (isLoading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <Loader2 className="animate-spin h-8 w-8 text-muted-foreground" />
+        <Loader2 className="animate-spin h-8 w-8 text-muted-foreground" aria-label="Cargando perfil" />
       </div>
     );
   }
 
-  if (!member) {
+  if (loadError || !member) {
     return (
-      <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3">
-        <p className="text-muted-foreground">Miembro del equipo no encontrado.</p>
-        <Button variant="outline" onClick={() => router.push("/personal")}>
-          <ArrowLeft className="mr-2 h-4 w-4" /> Volver
+      <div role="alert" className="mx-auto flex max-w-md flex-col items-center gap-3 py-16 text-center">
+        <p className="text-sm text-muted-foreground">No se pudo cargar el perfil. Revisa tu conexión e inténtalo de nuevo.</p>
+        <Button variant="outline" onClick={() => { setLoadError(null); setIsLoading(true); setAttempt((a) => a + 1); }}>
+          Reintentar
         </Button>
       </div>
     );
@@ -69,43 +103,30 @@ function StaffProfilePage() {
 
   return (
     <div className="space-y-6">
-      {/* Hero Header */}
-      <div className="relative rounded-2xl overflow-hidden bg-gradient-to-br from-zinc-900 via-zinc-800 to-zinc-900 p-5 sm:p-6 shadow-xl">
-        <div className="absolute inset-0 opacity-10" style={{ backgroundImage: "radial-gradient(circle at 1px 1px, white 1px, transparent 0)", backgroundSize: "20px 20px" }} />
-        <div className="relative flex flex-col sm:flex-row sm:items-center gap-4">
-          <div className="h-16 w-16 rounded-2xl bg-gradient-to-br from-red-600 to-red-800 flex items-center justify-center text-2xl font-black text-white shadow-lg shrink-0">
-            {member.name.charAt(0).toUpperCase()}
-          </div>
-          <div className="flex-1">
-            <div className="flex flex-wrap items-center gap-2 mb-1">
-              <h1 className="text-2xl font-black text-white tracking-tight">{member.name}</h1>
-              <Badge className={cn("text-xs font-bold px-2.5 py-1 border", ROLE_COLORS[member.role] ?? "bg-zinc-600 text-white border-0")}>
-                {member.role}
-              </Badge>
-              {member.isArchived && (
-                <Badge className="text-xs bg-zinc-600 text-zinc-300 border-0">Inactivo</Badge>
-              )}
-            </div>
-            <p className="text-zinc-400 text-sm">Perfil de Empleado · Personal</p>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => router.push("/personal")}
-            className="bg-white/5 border-white/20 text-white hover:bg-white/15 hover:text-white shrink-0"
-          >
-            <ArrowLeft className="mr-1.5 h-4 w-4" /> Volver
-          </Button>
+      <div className="flex flex-col gap-4 rounded-2xl border bg-card p-5 sm:flex-row sm:items-center sm:p-6">
+        <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-muted text-2xl font-black text-foreground">
+          {(member.name?.trim() || "?").charAt(0).toUpperCase()}
         </div>
+        <div className="flex-1">
+          <div className="mb-1 flex flex-wrap items-center gap-2">
+            <h1 className="type-display text-3xl">{member.name || "Sin nombre"}</h1>
+            <RoleBadge role={member.role} />
+            {member.isArchived && <Badge variant="lightGray">Inactivo</Badge>}
+          </div>
+          <p className="text-sm text-muted-foreground">Perfil de empleado · Personal</p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => router.push("/personal")} className="shrink-0">
+          <ArrowLeft className="mr-1.5 h-4 w-4" /> Volver
+        </Button>
       </div>
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="bg-muted/50 p-1.5 rounded-2xl border">
-          <TabsTrigger value="overview" className="rounded-xl gap-2">
+        <TabsList>
+          <TabsTrigger value="overview" className="gap-2">
             <LayoutDashboard className="h-3.5 w-3.5" /> Información
           </TabsTrigger>
-          <TabsTrigger value="docs" className="rounded-xl gap-2">
+          <TabsTrigger value="docs" className="gap-2">
             <FileText className="h-3.5 w-3.5" /> Documentos
           </TabsTrigger>
         </TabsList>
@@ -116,12 +137,12 @@ function StaffProfilePage() {
             <CardContent className="p-6">
               <div className="space-y-3">
                 {infoItems.map(({ icon: Icon, label, value }) => value ? (
-                  <div key={label} className="flex items-center justify-between py-2 border-b border-zinc-100 last:border-0">
+                  <div key={label} className="flex items-center justify-between py-2 border-b border-border last:border-0">
                     <div className="flex items-center gap-2.5 text-muted-foreground">
                       <Icon className="h-4 w-4 shrink-0" />
                       <span className="text-xs">{label}</span>
                     </div>
-                    <span className="text-sm font-semibold text-zinc-800">{value}</span>
+                    <span className="text-sm font-semibold text-foreground">{value}</span>
                   </div>
                 ) : null)}
               </div>

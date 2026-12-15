@@ -1,49 +1,51 @@
 // src/app/(app)/personal/hooks/use-staff-data.ts
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
-import { db } from "@/lib/firebaseClient";
-import { collection, onSnapshot, orderBy, query } from "firebase/firestore";
-import type { User, ServiceRecord } from "@/types";
-
-// ── Hook ──────────────────────────────────────────────────────────────────────
+import { useState, useEffect, useMemo, useCallback } from "react";
+import type { User } from "@/types";
+import { adminService } from "@/lib/services";
 
 interface StaffData {
-  staff: User[];                // All users (non-archived)
+  staff: User[];
   archivedStaff: User[];
-  services: ServiceRecord[];   // For commissions/performance calc
   isLoading: boolean;
+  /** Solo mientras no hay datos: un error pasajero con la lista ya cargada se registra y se conserva la lista. */
+  error: Error | null;
+  retry: () => void;
 }
 
 export function useStaffData(): StaffData {
-  const [staff, setStaff] = useState<User[]>([]);
-  const [services, setServices] = useState<ServiceRecord[]>([]);
-  const [loadCount, setLoadCount] = useState(0);
-
-  const isLoading = loadCount < 2;
-  const done = () => setLoadCount((c) => c + 1);
+  const [users, setUsers] = useState<User[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    const unsubs: (() => void)[] = [];
+    let cancelled = false;
+    const unsub = adminService.onUsersUpdate(
+      (list) => {
+        if (cancelled) return;
+        setUsers(list);
+        setLoaded(true);
+        setError(null);
+      },
+      (err) => {
+        if (!cancelled) setError(err);
+      },
+    );
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [attempt]);
 
-    unsubs.push(onSnapshot(collection(db, "users"), (snap) => {
-      setStaff(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as User)));
-      done();
-    }));
-
-    unsubs.push(onSnapshot(
-      query(collection(db, "serviceRecords"), orderBy("createdAt", "desc")),
-      (snap) => {
-        setServices(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as ServiceRecord)));
-        done();
-      }
-    ));
-
-    return () => unsubs.forEach((u) => u());
+  const retry = useCallback(() => {
+    setError(null);
+    setAttempt((a) => a + 1);
   }, []);
 
-  const activeStaff = useMemo(() => staff.filter((s) => !s.isArchived), [staff]);
-  const archivedStaff = useMemo(() => staff.filter((s) => s.isArchived), [staff]);
+  const staff = useMemo(() => users.filter((u) => !u.isArchived), [users]);
+  const archivedStaff = useMemo(() => users.filter((u) => u.isArchived), [users]);
 
-  return { staff: activeStaff, archivedStaff, services, isLoading };
+  return { staff, archivedStaff, isLoading: !loaded && !error, error: loaded ? null : error, retry };
 }

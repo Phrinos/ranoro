@@ -9,16 +9,14 @@ import {
   updateDoc,
   deleteDoc,
   getDoc,
-  query,
-  orderBy,
-  limit,
-  Timestamp,
   getDocs,
   serverTimestamp,
 } from 'firebase/firestore';
 import { db, auth } from '../firebaseClient';
 import type { User, AppRole, AuditLog, AuditLogAction } from "@/types";
-import { cleanObjectForFirestore, parseDate } from '../forms';
+import { cleanObjectForFirestore } from '../forms';
+import { FIXED_ROLES, fixedRoleFromName, isSuperAdminRole, type FixedRole } from '../roles';
+import { ALL_PERMISSIONS } from '../permissions';
 
 /**
  * Logs an audit trail entry for significant actions.
@@ -57,12 +55,33 @@ export const logAudit = async (
  * @param callback - Function to be called with the array of users on each update.
  * @returns An unsubscribe function.
  */
-const onUsersUpdate = (callback: (users: User[]) => void): (() => void) => {
+const onUsersUpdate = (callback: (users: User[]) => void, onError?: (error: Error) => void): (() => void) => {
     if (!db) return () => {};
     const usersCollection = collection(db, 'users');
     return onSnapshot(usersCollection, (snapshot) => {
         callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as User)));
-    }, (error) => console.error("Error listening to users:", error instanceof Error ? error.message : String(error)));
+    }, (error) => {
+        console.error("Error listening to users:", error instanceof Error ? error.message : String(error));
+        onError?.(error);
+    });
+};
+
+/** Lee `users/{id}` una vez (decide el 404 del detalle); null si no existe. */
+const getUserById = async (userId: string): Promise<User | null> => {
+    if (!db) throw new Error("Database not initialized.");
+    const snap = await getDoc(doc(db, 'users', userId));
+    return snap.exists() ? ({ id: snap.id, ...snap.data() } as User) : null;
+};
+
+/** Escucha `users/{id}` solo para mantenerlo vivo; un documento ausente se informa como null y no decide nada. */
+const onUserUpdate = (userId: string, callback: (user: User | null) => void, onError?: (error: Error) => void): (() => void) => {
+    if (!db) return () => {};
+    return onSnapshot(doc(db, 'users', userId), (snap) => {
+        callback(snap.exists() ? ({ id: snap.id, ...snap.data() } as User) : null);
+    }, (error) => {
+        console.error("Error listening to user:", error instanceof Error ? error.message : String(error));
+        onError?.(error);
+    });
 };
 
 /**
@@ -78,65 +97,68 @@ const onUsersUpdatePromise = async (): Promise<User[]> => {
 
 
 /**
- * Subscribes to real-time updates of the application roles.
- * @param callback - Function to be called with the array of roles on each update.
- * @returns An unsubscribe function.
+ * Escucha `appRoles` en vivo. `meta.fromCache` dice si la lista salió solo de la caché local (sin confirmar con el
+ * servidor). Firestore cancela la escucha tras un error: quien pase `onError` decide si vuelve a suscribirse.
  */
-const onRolesUpdate = (callback: (roles: AppRole[]) => void): (() => void) => {
+const onRolesUpdate = (
+    callback: (roles: AppRole[], meta: { fromCache: boolean }) => void,
+    onError?: (error: Error) => void,
+): (() => void) => {
     if (!db) return () => {};
     const rolesCollection = collection(db, 'appRoles');
-    return onSnapshot(rolesCollection, (snapshot) => {
-        callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as AppRole)));
-    }, (error) => console.error("Error listening to roles:", error instanceof Error ? error.message : String(error)));
+    return onSnapshot(rolesCollection, { includeMetadataChanges: true }, (snapshot) => {
+        callback(
+            snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as AppRole)),
+            { fromCache: snapshot.metadata.fromCache },
+        );
+    }, (error) => {
+        console.error("Error listening to roles:", error instanceof Error ? error.message : String(error));
+        onError?.(error);
+    });
 };
 
-/**
- * Subscribes to real-time updates of audit logs, ordered by date descending.
- * @param callback - Function to be called with the array of logs on each update.
- * @returns An unsubscribe function.
- */
-const onAuditLogsUpdate = (callback: (logs: AuditLog[]) => void, maxDocs = 300): (() => void) => {
-    if (!db) return () => {};
-    const q = query(collection(db, 'auditLogs'), orderBy("createdAt", "desc"), limit(maxDocs));
-    return onSnapshot(q, (snapshot) => {
-        const items = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() } as AuditLog));
-        callback(items);
-    }, (error) => console.error("Error listening to audit logs:", error instanceof Error ? error.message : String(error)));
-};
+export interface SaveUserInput {
+    /** UID de Firebase Auth: el id del documento `users/{uid}`. */
+    id: string;
+    name: string;
+    email: string;
+    role: FixedRole;
+    phone?: string;
+    functions?: string[];
+    monthlySalary?: number;
+    commissionRate?: number;
+    hireDate?: string;
+    signatureDataUrl?: string;
+}
 
 /**
- * Creates or updates a user in Firestore.
- * @param user - The user object to be saved. Can be a partial object for updates.
- * @param adminUser - The administrator performing the action.
- * @returns The saved user object, including its ID.
+ * Crea o actualiza `users/{uid}`. `createdAt` solo se sella al crear; el id no se guarda dentro del documento y la
+ * contraseña nunca llega aquí (el acceso es con Google). Solo acepta los tres roles fijos y a un Superadministrador.
  */
-const saveUser = async (user: Partial<User>, adminUser: User): Promise<User> => {
+const saveUser = async (input: SaveUserInput, isNew: boolean, adminUser: User): Promise<User> => {
     if (!db) throw new Error("Database not initialized.");
-    
-    const { password, _isNew, ...userData } = user as any;
-    const isEditing = _isNew !== undefined ? !_isNew : !!user.id;
+    if (!isSuperAdminRole(adminUser.role)) throw new Error("Solo un Superadministrador puede guardar usuarios.");
+    if (!FIXED_ROLES.includes(input.role)) throw new Error("El rol debe ser Superadministrador, Asesor o Técnico.");
+
+    const { id: userId, ...userData } = input;
     const cleanedData = cleanObjectForFirestore(userData);
+    const userRef = doc(db, 'users', userId);
 
     try {
-        let userId = user.id;
-        
-        // We know it's a new user if it has an ID (from Auth) but it's not being explicitly "edited" historically.
-        // To be safe, if we have an ID we can use setDoc with merge: true to handle both creation and updates beautifully.
-        if (userId) {
-            await setDoc(doc(db, 'users', String(userId)), cleanedData, { merge: true });
+        if (isNew) {
+            await setDoc(userRef, { ...cleanedData, createdAt: serverTimestamp() });
         } else {
-            const newUserRef = await addDoc(collection(db, 'users'), { ...cleanedData, createdAt: serverTimestamp() });
-            userId = newUserRef.id;
+            await setDoc(userRef, cleanedData, { merge: true });
         }
 
-        const description = `${isEditing ? 'Actualizó' : 'Creó'} al usuario "${user.name}" (Email: ${user.email}).`;
-        await logAudit(isEditing ? 'Editar' : 'Crear', description, { entityType: 'Usuario', entityId: String(userId), userId: adminUser.id, userName: adminUser.name });
+        const description = `${isNew ? 'Creó' : 'Actualizó'} al usuario "${input.name}" (Email: ${input.email}).`;
+        await logAudit(isNew ? 'Crear' : 'Editar', description, { entityType: 'Usuario', entityId: userId, userId: adminUser.id, userName: adminUser.name });
 
-        const savedUserDoc = await getDoc(doc(db, 'users', String(userId)));
+        const savedUserDoc = await getDoc(userRef);
         if (!savedUserDoc.exists()) throw new Error("Failed to retrieve saved user.");
-        return { id: String(userId), ...savedUserDoc.data() } as User;
+        return { id: userId, ...savedUserDoc.data() } as User;
     } catch (error) {
-        console.error(`Error saving user ${user.email}:`, error instanceof Error ? error.message : String(error));
+        console.error(`Error saving user ${input.email}:`, error instanceof Error ? error.message : String(error));
         throw new Error(`Failed to save user. ${error instanceof Error ? error.message : ''}`, { cause: error });
     }
 };
@@ -166,76 +188,50 @@ const archiveUser = async (userId: string, archive: boolean, adminUser: User): P
     }
 };
 
-
 /**
- * Creates or updates an application role in Firestore.
- * @param role - The role object to save.
- * @param adminUser - The administrator performing the action.
- * @param roleId - The ID of the role if it's being edited.
- * @returns The saved role object.
+ * Guarda SOLO los permisos de un rol fijo (D26): no crea, renombra ni borra roles. Si el documento del rol no existe
+ * (`roleId` ausente) lo crea con el nombre canónico. Solo guarda ids del catálogo.
  */
-const saveRole = async (role: Omit<AppRole, 'id'>, adminUser: User, roleId?: string): Promise<AppRole> => {
+const saveRolePermissions = async (role: FixedRole, permissions: readonly string[], adminUser: User, roleId?: string): Promise<void> => {
     if (!db) throw new Error("Database not initialized.");
-    const isEditing = !!roleId;
-    const cleanedData = cleanObjectForFirestore(role);
-    
+    if (!isSuperAdminRole(adminUser.role)) throw new Error("Solo un Superadministrador puede cambiar permisos.");
+    if (!FIXED_ROLES.includes(role)) throw new Error("Rol no válido.");
+    if (role === 'Superadministrador') throw new Error("Los permisos del Superadministrador no se editan.");
+
+    const valid = new Set(ALL_PERMISSIONS.map((p) => p.id));
+    const clean = Array.from(new Set(permissions)).filter((id) => valid.has(id));
+
     try {
         let id = roleId;
-        if (isEditing) {
-            await updateDoc(doc(db, 'appRoles', id!), cleanedData);
+        if (roleId) {
+            await updateDoc(doc(db, 'appRoles', roleId), { permissions: clean });
         } else {
-            const newRoleRef = await addDoc(collection(db, 'appRoles'), cleanedData);
-            id = newRoleRef.id;
+            const ref = await addDoc(collection(db, 'appRoles'), { name: role, permissions: clean });
+            id = ref.id;
         }
-
-        const description = `${isEditing ? 'Actualizó el' : 'Creó el'} rol: "${role.name}".`;
-        await logAudit(isEditing ? 'Editar' : 'Crear', description, { entityType: 'Rol', entityId: id!, userId: adminUser.id, userName: adminUser.name });
-        return { id: id!, ...role };
+        await logAudit(roleId ? 'Editar' : 'Crear', `Actualizó los permisos del rol "${role}".`, { entityType: 'Rol', entityId: String(id), userId: adminUser.id, userName: adminUser.name });
     } catch (error) {
-        console.error(`Error saving role ${role.name}:`, error instanceof Error ? error.message : String(error));
+        console.error(`Error saving permissions of ${role}:`, error instanceof Error ? error.message : String(error));
         throw new Error(`Failed to save role. ${error instanceof Error ? error.message : ''}`, { cause: error });
     }
 };
 
-/**
- * Deletes a role from Firestore.
- * @param roleId - The ID of the role to delete.
- * @param adminUser - The administrator performing the action.
- */
+/** Borra un documento de `appRoles` que ya no es un rol fijo; rechaza Superadministrador, Asesor y Técnico. */
 const deleteRole = async (roleId: string, adminUser: User): Promise<void> => {
     if (!db) throw new Error("Database not initialized.");
+    if (!isSuperAdminRole(adminUser.role)) throw new Error("Solo un Superadministrador puede borrar roles.");
     const roleDocRef = doc(db, 'appRoles', roleId);
 
     try {
         const roleDoc = await getDoc(roleDocRef);
         const roleName = roleDoc.exists() ? roleDoc.data().name : `ID ${roleId}`;
+        if (fixedRoleFromName(roleName)) throw new Error("Los roles fijos no se borran.");
 
         await deleteDoc(roleDocRef);
         await logAudit('Eliminar', `Se eliminó el rol "${roleName}".`, { entityType: 'Rol', entityId: roleId, userId: adminUser.id, userName: adminUser.name });
     } catch (error) {
         console.error(`Error deleting role ${roleId}:`, error instanceof Error ? error.message : String(error));
         throw new Error(`Failed to delete role. ${error instanceof Error ? error.message : ''}`, { cause: error });
-    }
-};
-
-/**
- * Updates a user's profile information.
- * @param user - A partial user object containing the fields to update. Must include the user's ID.
- * @returns The updated user object.
- */
-const updateUserProfile = async (user: Partial<User> & { id: string | number }): Promise<User> => {
-    if (!db) throw new Error("Database not initialized.");
-    const { id, ...userData } = user;
-    const userRef = doc(db, 'users', String(id));
-
-    try {
-        await updateDoc(userRef, cleanObjectForFirestore(userData));
-        const updatedDoc = await getDoc(userRef);
-        if (!updatedDoc.exists()) throw new Error("User document disappeared after update.");
-        return { id: String(id), ...updatedDoc.data() } as User;
-    } catch (error) {
-        console.error(`Error updating profile for user ${id}:`, error instanceof Error ? error.message : String(error));
-        throw new Error(`Failed to update profile. ${error instanceof Error ? error.message : ''}`, { cause: error });
     }
 };
 
@@ -247,14 +243,14 @@ const getDocById = async (collectionName: string, id: string): Promise<any> => {
 
 export const adminService = {
     onUsersUpdate,
+    getUserById,
+    onUserUpdate,
     onUsersUpdatePromise,
     onRolesUpdate,
-    onAuditLogsUpdate,
     saveUser,
     archiveUser,
-    saveRole,
+    saveRolePermissions,
     deleteRole,
-    updateUserProfile,
     logAudit,
     getDocById,
 };

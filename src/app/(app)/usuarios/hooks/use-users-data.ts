@@ -1,38 +1,58 @@
-// src/app/(app)/usuarios/hooks/use-users-data.ts
 "use client";
 
-import { useState, useEffect } from "react";
-import { db } from "@/lib/firebaseClient";
-import { collection, onSnapshot } from "firebase/firestore";
+import { useState, useEffect, useCallback } from "react";
 import type { User as AppUser, AppRole } from "@/types";
 import { adminService } from "@/lib/services";
+import { useRolesState } from "@/lib/contexts/roles-context";
 
 interface UsersData {
   users: AppUser[];
   roles: AppRole[];
+  rolesLoaded: boolean;
   isLoading: boolean;
+  /** Solo mientras no hay datos: un error pasajero con la lista ya cargada se registra y se conserva la lista. */
+  error: Error | null;
+  retry: () => void;
 }
 
 export function useUsersData(): UsersData {
+  const { roles, loaded: rolesLoaded, retry: retryRoles } = useRolesState();
   const [users, setUsers] = useState<AppUser[]>([]);
-  const [roles, setRoles] = useState<AppRole[]>([]);
-  const [loadCount, setLoadCount] = useState(0);
-
-  const isLoading = loadCount < 2;
-  const done = () => setLoadCount((c) => c + 1);
+  const [usersLoaded, setUsersLoaded] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    const unsubs: (() => void)[] = [];
+    let cancelled = false;
+    const unsub = adminService.onUsersUpdate(
+      (list) => {
+        if (cancelled) return;
+        setUsers(list);
+        setUsersLoaded(true);
+        setError(null);
+      },
+      (err) => {
+        if (!cancelled) setError(err);
+      },
+    );
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [attempt]);
 
-    unsubs.push(onSnapshot(collection(db, "users"), (snap) => {
-      setUsers(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as AppUser)));
-      done();
-    }));
+  const retry = useCallback(() => {
+    setError(null);
+    setAttempt((a) => a + 1);
+    retryRoles();
+  }, [retryRoles]);
 
-    unsubs.push(adminService.onRolesUpdate((r) => { setRoles(r); done(); }));
-
-    return () => unsubs.forEach((u) => u());
-  }, []);
-
-  return { users, roles, isLoading };
+  return {
+    users,
+    roles,
+    rolesLoaded,
+    isLoading: !usersLoaded && !error,
+    error: usersLoaded ? null : error,
+    retry,
+  };
 }

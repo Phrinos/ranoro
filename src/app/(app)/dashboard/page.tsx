@@ -20,6 +20,7 @@ import { toZonedTime } from 'date-fns-tz';
 import { isActiveOnDay } from '@/lib/services/service-search.service';
 import { mxDayKey } from '@/lib/date-mx';
 import { DashboardCharts } from './components/DashboardCharts';
+import { RequirePermission } from '@/components/auth/RequirePermission';
 
 const TZ = "America/Mexico_City";
 
@@ -47,7 +48,7 @@ const sumPaymentsBetween = (
   }, 0);
 };
 
-export default function DashboardPage() {
+function DashboardContent() {
   const { currentUser } = useAuthContext();
   const { toast } = useToast();
   const isSuperAdmin = currentUser?.role === 'Superadministrador';
@@ -296,5 +297,14 @@ export default function DashboardPage() {
 
       </div>
     </>
+  );
+}
+
+// El tablero muestra cifras de dinero (FIN-07): solo con finances:view. Quien no lo tiene (el Técnico) va a su inicio.
+export default function DashboardPage() {
+  return (
+    <RequirePermission permission="finances:view" redirectToHome>
+      <DashboardContent />
+    </RequirePermission>
   );
 }

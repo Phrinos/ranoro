@@ -3,6 +3,7 @@
 
 import { WORKSHOP_DEFAULTS, toTicketSettings, type TicketSettings } from '@/lib/workshop/config';
 
+// Clave vieja del perfil en localStorage (AUTH-16): ya no se escribe; useAuth la borra al arrancar y al salir.
 export const AUTH_USER_LOCALSTORAGE_KEY = 'authUser';
 
 // =======================================
@@ -10,15 +11,3 @@ export const AUTH_USER_LOCALSTORAGE_KEY = 'authUser';
 // =======================================
 // Derivado de BUSINESS (src/lib/constants/business.ts); lo editable vive en workshopConfig/main.
 export const defaultTicketSettings: TicketSettings = toTicketSettings(WORKSHOP_DEFAULTS);
-
-// =======================================
-// ===     FALLBACK USER (dev only)    ===
-// =======================================
-import type { User } from '@/types';
-export const defaultSuperAdmin: User = {
-  id: "superadmin",
-  name: "Super Admin",
-  email: "admin@example.com",
-  role: "Superadministrador",
-  isArchived: false,
-};

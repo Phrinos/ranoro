@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { signInWithEmailAndPassword } from "firebase/auth";
 import { Loader2 } from "lucide-react";
 import { auth } from "@/lib/firebaseClient";
+import { signInErrorDestination } from "@/lib/auth/login-redirect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,6 +31,11 @@ export function EmulatorLoginForm({ onSignedIn }: EmulatorLoginFormProps) {
       onSignedIn();
     } catch (err) {
       console.error("[Emulador] Error al iniciar sesión", err);
+      const denied = signInErrorDestination(err);
+      if (denied) {
+        window.location.assign(denied);
+        return;
+      }
       setError("Correo o contraseña incorrectos en el emulador.");
       setIsSubmitting(false);
     }

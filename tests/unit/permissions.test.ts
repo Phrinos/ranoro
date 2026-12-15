@@ -98,7 +98,7 @@ describe('ids de permiso usados en src/', () => {
     const list = readFileSync('src/app/(app)/vehiculos/page.tsx', 'utf8');
     expect(list).toMatch(/<RequirePermission permission=\{VEHICLE_PAGE_PERMISSIONS\}>/);
     expect(list).toMatch(/vehicleAccess\(userPermissions\)/);
-    const sidebar = readFileSync('src/components/layout/app-sidebar.tsx', 'utf8');
-    expect(sidebar).toMatch(/path: '\/vehiculos',[^\n]*permissions: \['vehicles:view', 'vehicles:manage'\]/);
+    const menu = readFileSync('src/lib/navigation.ts', 'utf8');
+    expect(menu).toMatch(/href: '\/vehiculos',[^\n]*permissions: \['vehicles:view', 'vehicles:manage'\]/);
   });
 });

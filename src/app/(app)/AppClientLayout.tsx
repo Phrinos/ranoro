@@ -1,7 +1,7 @@
 "use client";
 
 import { withSuspense } from "@/lib/withSuspense";
-import { useRouter, usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import React, { useEffect, type PropsWithChildren } from "react";
 import dynamic from "next/dynamic";
 import { Loader2 } from "lucide-react";
@@ -10,33 +10,37 @@ import { Toaster } from "@/components/ui/toaster";
 import { RolesProvider } from "@/lib/contexts/roles-context";
 import { AuthProvider, useAuthContext } from "@/lib/contexts/auth-context";
 
-const AppTopNav = dynamic(
-  () => import("@/components/layout/app-sidebar").then((m) => m.AppTopNav),
-  { ssr: false, loading: () => <div className="h-14 w-full border-b bg-background" /> }
+const AppSidebar = dynamic(
+  () => import("@/components/layout/app-sidebar").then((m) => m.AppSidebar),
+  {
+    ssr: false,
+    loading: () => (
+      <>
+        <div className="hidden h-screen w-sidebar shrink-0 border-r border-sidebar-border bg-sidebar lg:block" />
+        <div className="h-14 border-b border-sidebar-border bg-sidebar lg:hidden" />
+      </>
+    ),
+  },
 );
 
 function AppClientLayoutContent({ children }: PropsWithChildren) {
   const { currentUser, isLoading, handleLogout } = useAuthContext();
-  const router = useRouter();
   const pathname = usePathname();
   const search = useSearchParams();
 
   useEffect(() => {
     if (!isLoading && !currentUser) {
       const next = `${pathname}${search?.toString() ? `?${search.toString()}` : ""}`;
-      router.replace(`/login?next=${encodeURIComponent(next)}`);
+      // Recarga completa: si otra pestaña cerró la sesión, su borrado de caché ya terminó esta instancia de Firestore.
+      window.location.replace(`/login?next=${encodeURIComponent(next)}`);
     }
-  }, [isLoading, currentUser, router, pathname, search]);
+  }, [isLoading, currentUser, pathname, search]);
 
   if (isLoading || !currentUser) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-background">
-        <div className="flex items-center">
-          <Loader2 className="h-6 w-6 animate-spin" />
-          <span className="ml-3 text-lg text-muted-foreground">
-            Verificando sesión...
-          </span>
-        </div>
+      <div className="flex h-screen w-screen items-center justify-center bg-background" role="status" aria-live="polite">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" />
+        <span className="ml-3 text-lg text-muted-foreground">Verificando sesión…</span>
       </div>
     );
   }
@@ -44,9 +48,9 @@ function AppClientLayoutContent({ children }: PropsWithChildren) {
   return (
     <RolesProvider>
       <ThemeProvider defaultTheme="light" enableSystem={false}>
-        <div className="flex min-h-screen flex-col bg-background">
-          <AppTopNav currentUser={currentUser} onLogout={handleLogout} />
-          <main id="content" className="flex-1">
+        <div className="min-h-screen bg-background lg:flex">
+          <AppSidebar currentUser={currentUser} onLogout={handleLogout} />
+          <main id="content" className="min-w-0 flex-1">
             <div className="p-4 pt-6 md:p-6 lg:p-8">{children}</div>
           </main>
           <Toaster />

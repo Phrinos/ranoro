@@ -2,34 +2,24 @@
 
 import React, { useState, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import type { ServiceRecord, User } from '@/types';
-import { format, startOfMonth, endOfMonth, isWithinInterval, isValid, parseISO } from "date-fns";
-import { es } from 'date-fns/locale';
-import { formatCurrency, capitalizeWords } from "@/lib/utils";
-import { User as UserIcon, Wrench, DollarSign, Wallet } from 'lucide-react';
-import { parseDate } from '@/lib/forms';
-import { Badge } from "@/components/ui/badge";
+import type { User } from '@/types';
+import { formatCurrency } from "@/lib/utils";
+import { Loader2, User as UserIcon, Wrench, DollarSign, Wallet } from 'lucide-react';
+import { RoleBadge } from '@/app/(app)/usuarios/components/role-badge';
+import { monthOptions as buildMonthOptions, mxMonthKey } from '@/lib/date-mx';
+import type { DocWithId } from '@/lib/services/range-query';
+import { useCommissionServices } from '../hooks/use-commission-services';
 
 const toNumber = (v: unknown) => {
-  const n = typeof v === 'string' ? Number(v) : (Number(v) as number);
+  const n = Number(v);
   return Number.isFinite(n) ? n : 0;
 };
 
-const getServiceDate = (s: ServiceRecord) => {
-  return (
-    parseDate((s as any).deliveryDateTime) ||
-    parseDate((s as any).completedAt) ||
-    parseDate((s as any).createdAt) ||
-    (typeof (s as any).date === 'string' ? parseISO((s as any).date) : undefined)
-  );
-};
+const asText = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 
-const getServiceTotal = (s: ServiceRecord) => {
-  return toNumber((s as any).total ?? (s as any).totalCost ?? (s as any).grandTotal);
-};
-
-const shouldCount = (s: ServiceRecord) => s.status === 'Entregado';
+const getServiceTotal = (s: DocWithId) => toNumber(s.total ?? s.totalCost ?? s.grandTotal);
 
 const normalizeText = (s?: string) =>
   (s ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -43,46 +33,17 @@ const matchByIdOrName = (user: User, id?: string | null, name?: string | null) =
   return false;
 };
 
-const getRoleBadgeVariant = (role: string): "default" | "secondary" | "outline-solid" => {
-  const lowerCaseRole = (role || '').toLowerCase();
-  if (lowerCaseRole.includes('asesor')) return 'default';
-  if (lowerCaseRole.includes('tecnico') || lowerCaseRole.includes('técnico')) return 'secondary';
-  return 'outline-solid';
-};
-
-const generateMonthOptions = () => {
-  const options: { value: string; label: string }[] = [];
-  const today = new Date();
-  for (let i = 0; i < 12; i++) {
-    const date = new Date(today.getFullYear(), today.getMonth() - i, 1);
-    const value = format(date, 'yyyy-MM');
-    const label = capitalizeWords(format(date, 'MMMM yyyy', { locale: es }));
-    options.push({ value, label });
-  }
-  return options;
-};
-
 interface ComisionesContentProps {
-  allServices: ServiceRecord[];
   allUsers: User[];
 }
 
-export default function ComisionesContent({ allServices, allUsers }: ComisionesContentProps) {
-  const monthOptions = useMemo(() => generateMonthOptions(), []);
-  const [selectedMonth, setSelectedMonth] = useState<string>(monthOptions[0]?.value || '');
+export default function ComisionesContent({ allUsers }: ComisionesContentProps) {
+  const monthOptions = useMemo(() => buildMonthOptions(12), []);
+  const [selectedMonth, setSelectedMonth] = useState<string>(() => mxMonthKey());
+  const { services, isLoading, error, retry } = useCommissionServices(selectedMonth);
 
   const performanceData = useMemo(() => {
-    if (!selectedMonth || allUsers.length === 0) return [];
-
-    const [year, month] = selectedMonth.split('-').map(Number);
-    const startDate = startOfMonth(new Date(year, month - 1));
-    const endDate = endOfMonth(startDate);
-    const interval = { start: startDate, end: endDate };
-
-    const completedServicesInRange = (allServices || []).filter(s => {
-      const d = getServiceDate(s);
-      return d && isValid(d) && isWithinInterval(d, interval) && shouldCount(s);
-    });
+    if (allUsers.length === 0) return [];
 
     const activeUsers = allUsers.filter((u) => !u.isArchived);
 
@@ -93,13 +54,13 @@ export default function ComisionesContent({ allServices, allUsers }: ComisionesC
         const commissionRate = user.commissionRate || 0;
         const countedServiceIds = new Set<string>();
 
-        for (const service of completedServicesInRange) {
-          const sid = (service as any).id ?? '';
+        for (const service of services) {
+          const sid = service.id;
           if (!sid || countedServiceIds.has(sid)) continue;
 
           const serviceTotal = getServiceTotal(service);
-          const isAdvisor = matchByIdOrName(user, (service as any).serviceAdvisorId, (service as any).serviceAdvisorName);
-          const isTechnician = matchByIdOrName(user, (service as any).technicianId, (service as any).technicianName);
+          const isAdvisor = matchByIdOrName(user, asText(service.serviceAdvisorId), asText(service.serviceAdvisorName));
+          const isTechnician = matchByIdOrName(user, asText(service.technicianId), asText(service.technicianName));
 
           if (isAdvisor || isTechnician) {
             generatedRevenue += serviceTotal;
@@ -115,7 +76,7 @@ export default function ComisionesContent({ allServices, allUsers }: ComisionesC
         return {
           id: user.id,
           name: user.name,
-          role: user.role || 'Personal',
+          role: user.role,
           servicesCount,
           baseSalary,
           generatedRevenue,
@@ -126,7 +87,7 @@ export default function ComisionesContent({ allServices, allUsers }: ComisionesC
       })
       .filter(p => p.servicesCount > 0 || p.baseSalary > 0)
       .sort((a, b) => b.totalSalary - a.totalSalary);
-  }, [selectedMonth, allServices, allUsers]);
+  }, [services, allUsers]);
 
   return (
     <div className="space-y-8 animate-in fade-in zoom-in-95 duration-200">
@@ -152,9 +113,18 @@ export default function ComisionesContent({ allServices, allUsers }: ComisionesC
           </div>
         </CardHeader>
         <CardContent className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
-          {performanceData.length > 0 ? performanceData.map(person => (
-            <Card key={person.id} className="shadow-xs overflow-hidden border-border/50">
-              <CardHeader className="pb-3 border-b border-border/50 bg-muted/20">
+          {error ? (
+            <div role="alert" className="flex flex-col items-center gap-3 rounded-xl border bg-muted p-8 text-center sm:col-span-2 xl:col-span-3">
+              <p className="text-sm text-muted-foreground">No se pudieron cargar las órdenes del mes. Las comisiones no se muestran para no dar cifras incompletas.</p>
+              <Button variant="outline" onClick={retry}>Reintentar</Button>
+            </div>
+          ) : isLoading ? (
+            <div className="flex h-32 items-center justify-center sm:col-span-2 xl:col-span-3">
+              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Cargando comisiones" />
+            </div>
+          ) : performanceData.length > 0 ? performanceData.map(person => (
+            <Card key={person.id} className="shadow-xs overflow-hidden border-border">
+              <CardHeader className="pb-3 border-b border-border bg-muted">
                 <div className="flex justify-between items-start gap-2">
                   <CardTitle className="text-lg flex items-center gap-2">
                     <UserIcon className="h-5 w-5 text-muted-foreground" />
@@ -162,7 +132,7 @@ export default function ComisionesContent({ allServices, allUsers }: ComisionesC
                   </CardTitle>
                 </div>
                 <div className="pt-1">
-                  <Badge variant={getRoleBadgeVariant(person.role)}>{person.role}</Badge>
+                  <RoleBadge role={person.role} />
                 </div>
               </CardHeader>
               <CardContent className="space-y-3 pt-4 text-sm">
@@ -174,24 +144,24 @@ export default function ComisionesContent({ allServices, allUsers }: ComisionesC
                   <span className="flex items-center gap-2"><DollarSign className="h-4 w-4" /> Ingreso Generado</span>
                   <span className="font-semibold text-foreground">{formatCurrency(person.generatedRevenue)}</span>
                 </div>
-                <div className="border-t border-border/50 pt-3 mt-2 space-y-2">
+                <div className="border-t border-border pt-3 mt-2 space-y-2">
                   <div className="flex justify-between items-center text-muted-foreground">
                     <span>Sueldo base</span>
                     <span className="font-semibold text-foreground">{formatCurrency(person.baseSalary)}</span>
                   </div>
                   <div className="flex justify-between items-center text-muted-foreground">
                     <span>Comisión ({person.commissionRate}%)</span>
-                    <span className="font-semibold text-emerald-600 dark:text-emerald-500">{formatCurrency(person.commission)}</span>
+                    <span className="font-semibold text-success">{formatCurrency(person.commission)}</span>
                   </div>
                 </div>
-                <div className="flex justify-between items-center border-t border-border pt-3 mt-2 font-bold bg-muted/10 p-2 rounded-lg">
+                <div className="flex justify-between items-center border-t border-border pt-3 mt-2 font-bold bg-muted p-2 rounded-lg">
                   <span className="text-foreground flex items-center gap-2"><Wallet className="h-4 w-4" /> Total a Pagar</span>
                   <span className="text-lg text-primary">{formatCurrency(person.totalSalary)}</span>
                 </div>
               </CardContent>
             </Card>
           )) : (
-            <div className="sm:col-span-2 xl:col-span-3 text-center text-muted-foreground p-8 border rounded-xl bg-muted/20">
+            <div className="sm:col-span-2 xl:col-span-3 text-center text-muted-foreground p-8 border rounded-xl bg-muted">
               No hay registros de comisiones o participación en este mes.
             </div>
           )}

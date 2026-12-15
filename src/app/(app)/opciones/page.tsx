@@ -2,7 +2,7 @@
 
 import { withSuspense } from "@/lib/withSuspense";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
-import { Suspense, lazy, useState, useMemo } from "react";
+import { Suspense, lazy, useMemo } from "react";
 import { Loader2, Settings, Building, Wrench } from "lucide-react";
 import { TabbedPageLayout } from "@/components/layout/tabbed-page-layout";
 import { RequirePermission } from "@/components/auth/RequirePermission";
@@ -23,8 +23,6 @@ function PageInner() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const activeTabQuery = searchParams.get("tab");
-  const [activeTab, setActiveTab] = useState(activeTabQuery || "taller");
   const { isLoading } = useAuthContext();
   const userPermissions = usePermissions();
 
@@ -57,6 +55,13 @@ function PageInner() {
     [availableTabs]
   );
 
+  // La pestaña sale de la URL (CAT-28): un enlace a otra pestaña funciona aunque ya estés en /opciones, y una pestaña
+  // que no existe o no está permitida cae en la primera disponible.
+  const requestedTab = searchParams.get("tab");
+  const activeTab = availableTabs.some((tab) => tab.value === requestedTab)
+    ? (requestedTab as string)
+    : (availableTabs[0]?.value ?? "taller");
+
   if (isLoading) {
     return (
       <div className="flex justify-center items-center h-[50vh]">
@@ -72,10 +77,7 @@ function PageInner() {
         title="Opciones y Configuración"
         description="Administra la información del taller, formato de tickets y herramientas de mantenimiento."
         activeTab={activeTab}
-        onTabChange={(val) => {
-          setActiveTab(val);
-          router.replace(`${pathname}?tab=${val}`, { scroll: false });
-        }}
+        onTabChange={(val) => router.replace(`${pathname}?tab=${val}`, { scroll: false })}
         tabs={tabConfigs}
       />
     </RequirePermission>

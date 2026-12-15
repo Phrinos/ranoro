@@ -89,18 +89,7 @@ export const PERMISSION_GROUPS = [
     groupName: "Administración del Sistema",
     permissions: [
       { id: 'admin:manage_users_roles', label: 'Gestionar Usuarios, Roles y Permisos' },
-      { id: 'admin:view_audit',         label: 'Consultar Bitácora de Auditoría' },
       { id: 'admin:settings',           label: 'Modificar Configuración General del Taller' },
-    ]
-  },
-
-  // ── MÓDULO REPORTES ───────────────────────────────────────────
-  {
-    groupName: "Reportes y Análisis",
-    permissions: [
-      { id: 'reports:view',         label: 'Ver Reportes Generales del Taller' },
-      { id: 'reports:export',       label: 'Exportar Reportes a CSV / Excel' },
-      { id: 'reports:view_payroll', label: 'Ver Reporte de Comisiones y Nómina' },
     ]
   },
 ];

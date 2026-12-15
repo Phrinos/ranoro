@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useCallback, useState } from "react";
 import type { UseFormReturn } from "react-hook-form";
+import { registerLeaveGuard } from "@/lib/leave-guard";
 
 export type AutosaveStatus = "idle" | "saving" | "saved" | "error" | "unsaved" | "blocked";
 
@@ -151,6 +152,12 @@ export function useAutosave<T extends Record<string, any>>({
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [enabled, hasUnsavedChanges, performSave]);
+
+  // El menú pregunta antes de navegar mientras haya cambios pendientes (la navegación interna no dispara beforeunload).
+  useEffect(() => {
+    if (!enabled || !hasUnsavedChanges) return;
+    return registerLeaveGuard(() => true);
+  }, [enabled, hasUnsavedChanges]);
 
   return {
     status,

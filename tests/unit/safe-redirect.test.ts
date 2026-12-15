@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_AFTER_LOGIN, getSafeRedirectPath } from '@/lib/safe-redirect';
+import { DEFAULT_AFTER_LOGIN, getSafeRedirectPath } from '@/lib/auth/login-redirect';
 
 describe('getSafeRedirectPath (AUTH-V04)', () => {
   it.each([

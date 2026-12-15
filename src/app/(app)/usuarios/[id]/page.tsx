@@ -1,165 +1,261 @@
 // src/app/(app)/usuarios/[id]/page.tsx
 "use client";
 
-/**
- * /usuarios/[id] — User detail / editor page
- * 
- * Reuses the exact UserForm component from personal-old but:
- * - Routes back to /usuarios instead of /personal?tab=usuarios
- * - Is the canonical location for system user management
- */
-
-import React, { useState, useEffect, useMemo } from "react";
-import { useRouter, useParams } from "next/navigation";
+import React, { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
+import dynamic from "next/dynamic";
+import { useRouter, useParams, notFound } from "next/navigation";
+import { Loader2, ArrowLeft, Archive, ArchiveRestore } from "lucide-react";
 import { adminService } from "@/lib/services";
-import type { User as AppUser, AppRole } from "@/types";
+import type { User as AppUser } from "@/types";
 import type { UserFormValues } from "@/schemas/user-form-schema";
 import { useToast } from "@/hooks/use-toast";
+import { useAuthContext } from "@/lib/contexts/auth-context";
 import { syncFirebaseAuthUser, setUserArchivedAuthAction } from "@/app/(app)/usuarios/actions";
 import { RequirePermission } from "@/components/auth/RequirePermission";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { getIdTokenOrThrow } from "@/lib/client-auth";
-import { Loader2, ArrowLeft, Archive, ArchiveRestore } from "lucide-react";
+import { isSuperAdminRole, ruleRoleOf } from "@/lib/roles";
 import { Button } from "@/components/ui/button";
-import { AUTH_USER_LOCALSTORAGE_KEY } from "@/lib/constants/app";
-import dynamic from "next/dynamic";
-import Link from "next/link";
+import { guardUserChange } from "../lib/user-rules";
 
 const UserForm = dynamic(
   () => import("@/app/(app)/usuarios/components/user-form").then((m) => ({ default: m.UserForm })),
-  { ssr: false, loading: () => <div className="flex h-32 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin" /></div> }
+  { ssr: false, loading: () => <div className="flex h-32 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin" /></div> },
 );
 
 function UsuarioDetailPageInner() {
   const router = useRouter();
   const params = useParams();
   const { toast } = useToast();
+  const { currentUser } = useAuthContext();
 
   const idParam = decodeURIComponent((params?.id as string) ?? "");
   const isNew = idParam === "nuevo";
+  const canManage = isSuperAdminRole(currentUser?.role);
 
-  const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
   const [targetUser, setTargetUser] = useState<AppUser | null>(null);
-  const [allRoles, setAllRoles] = useState<AppRole[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(!isNew);
+  const [missing, setMissing] = useState(false);
+  const [loadError, setLoadError] = useState<Error | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [isSaving, setIsSaving] = useState(false);
+  const [confirmArchive, setConfirmArchive] = useState(false);
 
   useEffect(() => {
-    const authStr = localStorage.getItem(AUTH_USER_LOCALSTORAGE_KEY);
-    if (authStr) { try { setCurrentUser(JSON.parse(authStr)); } catch { /* ignore */ } }
+    if (isNew || !idParam) return;
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
 
-    const unsubs: (() => void)[] = [];
-
-    unsubs.push(adminService.onRolesUpdate((roles) => { setAllRoles(roles); }));
-
-    if (!isNew && idParam) {
-      unsubs.push(adminService.onUsersUpdate((users) => {
-        const found = users.find((u) => u.id === idParam);
-        if (found) setTargetUser(found);
+    adminService.getUserById(idParam).then(
+      (user) => {
+        if (cancelled) return;
+        if (!user) {
+          setMissing(true);
+          setIsLoading(false);
+          return;
+        }
+        setTargetUser(user);
+        setLoadError(null);
         setIsLoading(false);
-      }));
-    } else {
-      setTargetUser(null);
-      setIsLoading(false);
-    }
+        unsub = adminService.onUserUpdate(
+          idParam,
+          (live) => {
+            if (!cancelled && live) setTargetUser(live);
+          },
+          (err) => console.warn("[usuarios/detalle] el listener falló; se conservan los datos:", err.message),
+        );
+      },
+      (err: Error) => {
+        if (cancelled) return;
+        setLoadError(err);
+        setIsLoading(false);
+      },
+    );
 
-    return () => unsubs.forEach((u) => u());
-  }, [idParam, isNew]);
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
+  }, [idParam, isNew, attempt]);
 
-  const assignableRoles = useMemo(() => {
-    if (currentUser?.role === "Superadministrador") return allRoles;
-    if (currentUser?.role === "Admin") return allRoles.filter((r) => r.name !== "Superadministrador");
-    return [];
-  }, [currentUser, allRoles]);
+  const retry = useCallback(() => {
+    setLoadError(null);
+    setIsLoading(true);
+    setAttempt((a) => a + 1);
+  }, []);
+
+  if (missing) notFound();
+
+  const isSelf = !isNew && targetUser?.id === currentUser?.id;
 
   const onSubmit = async (values: UserFormValues) => {
-    if (!currentUser) return;
+    if (isSaving) return;
+    if (!currentUser || !isSuperAdminRole(currentUser.role)) {
+      toast({ title: "Sin permiso", description: "Solo el Superadministrador guarda usuarios.", variant: "destructive" });
+      return;
+    }
+    setIsSaving(true);
     try {
+      if (!isNew && targetUser && values.role !== ruleRoleOf(targetUser.role)) {
+        const reason = guardUserChange({
+          actorId: currentUser.id,
+          target: targetUser,
+          users: await adminService.onUsersUpdatePromise(),
+          change: { kind: "role", role: values.role },
+        });
+        if (reason) {
+          toast({ title: "No se puede cambiar el rol", description: reason, variant: "destructive" });
+          setIsSaving(false);
+          return;
+        }
+      }
+
       const idToken = await getIdTokenOrThrow();
-      const authUserId = await syncFirebaseAuthUser({
+      const synced = await syncFirebaseAuthUser({
         idToken,
         id: isNew ? undefined : targetUser?.id,
         email: values.email,
         name: values.name,
-        password: values.password,
-      });
-
-      const userData: Partial<AppUser> & { password?: string; _isNew?: boolean } = {
-        id: targetUser?.id || authUserId,
         role: values.role,
-        name: values.name,
-        email: values.email,
-        password: values.password,
-        phone: values.phone,
-        isArchived: values.isArchived ?? false,
-        functions: values.functions ?? [],
-        monthlySalary: values.monthlySalary,
-        commissionRate: values.commissionRate,
-        hireDate: values.hireDate ? values.hireDate.toISOString() : undefined,
-        signatureDataUrl: values.signatureDataUrl,
-        _isNew: isNew,
-      };
+      });
+      if (!synced.ok) {
+        toast({ title: "No se pudo guardar", description: synced.error, variant: "destructive" });
+        setIsSaving(false);
+        return;
+      }
 
-      await adminService.saveUser(userData as any, currentUser);
-      toast({ title: `Usuario ${isNew ? "creado" : "actualizado"}` });
+      await adminService.saveUser(
+        {
+          id: synced.uid,
+          name: values.name,
+          email: values.email.trim(),
+          role: values.role,
+          phone: values.phone,
+          functions: values.functions ?? [],
+          monthlySalary: values.monthlySalary,
+          commissionRate: values.commissionRate,
+          hireDate: values.hireDate ? values.hireDate.toISOString() : undefined,
+          signatureDataUrl: values.signatureDataUrl,
+        },
+        isNew,
+        currentUser,
+      );
+      toast({ title: isNew ? "Usuario creado" : "Usuario actualizado" });
       router.push("/usuarios");
-    } catch (error: any) {
-      toast({ title: "Error al guardar", description: error.message, variant: "destructive" });
+    } catch (error) {
+      toast({ title: "Error al guardar", description: error instanceof Error ? error.message : undefined, variant: "destructive" });
+      setIsSaving(false);
     }
   };
 
   const handleArchive = async (archive: boolean) => {
-    if (!currentUser || !targetUser?.id) return;
+    if (isSaving || !targetUser) return;
+    if (!currentUser || !isSuperAdminRole(currentUser.role)) {
+      toast({ title: "Sin permiso", description: "Solo el Superadministrador archiva usuarios.", variant: "destructive" });
+      return;
+    }
+    setIsSaving(true);
     try {
+      if (archive) {
+        const reason = guardUserChange({
+          actorId: currentUser.id,
+          target: targetUser,
+          users: await adminService.onUsersUpdatePromise(),
+          change: { kind: "archive" },
+        });
+        if (reason) {
+          toast({ title: "No se puede archivar", description: reason, variant: "destructive" });
+          setIsSaving(false);
+          return;
+        }
+      }
       const idToken = await getIdTokenOrThrow();
-      await setUserArchivedAuthAction({ idToken, userId: targetUser.id, archived: archive });
+      const authResult = await setUserArchivedAuthAction({ idToken, userId: targetUser.id, archived: archive });
+      if (!authResult.success) {
+        toast({ title: "No se puede archivar", description: authResult.error, variant: "destructive" });
+        setIsSaving(false);
+        return;
+      }
       await adminService.archiveUser(targetUser.id, archive, currentUser);
       toast({ title: archive ? "Usuario archivado" : "Usuario restaurado" });
       router.push("/usuarios");
-    } catch (error: any) {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
+    } catch (error) {
+      toast({ title: "Error", description: error instanceof Error ? error.message : undefined, variant: "destructive" });
+      setIsSaving(false);
     }
   };
 
   if (isLoading) {
-    return <div className="flex justify-center items-center h-64"><Loader2 className="h-8 w-8 animate-spin" /></div>;
+    return <div className="flex h-64 items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" aria-label="Cargando usuario" /></div>;
+  }
+
+  if (loadError) {
+    return (
+      <div role="alert" className="mx-auto flex max-w-md flex-col items-center gap-3 py-16 text-center">
+        <p className="text-sm text-muted-foreground">No se pudo cargar el usuario. Revisa tu conexión e inténtalo de nuevo.</p>
+        <Button variant="outline" onClick={retry}>Reintentar</Button>
+      </div>
+    );
   }
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="mb-6 pl-4 border-l-[3px] border-primary">
-        <Link href="/usuarios" className="text-sm text-muted-foreground hover:text-foreground flex items-center gap-1 mb-2 transition-colors w-fit">
-          <ArrowLeft className="h-4 w-4" /> Volver a Usuarios
+    <div className="mx-auto max-w-3xl space-y-6">
+      <div>
+        <Link href="/usuarios" className="mb-2 flex w-fit items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground">
+          <ArrowLeft className="h-4 w-4" /> Volver a usuarios
         </Link>
-        <h1 className="text-2xl font-black">{isNew ? "Nuevo Usuario" : "Editar Usuario"}</h1>
-        <p className="text-muted-foreground text-sm mt-0.5">
-          {isNew ? "Crea un nuevo acceso al sistema." : "Ajusta los permisos y rol del usuario."}
+        <h1 className="type-display text-3xl">{isNew ? "Nuevo usuario" : "Editar usuario"}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {isNew
+            ? "Crea un acceso al sistema. Entra con la cuenta de Google de este correo."
+            : canManage
+              ? "Ajusta los datos y el rol. El acceso es con Google: aquí no se cambia contraseña."
+              : "Solo el Superadministrador puede modificar usuarios."}
         </p>
       </div>
 
-      {/* Archive actions */}
-      {!isNew && targetUser && (
-        <div className="flex justify-between items-center">
-          <Button variant={targetUser.isArchived ? "secondary" : "outline-solid"} onClick={() => handleArchive(!targetUser.isArchived)}>
-            {targetUser.isArchived ? <><ArchiveRestore className="mr-2 h-4 w-4" />Restaurar</> : <><Archive className="mr-2 h-4 w-4" />Archivar</>}
+      {canManage && (
+        <div className="flex items-center justify-between">
+          {!isNew && targetUser ? (
+            targetUser.isArchived ? (
+              <Button variant="secondary" disabled={isSaving} onClick={() => handleArchive(false)}>
+                <ArchiveRestore className="mr-2 h-4 w-4" />Restaurar
+              </Button>
+            ) : (
+              <Button variant="outline" disabled={isSaving || isSelf} onClick={() => setConfirmArchive(true)}>
+                <Archive className="mr-2 h-4 w-4" />Archivar
+              </Button>
+            )
+          ) : <span />}
+          <Button type="submit" form="user-detail-form" disabled={isSaving}>
+            {isSaving ? "Guardando…" : isNew ? "Crear usuario" : "Guardar cambios"}
           </Button>
-          <Button type="submit" form="user-detail-form">Guardar Cambios</Button>
         </div>
       )}
-      {isNew && (
-        <div className="flex justify-end">
-          <Button type="submit" form="user-detail-form">Crear Usuario</Button>
-        </div>
+      {isSelf && canManage && (
+        <p className="text-xs text-subtle-foreground">No puedes archivarte ni quitarte el rol de Superadministrador a ti mismo.</p>
       )}
 
-      {/* Form */}
-      <div className="bg-card border rounded-2xl shadow-xs p-6 md:p-8">
+      <div className="rounded-2xl border bg-card p-6 shadow-xs md:p-8">
         <UserForm
           id="user-detail-form"
           initialData={targetUser}
-          roles={assignableRoles}
+          lockRole={isSelf && isSuperAdminRole(targetUser?.role)}
+          disabled={!canManage || isSaving}
           onSubmit={onSubmit}
         />
       </div>
+
+      <ConfirmDialog
+        open={confirmArchive}
+        onOpenChange={setConfirmArchive}
+        title="Archivar usuario"
+        description={`¿Archivar a "${targetUser?.name ?? ""}"? Ya no podrá iniciar sesión. Puedes restaurarlo después.`}
+        onConfirm={() => handleArchive(true)}
+        confirmText="Archivar"
+        variant="destructive"
+      />
     </div>
   );
 }

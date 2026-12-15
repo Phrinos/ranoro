@@ -2,10 +2,7 @@ import 'server-only';
 import { NextResponse } from 'next/server';
 import { timingSafeEqual } from 'crypto';
 import { getAdminAuth, getAdminDb } from '@/lib/firebaseAdmin';
-
-// Roles del sistema (deben coincidir con firestore.rules y permissions.ts)
-const STAFF_ROLES = new Set(['Superadministrador', 'Asesor']);
-const VALID_ROLES = new Set(['Superadministrador', 'Asesor', 'Técnico', 'Tecnico']);
+import { STAFF_ROLES, ruleRoleOf } from '@/lib/roles';
 
 export type MinRole = 'any' | 'staff' | 'superadmin';
 
@@ -46,14 +43,16 @@ async function verifyActor(idToken: string, minRole: MinRole): Promise<AuthedAct
   const data = (snap.data() || {}) as { role?: string; isArchived?: boolean };
   if (data.isArchived) throw new AuthError(403, 'Usuario archivado');
   const role = data.role || '';
+  // Mismo criterio que firestore.rules: texto exacto de users.role (src/lib/roles.ts).
+  const fixedRole = ruleRoleOf(role);
 
-  if (minRole === 'superadmin' && role !== 'Superadministrador') {
+  if (minRole === 'superadmin' && fixedRole !== 'Superadministrador') {
     throw new AuthError(403, 'Requiere rol Superadministrador');
   }
-  if (minRole === 'staff' && !STAFF_ROLES.has(role)) {
+  if (minRole === 'staff' && !(fixedRole && STAFF_ROLES.has(fixedRole))) {
     throw new AuthError(403, 'Requiere rol de operación');
   }
-  if (!VALID_ROLES.has(role)) {
+  if (!fixedRole) {
     throw new AuthError(403, 'Rol de usuario no autorizado');
   }
 

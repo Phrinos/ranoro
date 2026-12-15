@@ -11,7 +11,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { emulatorSettings } from "@/lib/emulators";
 import { auth, googleProvider } from "@/lib/firebaseClient";
-import { getSafeRedirectPath } from "@/lib/safe-redirect";
+import { getSafeRedirectPath, signInErrorDestination } from "@/lib/auth/login-redirect";
 import { EmulatorLoginForm } from "./EmulatorLoginForm";
 
 // Cerrar o bloquear la ventana de Google no es un error que haya que mostrar: la persona decidió no seguir.
@@ -61,6 +61,12 @@ function LoginActions() {
       await signInWithPopup(auth, googleProvider);
       goNext();
     } catch (err) {
+      // Cuenta archivada (deshabilitada en Auth): a la pantalla de acceso denegado, no a un error genérico (AUTH-01).
+      const denied = signInErrorDestination(err);
+      if (denied) {
+        router.replace(denied);
+        return;
+      }
       const code = firebaseErrorCode(err);
       if (!code || !SILENT_POPUP_CODES.has(code)) {
         console.error("[login] Error al entrar con Google", err);

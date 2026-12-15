@@ -220,8 +220,9 @@ export function ServiceEditor({
         {/* ── STICKY HEADER ─────────────────────────────────────── */}
         <div
           className={cn(
-            // Fijo solo en pantallas anchas (una fila): en móvil y tableta las tarjetas apiladas tapaban la orden.
-            "xl:sticky xl:top-14 z-40 py-4 mb-6",
+            // Fijo solo en pantallas anchas (una fila): en móvil y tableta las tarjetas apiladas tapaban la orden. Desde `lg`
+            // el menú es una columna sin barra superior (Corte 13), así que en `xl` va pegado arriba.
+            "xl:sticky xl:top-0 z-40 py-4 mb-6",
             "flex flex-col xl:flex-row gap-4 items-stretch",
             "bg-background/95 backdrop-blur-md border-b shadow-xs sm:-mx-6 sm:px-6"
           )}

@@ -32,7 +32,7 @@ export function TabbedPageLayout({
   return (
     <div className="space-y-6">
       {/* Header and Tabs - Sticky */}
-      <div className="sticky top-14 z-40 bg-background/95 backdrop-blur-md py-4 border-b border-border/50 -mx-4 px-4 sm:-mx-6 sm:px-6 mb-4">
+      <div className="sticky top-14 lg:top-0 z-40 bg-background/95 backdrop-blur-md py-4 border-b border-border/50 -mx-4 px-4 sm:-mx-6 sm:px-6 mb-4">
         {/* Page title */}
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-4">
           <div>
@@ -53,8 +53,8 @@ export function TabbedPageLayout({
               className={cn(
                 'shrink-0 flex-1 min-w-max px-4 py-2.5 rounded-lg text-sm font-bold transition-all duration-200 whitespace-nowrap flex items-center gap-2',
                 activeTab === tab.value
-                  ? 'bg-red-700 text-white shadow-md scale-[1.02]'
-                  : 'text-muted-foreground hover:bg-black/5 dark:hover:bg-white/5'
+                  ? 'bg-card text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:bg-card/60 hover:text-foreground'
               )}
             >
               {tab.icon && <span className="text-current shrink-0">{tab.icon}</span>}
