@@ -231,8 +231,11 @@ const deletePurchase = async (purchaseId: string, currentUser: User | null): Pro
     if (payableSnap.exists()) {
       const payableData = payableSnap.data();
       const supplierRef = doc(db, 'suppliers', data.supplierId);
-      // increment() atómico: resta el total de la factura de la deuda del proveedor.
-      batch.update(supplierRef, { debtAmount: increment(-(payableData.totalAmount || 0)) });
+      // Restar únicamente el saldo pendiente real (no el total si ya existían abonos previos).
+      const pendingDebt = Math.max(0, (Number(payableData.totalAmount) || 0) - (Number(payableData.paidAmount) || 0));
+      if (pendingDebt > 0) {
+        batch.update(supplierRef, { debtAmount: increment(-pendingDebt) });
+      }
       batch.delete(payableRef);
     }
   }
@@ -269,6 +272,10 @@ const registerPayableAccountPayment = async (
 ): Promise<void> => {
   if (!db) throw new Error("Database not initialized.");
 
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new Error("El monto del pago debe ser mayor a cero.");
+  }
+
   await runTransaction(db, async (transaction) => {
     const accountRef = doc(db, "payableAccounts", accountId);
     const accountSnap = await transaction.get(accountRef);
@@ -276,22 +283,25 @@ const registerPayableAccountPayment = async (
     if (!accountSnap.exists()) throw new Error("Payable account not found.");
 
     const data = accountSnap.data() as PayableAccount;
-    const paidAmount = (data.paidAmount || 0) + amount;
-    const totalAmount = data.totalAmount || 0;
-
-    let status = "Pagado Parcialmente";
-    if (Math.abs(paidAmount - totalAmount) < 0.01) {
-      status = "Pagado";
+    const totalAmount = Number(data.totalAmount) || 0;
+    const prevPaid = Number(data.paidAmount) || 0;
+    const remaining = Math.max(0, totalAmount - prevPaid);
+    if (amount > remaining + 0.01) {
+      throw new Error("El monto excede el saldo pendiente de la cuenta por pagar.");
     }
+
+    // Firestore exige realizar TODAS las lecturas antes de cualquier escritura en runTransaction.
+    const supplierRef = data.supplierId ? doc(db, "suppliers", data.supplierId) : null;
+    const supplierSnap = supplierRef ? await transaction.get(supplierRef) : null;
+
+    const paidAmount = Math.round((prevPaid + amount) * 100) / 100;
+    const status = paidAmount >= totalAmount - 0.01 ? "Pagado" : "Pagado Parcialmente";
 
     transaction.update(accountRef, { paidAmount, status });
 
-    const supplierRef = doc(db, "suppliers", data.supplierId);
-    const supplierSnap = await transaction.get(supplierRef);
-
-    if (supplierSnap.exists()) {
-      const currentDebt = supplierSnap.data().debtAmount || 0;
-      transaction.update(supplierRef, { debtAmount: Math.max(0, currentDebt - amount) });
+    if (supplierRef && supplierSnap?.exists()) {
+      const currentDebt = Number(supplierSnap.data().debtAmount) || 0;
+      transaction.update(supplierRef, { debtAmount: Math.max(0, Math.round((currentDebt - amount) * 100) / 100) });
     }
 
     if (paymentMethod === "Efectivo") {

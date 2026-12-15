@@ -15,7 +15,8 @@ import { adminService } from "@/lib/services";
 import type { User as AppUser, AppRole } from "@/types";
 import type { UserFormValues } from "@/schemas/user-form-schema";
 import { useToast } from "@/hooks/use-toast";
-import { syncFirebaseAuthUser } from "@/app/(app)/usuarios/actions";
+import { syncFirebaseAuthUser, setUserArchivedAuthAction } from "@/app/(app)/usuarios/actions";
+import { RequirePermission } from "@/components/auth/RequirePermission";
 import { getIdTokenOrThrow } from "@/lib/client-auth";
 import { Loader2, ArrowLeft, Archive, ArchiveRestore } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -28,7 +29,7 @@ const UserForm = dynamic(
   { ssr: false, loading: () => <div className="flex h-32 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin" /></div> }
 );
 
-export default function UsuarioDetailPage() {
+function UsuarioDetailPageInner() {
   const router = useRouter();
   const params = useParams();
   const { toast } = useToast();
@@ -108,6 +109,8 @@ export default function UsuarioDetailPage() {
   const handleArchive = async (archive: boolean) => {
     if (!currentUser || !targetUser?.id) return;
     try {
+      const idToken = await getIdTokenOrThrow();
+      await setUserArchivedAuthAction({ idToken, userId: targetUser.id, archived: archive });
       await adminService.archiveUser(targetUser.id, archive, currentUser);
       toast({ title: archive ? "Usuario archivado" : "Usuario restaurado" });
       router.push("/usuarios");
@@ -158,5 +161,13 @@ export default function UsuarioDetailPage() {
         />
       </div>
     </div>
+  );
+}
+
+export default function UsuarioDetailPage() {
+  return (
+    <RequirePermission permission="admin:manage_users_roles">
+      <UsuarioDetailPageInner />
+    </RequirePermission>
   );
 }

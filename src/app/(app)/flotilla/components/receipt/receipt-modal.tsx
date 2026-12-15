@@ -9,7 +9,7 @@ import { Separator } from "@/components/ui/separator";
 import { Copy, CheckCircle, Share2 } from "lucide-react";
 import { Icon } from "@iconify/react";
 import { useToast } from "@/hooks/use-toast";
-import html2canvas from "html2canvas";
+import html2canvas from "html2canvas-pro";
 import { format, parseISO, isValid } from "date-fns";
 import { es } from "date-fns/locale";
 import { capitalizeWords, formatCurrency } from "@/lib/utils";

@@ -11,6 +11,8 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { ChevronLeft, ChevronRight, Search, Plus, UserCheck, UserX, Car } from "lucide-react";
 import { personnelService } from "@/lib/services";
+import { db } from "@/lib/firebaseClient";
+import { collection, addDoc } from "firebase/firestore";
 import { useToast } from "@/hooks/use-toast";
 
 const PAGE_SIZE = 20;
@@ -49,11 +51,8 @@ export function DriversList({ fleetData, canManage }: DriversListProps) {
   };
 
   const handleAddDriver = async () => {
-    // Create a new driver document and redirect via router
     let newId: string | undefined;
     try {
-      const { db } = await import("@/lib/firebaseClient");
-      const { collection, addDoc } = await import("firebase/firestore");
       const docRef = await addDoc(collection(db, "drivers"), { name: "Nuevo Conductor", isArchived: false });
       newId = docRef.id;
     } catch {}

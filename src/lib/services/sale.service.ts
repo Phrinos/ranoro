@@ -114,18 +114,18 @@ const registerSale = async (
     }
 
     for (const payment of saleData.payments) {
-        if (payment.method === 'Efectivo') {
+        if ((payment.amount || 0) > 0 && payment.method !== 'Crédito') {
             const cashTransactionRef = doc(collection(db, 'cashDrawerTransactions'));
             workBatch.set(cashTransactionRef, {
                 date: new Date().toISOString(),
-                type: 'in',
+                type: 'Entrada',
                 amount: payment.amount,
                 concept: `Venta POS #${saleId.slice(-6)}`,
                 userId: currentUser.id,
                 userName: currentUser.name,
                 relatedType: 'Venta',
                 relatedId: saleId,
-                paymentMethod: 'Efectivo',
+                paymentMethod: payment.method,
             });
         }
         const commissionRate = getCardCommissionRate(payment.method);
@@ -135,7 +135,7 @@ const registerSale = async (
                 const commTransactionRef = doc(collection(db, 'cashDrawerTransactions'));
                 workBatch.set(commTransactionRef, {
                     date: new Date().toISOString(),
-                    type: 'out',
+                    type: 'Salida',
                     amount: commAmount,
                     concept: `Comisión Terminal (${payment.method}) - Venta POS #${saleId.slice(-6)}`,
                     userId: currentUser.id,
@@ -195,7 +195,7 @@ const deleteSale = async (saleId: string, currentUser: User | null): Promise<voi
 
     if (saleData.status !== 'Cancelado') {
         const inventoryUpdateItems = saleData.items
-            .filter(item => !(item as any).isService)
+            .filter(item => !(item as any).isService && (item as any).inventoryItemId)
             .map(item => ({ id: (item as any).inventoryItemId, quantity: item.quantity }));
         
         if (inventoryUpdateItems.length > 0) {

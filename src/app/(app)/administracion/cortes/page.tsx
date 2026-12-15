@@ -1,5 +1,6 @@
 // src/app/(app)/administracion/cortes/page.tsx
 "use client";
+import { RequirePermission } from "@/components/auth/RequirePermission";
 
 import React, { useState, useMemo } from "react";
 import { withSuspense } from "@/lib/withSuspense";
@@ -179,4 +180,11 @@ function CortesHistorialPage() {
   );
 }
 
-export default withSuspense(CortesHistorialPage, null);
+const CortesHistorialWithSuspense = withSuspense(CortesHistorialPage, null);
+export default function CortesPage() {
+  return (
+    <RequirePermission permission="finances:view">
+      <CortesHistorialWithSuspense />
+    </RequirePermission>
+  );
+}

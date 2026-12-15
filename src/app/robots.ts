@@ -6,7 +6,7 @@ const PRIVATE_PATHS = [
   '/dashboard', '/servicios', '/vehiculos', '/usuarios', '/agenda',
   '/punto-de-venta', '/administracion', '/facturacion', '/flotilla',
   '/listadeprecios', '/opciones', '/personal', '/ticket',
-  '/login', '/acceso-denegado', '/api/',
+  '/login', '/acceso-denegado', '/api/', '/s/',
 ];
 
 // Crawlers de buscadores y asistentes de IA que SÍ queremos que indexen el sitio público

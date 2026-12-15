@@ -22,7 +22,7 @@ import { cleanObjectForFirestore } from '../forms';
 import { cashService } from './cash.service';
 import { inventoryService } from './inventory.service';
 import { adminService } from './admin.service';
-import { toZonedTime, formatInTimeZone } from 'date-fns-tz';
+import { toZonedTime, fromZonedTime, formatInTimeZone } from 'date-fns-tz';
 import { startOfDay, endOfDay } from 'date-fns';
 import { AUTH_USER_LOCALSTORAGE_KEY } from '../constants/app';
 
@@ -61,15 +61,14 @@ const generateManualDailyCharges = async (targetDate: Date, currentUser: User): 
     const TZ = 'America/Mexico_City';
 
     const zonedDate = toZonedTime(targetDate, TZ);
-    const dateKey = formatInTimeZone(zonedDate, TZ, 'yyyy-MM-dd');
-    
-    const start = startOfDay(zonedDate);
-    const end = endOfDay(zonedDate);
+    const dateKey = formatInTimeZone(targetDate, TZ, 'yyyy-MM-dd');
+
+    const startUtc = fromZonedTime(startOfDay(zonedDate), TZ);
+    const endUtc = fromZonedTime(endOfDay(zonedDate), TZ);
 
     // 1. Obtener conductores activos con vehículo
     const driversSnap = await getDocs(query(collection(db, 'drivers'), where('isArchived', '==', false)));
     const batch = writeBatch(db);
-    let createdCount = 0;
 
     const ops = driversSnap.docs.map(async (driverDoc) => {
         const driver = driverDoc.data() as any;
@@ -94,10 +93,10 @@ const generateManualDailyCharges = async (targetDate: Date, currentUser: User): 
                 vehicleId: vehicleId,
                 amount,
                 vehicleLicensePlate: vehicle.licensePlate || '',
-                date: Timestamp.fromDate(start),
+                date: Timestamp.fromDate(startUtc),
                 dateKey,
-                dayStartUtc: Timestamp.fromDate(start),
-                dayEndUtc: Timestamp.fromDate(end),
+                dayStartUtc: Timestamp.fromDate(startUtc),
+                dayEndUtc: Timestamp.fromDate(endUtc),
                 note: `Generado manualmente para el ${dateKey}`
             });
             return true;
@@ -106,7 +105,7 @@ const generateManualDailyCharges = async (targetDate: Date, currentUser: User): 
     });
 
     const results = await Promise.all(ops);
-    createdCount = results.filter(Boolean).length;
+    const createdCount = results.filter(Boolean).length;
 
     if (createdCount > 0) {
         await batch.commit();
@@ -179,31 +178,41 @@ const addRentalPayment = async (
         await updateDoc(doc(db, 'rentalPayments', paymentId), paymentDataForDb as any);
         savedPaymentId = paymentId;
     } else {
-        const docRef = await addDoc(collection(db, 'rentalPayments'), paymentDataForDb as any);
-        savedPaymentId = docRef.id;
+        const batch = writeBatch(db);
+        const paymentRef = doc(collection(db, 'rentalPayments'));
+        savedPaymentId = paymentRef.id;
+        batch.set(paymentRef, paymentDataForDb as any);
+
+        if (paymentMethod === 'Efectivo') {
+            const cashRef = doc(collection(db, 'cashDrawerTransactions'));
+            batch.set(cashRef, cleanObjectForFirestore({
+                date: new Date().toISOString(),
+                type: 'Entrada',
+                amount: Number(amount) || 0,
+                concept: `Renta de ${driver.name} (${vehicle.licensePlate})`,
+                userId: currentUser?.id || 'system',
+                userName: currentUser?.name || 'Sistema',
+                relatedType: 'Flotilla',
+                relatedId: savedPaymentId,
+                paymentMethod: 'Efectivo',
+            }));
+        }
+        await batch.commit();
     }
 
-    // Solo se registra en caja al CREAR el pago; en edición no se duplica la entrada.
-    if (paymentMethod === 'Efectivo' && !paymentId) {
-        await cashService.addCashTransaction({
-            type: 'Entrada',
-            amount: Number(amount) || 0,
-            concept: `Renta de ${driver.name} (${vehicle.licensePlate})`,
-            userId: currentUser?.id || 'system',
-            userName: currentUser?.name || 'Sistema',
-            relatedType: 'Flotilla',
-            relatedId: savedPaymentId,
-            paymentMethod: 'Efectivo',
-        });
-    }
-    
     return { id: savedPaymentId, ...rawPaymentData } as RentalPayment;
 };
 
 
 const deleteRentalPayment = async (paymentId: string): Promise<void> => {
   if (!db) throw new Error("Database not initialized.");
-  await deleteDoc(doc(db, "rentalPayments", paymentId));
+  const batch = writeBatch(db);
+  batch.delete(doc(db, "rentalPayments", paymentId));
+  const cashDocs = await getDocs(
+    query(collection(db, "cashDrawerTransactions"), where("relatedId", "==", paymentId))
+  );
+  cashDocs.forEach((d) => batch.delete(d.ref));
+  await batch.commit();
 };
 
 // --- Owner Withdrawals ---
@@ -221,9 +230,13 @@ const addOwnerWithdrawal = async (data: Omit<OwnerWithdrawal, 'id' | 'date'> & {
     const currentUser = authUserString ? JSON.parse(authUserString) : null;
     
     const newWithdrawal = { ...data, date: data.date.toISOString() };
-    const docRef = await addDoc(collection(db, 'ownerWithdrawals'), cleanObjectForFirestore(newWithdrawal));
+    const batch = writeBatch(db);
+    const withdrawalRef = doc(collection(db, 'ownerWithdrawals'));
+    batch.set(withdrawalRef, cleanObjectForFirestore(newWithdrawal));
 
-    await cashService.addCashTransaction({
+    const cashRef = doc(collection(db, 'cashDrawerTransactions'));
+    batch.set(cashRef, cleanObjectForFirestore({
+        date: new Date().toISOString(),
         type: 'Salida',
         amount: data.amount,
         concept: `Retiro de socio: ${data.ownerName}`,
@@ -231,11 +244,12 @@ const addOwnerWithdrawal = async (data: Omit<OwnerWithdrawal, 'id' | 'date'> & {
         userId: currentUser?.id || 'system',
         userName: currentUser?.name || 'Sistema',
         relatedType: 'RetiroSocio',
-        relatedId: docRef.id,
+        relatedId: withdrawalRef.id,
         paymentMethod: 'Efectivo',
-    });
-    
-    return { id: docRef.id, ...newWithdrawal };
+    }));
+    await batch.commit();
+
+    return { id: withdrawalRef.id, ...newWithdrawal };
 };
 
 // --- Vehicle Expenses ---
@@ -260,17 +274,23 @@ const addVehicleExpense = async (data: Partial<Omit<VehicleExpense, 'id' | 'date
       amount: Number(data.amount ?? 0),
     };
     
-    const docRef = await addDoc(collection(db, 'vehicleExpenses'), cleanObjectForFirestore(newExpense));
+    const batch = writeBatch(db);
+    const expenseRef = doc(collection(db, 'vehicleExpenses'));
+    batch.set(expenseRef, cleanObjectForFirestore(newExpense));
 
-    await cashService.addCashTransaction({
+    const cashRef = doc(collection(db, 'cashDrawerTransactions'));
+    batch.set(cashRef, cleanObjectForFirestore({
+        date: new Date().toISOString(),
         type: 'Salida',
         amount: newExpense.amount,
         concept: `Gasto vehículo: ${newExpense.description} (${vehicle.licensePlate})`,
         relatedType: 'GastoVehiculo',
-        relatedId: docRef.id,
-    });
+        relatedId: expenseRef.id,
+        paymentMethod: 'Efectivo',
+    }));
+    await batch.commit();
 
-    return { ...newExpense, id: docRef.id } as VehicleExpense;
+    return { ...newExpense, id: expenseRef.id } as VehicleExpense;
 };
 
 // --- Monthly Balance Cutoffs ---

@@ -87,7 +87,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         error: "No se pudo generar el PDF del contrato.",
-        detail: String(err?.message ?? err),
       },
       { status: 500 }
     );

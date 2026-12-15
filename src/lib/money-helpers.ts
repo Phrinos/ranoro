@@ -91,22 +91,26 @@ export function calculateSaleProfit(
   sale: LegacySale | SimplifiedSale,
   allInventory: InventoryItem[]
 ): number {
-  // Si es el formato nuevo, aproximamos costo usando inventario por itemId (si coincide)
+  const inventoryCostMap = new Map<string, number>();
+  for (const inv of allInventory) {
+    const cost = Number((inv as any).costPrice ?? inv.unitPrice ?? 0);
+    inventoryCostMap.set(inv.id, Number.isFinite(cost) ? cost : 0);
+  }
+
   const isSimplified = !('unitPrice' in (sale.items[0] ?? {}));
   if (isSimplified) {
-    const items = (sale as SimplifiedSale).items;
-    const cost = items.reduce((sum, it: any) => {
-      const inv = allInventory.find(x => x.id === it.itemId);
-      const unitCost = inv?.unitPrice ?? 0;
+    const simplified = sale as SimplifiedSale;
+    const cost = simplified.items.reduce((sum, it: any) => {
+      const unitCost = inventoryCostMap.get(it.itemId) ?? 0;
       return sum + unitCost * (it.quantity ?? 1);
     }, 0);
-    return (sale as SimplifiedSale).totalAmount - cost;
+    const commission = calcCardCommission(simplified.totalAmount, simplified.payments);
+    return simplified.totalAmount - cost - commission;
   }
-  // Formato legacy original
+
   const legacy = sale as LegacySale;
   const cost = legacy.items.reduce((sum, it) => {
-    const inv = allInventory.find(x => x.id === it.inventoryItemId);
-    const unitCost = inv?.unitPrice ?? 0;
+    const unitCost = inventoryCostMap.get(it.inventoryItemId) ?? 0;
     return sum + unitCost * it.quantity;
   }, 0);
   const cardCommission = 'cardCommission' in legacy ? legacy.cardCommission ?? 0 : 0;

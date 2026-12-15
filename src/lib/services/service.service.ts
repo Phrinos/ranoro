@@ -284,6 +284,12 @@ const completeService = async (service: ServiceRecord, paymentDetails: any, batc
   const workBatch = batch || writeBatch(db);
 
   const serviceRef = doc(db, 'serviceRecords', service.id);
+  if (manageBatch) {
+    const currentSnap = await getDoc(serviceRef);
+    if (currentSnap.exists() && currentSnap.data()?.status === 'Entregado') {
+      return;
+    }
+  }
   const publicServiceRef = doc(db, 'publicServices', (service as any).publicId || service.id);
 
   const suppliesToDiscount = (service.serviceItems || [])
@@ -313,12 +319,12 @@ const completeService = async (service: ServiceRecord, paymentDetails: any, batc
   };
 
   workBatch.update(serviceRef, updateData);
-  workBatch.update(publicServiceRef, {
+  workBatch.set(publicServiceRef, {
     status: 'Entregado',
     deliveryDateTime: deliveryTime,
     payments: paymentDetails.payments,
     updatedAt: serverTimestamp(),
-  });
+  }, { merge: true });
 
   // Update last service date on vehicle
   if (service.vehicleId) {
@@ -327,7 +333,7 @@ const completeService = async (service: ServiceRecord, paymentDetails: any, batc
   }
 
   for (const payment of paymentDetails.payments) {
-    if (payment.method === 'Efectivo' && payment.amount > 0) {
+    if (payment.amount > 0 && payment.method !== 'Crédito') {
       const cashTransactionRef = doc(collection(db, 'cashDrawerTransactions'));
       workBatch.set(cashTransactionRef, {
         date: deliveryTime,
@@ -338,6 +344,7 @@ const completeService = async (service: ServiceRecord, paymentDetails: any, batc
         userName: service.serviceAdvisorName,
         relatedType: 'Servicio',
         relatedId: service.id,
+        paymentMethod: payment.method,
       });
     }
     const commissionRate = getCardCommissionRate(payment.method);
@@ -367,25 +374,60 @@ const completeService = async (service: ServiceRecord, paymentDetails: any, batc
 
 const deleteService = async (id: string): Promise<void> => {
   if (!db) throw new Error('Database not initialized.');
-  const batch = writeBatch(db);
   const serviceRef = doc(db, 'serviceRecords', id);
-  const publicRef = doc(db, 'publicServices', id);
+  const serviceSnap = await getDoc(serviceRef);
+  const serviceData = serviceSnap.exists() ? (serviceSnap.data() as ServiceRecord) : null;
+
+  const batch = writeBatch(db);
+  if (serviceData?.status === 'Entregado') {
+    const suppliesToReturn = (serviceData.serviceItems || [])
+      .flatMap((item: any) => item.suppliesUsed || [])
+      .filter((supply: any) => !supply.isService && supply.supplyId && supply.quantity > 0);
+    const aggregatedSupplies = suppliesToReturn.reduce((acc: Record<string, number>, supply: any) => {
+      acc[supply.supplyId] = (acc[supply.supplyId] || 0) + supply.quantity;
+      return acc;
+    }, {});
+    for (const [supplyId, quantity] of Object.entries(aggregatedSupplies)) {
+      batch.update(doc(db, 'inventoryItems', supplyId), { stock: increment(quantity) });
+    }
+  }
+
+  const cashDocs = await getDocs(
+    query(collection(db, 'cashDrawerTransactions'), where('relatedId', '==', id))
+  );
+  cashDocs.forEach((d) => batch.delete(d.ref));
+
+  const publicId = serviceData?.publicId || id;
   batch.delete(serviceRef);
-  batch.delete(publicRef);
+  batch.delete(doc(db, 'publicServices', publicId));
+  if (publicId !== id) {
+    batch.delete(doc(db, 'publicServices', id));
+  }
   await batch.commit();
 };
 
 const saveMigratedServices = async (services: ServiceRecord[], vehicles: Vehicle[]): Promise<void> => {
   if (!db) throw new Error('Database not initialized.');
 
-  const batch = writeBatch(db);
+  let batch = writeBatch(db);
+  let opsCount = 0;
+  const flushIfNeeded = async (needed = 1) => {
+    if (opsCount + needed > 450) {
+      await batch.commit();
+      batch = writeBatch(db);
+      opsCount = 0;
+    }
+  };
 
   for (const vehicle of vehicles) {
+    await flushIfNeeded(1);
     const vehicleRef = doc(db, 'vehicles', vehicle.id);
     batch.set(vehicleRef, cleanObjectForFirestore(vehicle));
+    opsCount += 1;
   }
 
   for (const service of services) {
+    await flushIfNeeded(2);
     const serviceRef = doc(db, 'serviceRecords', service.id);
     const denormalizedData = await denormalizeService(service);
     batch.set(serviceRef, cleanObjectForFirestore(denormalizedData));
@@ -393,9 +435,12 @@ const saveMigratedServices = async (services: ServiceRecord[], vehicles: Vehicle
     const publicId = (service as any).publicId || service.id;
     const publicRef = doc(db, 'publicServices', publicId);
     batch.set(publicRef, cleanObjectForFirestore(buildPublicData(denormalizedData)));
+    opsCount += 2;
   }
 
-  await batch.commit();
+  if (opsCount > 0) {
+    await batch.commit();
+  }
 };
 
 const cancelService = async (serviceId: string, reason: string): Promise<void> => {
@@ -409,10 +454,10 @@ const cancelService = async (serviceId: string, reason: string): Promise<void> =
   }
 
   const service = serviceDoc.data() as ServiceRecord;
+  if (service.status === 'Cancelado') return;
   const batch = writeBatch(db);
 
-  // IMPORTANTE: Solo devolvemos stock si el servicio *ya* estaba en estado 'Entregado'.
-  // Un servicio en Cotizacion, Agendado, o En Taller NUNCA descontó el stock.
+  // IMPORTANTE: Solo devolvemos stock y caja si el servicio *ya* estaba en estado 'Entregado'.
   if (service.status === 'Entregado') {
     const suppliesToReturn = (service.serviceItems || [])
       .flatMap((item: any) => item.suppliesUsed || [])
@@ -427,6 +472,11 @@ const cancelService = async (serviceId: string, reason: string): Promise<void> =
       const itemRef = doc(db, 'inventoryItems', supplyId);
       batch.update(itemRef, { stock: increment(quantity) });
     }
+
+    const cashDocs = await getDocs(
+      query(collection(db, 'cashDrawerTransactions'), where('relatedId', '==', serviceId))
+    );
+    cashDocs.forEach((d) => batch.delete(d.ref));
   }
 
   // Update service status
@@ -438,13 +488,13 @@ const cancelService = async (serviceId: string, reason: string): Promise<void> =
   };
   batch.update(serviceRef, updateData);
 
-  // Update public document
+  // Update public document (merge para no fallar si no existe)
   const publicId = service.publicId || serviceId;
   const publicRef = doc(db, 'publicServices', publicId);
-  batch.update(publicRef, {
+  batch.set(publicRef, {
     status: 'Cancelado',
     updatedAt: serverTimestamp(),
-  });
+  }, { merge: true });
 
   await batch.commit();
 };

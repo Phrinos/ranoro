@@ -93,19 +93,6 @@ export default tseslint.config(
   {
     files: ['src/components/ui/command.tsx'],
     rules: {
-      'react/no-unknown-property': [
-        'error',
-        {
-          ignore: [
-            'cmdk-input',
-            'cmdk-list',
-            'cmdk-item',
-            'cmdk-dialog',
-            'cmdk-overlay',
-            'cmdk-input-wrapper',
-          ],
-        },
-      ],
       '@typescript-eslint/no-empty-object-type': 'off',
     },
   },

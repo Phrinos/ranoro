@@ -1,4 +1,5 @@
 "use client";
+import { RequirePermission } from "@/components/auth/RequirePermission";
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { withSuspense } from "@/lib/withSuspense";
@@ -414,5 +415,12 @@ function PageInner() {
   );
 }
 
-export default withSuspense(PageInner, null);
+const AgendaWithSuspense = withSuspense(PageInner, null);
+export default function AgendaPage() {
+  return (
+    <RequirePermission permission={["services:view", "services:create", "fleet:view"]}>
+      <AgendaWithSuspense />
+    </RequirePermission>
+  );
+}
 

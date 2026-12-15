@@ -1,12 +1,12 @@
 
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import * as admin from 'firebase-admin';
+import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import * as logger from 'firebase-functions/logger';
 import { startOfDay, endOfDay } from 'date-fns';
 import { toZonedTime, fromZonedTime, formatInTimeZone } from 'date-fns-tz';
 
-admin.initializeApp();
+initializeApp();
 
 const db = getFirestore();
 const TZ = 'America/Mexico_City';
@@ -20,8 +20,9 @@ export const generateDailyRentalCharges = onSchedule(
   async () => {
     logger.info('Starting daily rental charge generation...');
     
-    const nowInMexico = toZonedTime(new Date(), TZ);
-    
+    const now = new Date();
+    const nowInMexico = toZonedTime(now, TZ);
+
     const startOfTodayInMexico = startOfDay(nowInMexico);
     const endOfTodayInMexico = endOfDay(nowInMexico);
 
@@ -29,8 +30,9 @@ export const generateDailyRentalCharges = onSchedule(
     // aquí aplicaba el offset dos veces y corrompía el rango del día.
     const startOfTodayUtc = fromZonedTime(startOfTodayInMexico, TZ);
     const endOfTodayUtc = fromZonedTime(endOfTodayInMexico, TZ);
-    
-    const dateKey = formatInTimeZone(nowInMexico, TZ, 'yyyy-MM-dd');
+
+    // formatInTimeZone espera el instante UTC (now), no nowInMexico, para no aplicar -6h dos veces.
+    const dateKey = formatInTimeZone(now, TZ, 'yyyy-MM-dd');
 
     const activeDriversSnap = await db
       .collection('drivers')

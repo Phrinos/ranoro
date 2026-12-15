@@ -1,6 +1,7 @@
 // src/app/(app)/usuarios/actions.ts
 "use server";
 
+import { randomBytes } from "node:crypto";
 import type { UpdateRequest } from "firebase-admin/auth";
 import { getAdminAuth } from "@/lib/firebaseAdmin";
 import { requireActionAuth } from "@/lib/server-auth";
@@ -36,11 +37,40 @@ export async function syncFirebaseAuthUser(params: SyncUserParams): Promise<stri
     await auth.updateUser(id, updateData);
     return id;
   } else {
+    const generatedPassword = randomBytes(12).toString("base64url");
     const user = await auth.createUser({
       email,
       displayName: name,
-      password: password || Math.random().toString(36).slice(-10),
+      password: password && password.length >= 6 ? password : generatedPassword,
     });
     return user.uid;
   }
+}
+
+/**
+ * Sincroniza el estado de archivo con Firebase Auth: deshabilita la cuenta
+ * y revoca sus refresh tokens cuando archived === true.
+ */
+export async function setUserArchivedAuthAction(params: {
+  idToken: string;
+  userId: string;
+  archived: boolean;
+}): Promise<{ success: boolean }> {
+  await requireActionAuth(params.idToken, { minRole: "superadmin" });
+  const auth = getAdminAuth();
+
+  try {
+    await auth.updateUser(params.userId, { disabled: params.archived });
+    if (params.archived) {
+      await auth.revokeRefreshTokens(params.userId);
+    }
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code;
+    // Cuentas legacy cuyo doc ID en Firestore no corresponde a un UID en Auth
+    if (code !== "auth/user-not-found") {
+      throw err;
+    }
+  }
+
+  return { success: true };
 }

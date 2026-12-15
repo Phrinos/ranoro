@@ -9,7 +9,18 @@ import Image from "next/image";
 import Link from "next/link";
 import { Icon } from '@iconify/react';
 import { auth, googleProvider } from "@/lib/firebaseClient";
+import { emulatorSettings } from "@/lib/emulators";
 import { signInWithPopup } from "firebase/auth";
+import { EmulatorLoginForm } from "./EmulatorLoginForm";
+
+function getSafeRedirectPath(raw: string | null): string {
+  if (!raw) return "/dashboard";
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\") || trimmed.includes("://")) {
+    return "/dashboard";
+  }
+  return trimmed;
+}
 
 function LoginPageContent() {
   const [isLoading, setIsLoading] = useState(false);
@@ -33,7 +44,7 @@ function LoginPageContent() {
         description: "Validando permisos corporativos...",
       });
 
-      const nextUrl = searchParams.get("next") || "/dashboard";
+      const nextUrl = getSafeRedirectPath(searchParams.get("next"));
       router.push(nextUrl);
     } catch (error: any) {
       console.error("Google Auth Error", error);
@@ -116,7 +127,11 @@ function LoginPageContent() {
               )}
               {isLoading ? "Validando accesos..." : "Continuar con Google"}
             </Button>
-            
+
+            {emulatorSettings && (
+              <EmulatorLoginForm onSignedIn={() => router.push(getSafeRedirectPath(searchParams.get("next")))} />
+            )}
+
             <div className="bg-slate-50 p-4 rounded-xl border border-slate-100">
               <p className="text-xs text-slate-500 text-center leading-relaxed font-medium">
                 El acceso a esta plataforma está restringido. 

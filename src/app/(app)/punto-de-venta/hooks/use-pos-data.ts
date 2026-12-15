@@ -4,7 +4,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { db } from "@/lib/firebaseClient";
 import {
-  collection, onSnapshot, orderBy, query, Timestamp,
+  collection, limit, onSnapshot, orderBy, query, Timestamp,
 } from "firebase/firestore";
 import type { Supplier, SaleReceipt } from "@/types";
 
@@ -121,71 +121,102 @@ export function usePosData(): PosData {
   const [sales, setSales] = useState<SaleReceipt[]>([]);
   const [purchases, setPurchases] = useState<PosPurchase[]>([]);
   const [payables, setPayables] = useState<PosPayableAccount[]>([]);
-  const [loadCount, setLoadCount] = useState(0);
+  const [loadedSources, setLoadedSources] = useState<Set<string>>(() => new Set());
 
-  const isLoading = loadCount < 6;
+  const isLoading = loadedSources.size < 6;
 
   useEffect(() => {
-    const done = () => setLoadCount((c) => c + 1);
+    const markLoaded = (key: string) =>
+      setLoadedSources((prev) => {
+        if (prev.has(key)) return prev;
+        const next = new Set(prev);
+        next.add(key);
+        return next;
+      });
+    const onErr = (key: string) => (err: Error) => {
+      console.warn(`[usePosData] Error en ${key}:`, err.message);
+      markLoaded(key);
+    };
     const unsubs: (() => void)[] = [];
 
     // inventoryItems — nueva colección limpia
     unsubs.push(
-      onSnapshot(query(collection(db, "inventoryItems"), orderBy("name")), (snap) => {
-        setItems(snap.docs.map((d) => docToItem(d.id, d.data())));
-        done();
-      })
+      onSnapshot(
+        query(collection(db, "inventoryItems"), orderBy("name")),
+        (snap) => {
+          setItems(snap.docs.map((d) => docToItem(d.id, d.data())));
+          markLoaded("items");
+        },
+        onErr("items")
+      )
     );
 
     // inventoryCategories
     unsubs.push(
-      onSnapshot(collection(db, "inventoryCategories"), (snap) => {
-        setCategories(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as PosCategory))
-        );
-        done();
-      })
+      onSnapshot(
+        collection(db, "inventoryCategories"),
+        (snap) => {
+          setCategories(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as PosCategory))
+          );
+          markLoaded("categories");
+        },
+        onErr("categories")
+      )
     );
 
     // suppliers
     unsubs.push(
-      onSnapshot(query(collection(db, "suppliers"), orderBy("name")), (snap) => {
-        setSuppliers(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as Supplier))
-        );
-        done();
-      })
+      onSnapshot(
+        query(collection(db, "suppliers"), orderBy("name")),
+        (snap) => {
+          setSuppliers(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as Supplier))
+          );
+          markLoaded("suppliers");
+        },
+        onErr("suppliers")
+      )
     );
 
-    // sales
-    unsubs.push(
-      onSnapshot(query(collection(db, "sales"), orderBy("saleDate", "desc")), (snap) => {
-        setSales(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as SaleReceipt)));
-        done();
-      })
-    );
-
-    // purchases
+    // sales (acotado a 300 recientes)
     unsubs.push(
       onSnapshot(
-        query(collection(db, "purchases"), orderBy("invoiceDate", "desc")),
+        query(collection(db, "sales"), orderBy("saleDate", "desc"), limit(300)),
+        (snap) => {
+          setSales(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as SaleReceipt)));
+          markLoaded("sales");
+        },
+        onErr("sales")
+      )
+    );
+
+    // purchases (acotado a 300 recientes)
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, "purchases"), orderBy("invoiceDate", "desc"), limit(300)),
         (snap) => {
           setPurchases(
             snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as PosPurchase))
           );
-          done();
-        }
+          markLoaded("purchases");
+        },
+        onErr("purchases")
       )
     );
 
-    // payableAccounts
+    // payableAccounts (acotado a 300)
     unsubs.push(
-      onSnapshot(collection(db, "payableAccounts"), (snap) => {
-        setPayables(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as PosPayableAccount))
-        );
-        done();
-      })
+      onSnapshot(
+        query(collection(db, "payableAccounts"), limit(300)),
+        (snap) => {
+          setPayables(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as PosPayableAccount))
+          );
+          markLoaded("payables");
+        },
+        onErr("payables")
+      )
     );
 
     return () => unsubs.forEach((u) => u());

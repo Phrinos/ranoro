@@ -294,6 +294,17 @@ const searchVehicles = async (term: string): Promise<Vehicle[]> => {
     return Array.from(map.values());
 };
 
+const onFleetVehiclesUpdate = (callback: (vehicles: Vehicle[]) => void): (() => void) => {
+    if (!db) return () => {};
+    const q = query(collection(db, "vehicles"), where("isFleetVehicle", "==", true));
+    return onSnapshot(q, (snapshot) => {
+        const vehicles = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Vehicle));
+        callback(vehicles);
+    }, (error) => {
+        console.warn("Error listening to fleet vehicles:", error);
+    });
+};
+
 const onVehiclesUpdate = (callback: (vehicles: Vehicle[]) => void): (() => void) => {
     if (!db) return () => {};
     const q = query(collection(db, "vehicles"));
@@ -427,17 +438,17 @@ const onFixedExpensesUpdate = (callback: (expenses: MonthlyFixedExpense[]) => vo
 const saveFixedExpense = async (data: Omit<MonthlyFixedExpense, 'id'>, id?: string): Promise<MonthlyFixedExpense> => {
     if (!db) throw new Error("Database not initialized.");
     if (id) {
-        await updateDoc(doc(db, 'monthlyFixedExpenses', id), data as any);
+        await updateDoc(doc(db, 'fixedMonthlyExpenses', id), data as any);
         return { id, ...data } as MonthlyFixedExpense;
     } else {
-        const docRef = await addDoc(collection(db, 'monthlyFixedExpenses'), data as any);
+        const docRef = await addDoc(collection(db, 'fixedMonthlyExpenses'), data as any);
         return { id: docRef.id, ...data } as MonthlyFixedExpense;
     }
 };
 
 const deleteFixedExpense = async (id: string): Promise<void> => {
   if (!db) throw new Error("Database not initialized.");
-  await fbDeleteDoc(doc(db, "monthlyFixedExpenses", id));
+  await fbDeleteDoc(doc(db, "fixedMonthlyExpenses", id));
 };
 
 const onVehicleDataUpdate = (callback: (data: any[]) => void): (() => void) => {
@@ -632,6 +643,7 @@ export const inventoryService = {
   getVehicleCount,
   searchVehicles,
   onVehiclesUpdate,
+  onFleetVehiclesUpdate,
   onVehiclesUpdatePromise, onSystemVehicleStatsUpdate,
   getVehicleById,
   addVehicle,

@@ -1,5 +1,6 @@
 // src/app/(app)/punto-de-venta/page.tsx
 "use client";
+import { RequirePermission } from "@/components/auth/RequirePermission";
 
 import React, { useState } from "react";
 import { withSuspense } from "@/lib/withSuspense";
@@ -107,4 +108,11 @@ function PuntoDeVentaPageInner() {
   );
 }
 
-export default withSuspense(PuntoDeVentaPageInner, null);
+const PuntoDeVentaWithSuspense = withSuspense(PuntoDeVentaPageInner, null);
+export default function PuntoDeVentaPage() {
+  return (
+    <RequirePermission permission={["pos:view_sales", "pos:create_sale", "inventory:view", "purchases:view"]}>
+      <PuntoDeVentaWithSuspense />
+    </RequirePermission>
+  );
+}

@@ -5,11 +5,13 @@ import {
   onSnapshot,
   addDoc,
   doc,
+  setDoc,
   updateDoc,
   deleteDoc,
   getDoc,
   query,
   orderBy,
+  limit,
   Timestamp,
   getDocs,
   serverTimestamp,
@@ -93,9 +95,9 @@ const onRolesUpdate = (callback: (roles: AppRole[]) => void): (() => void) => {
  * @param callback - Function to be called with the array of logs on each update.
  * @returns An unsubscribe function.
  */
-const onAuditLogsUpdate = (callback: (logs: AuditLog[]) => void): (() => void) => {
+const onAuditLogsUpdate = (callback: (logs: AuditLog[]) => void, maxDocs = 300): (() => void) => {
     if (!db) return () => {};
-    const q = query(collection(db, 'auditLogs'), orderBy("createdAt", "desc"));
+    const q = query(collection(db, 'auditLogs'), orderBy("createdAt", "desc"), limit(maxDocs));
     return onSnapshot(q, (snapshot) => {
         const items = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() } as AuditLog));
         callback(items);
@@ -121,7 +123,6 @@ const saveUser = async (user: Partial<User>, adminUser: User): Promise<User> => 
         // We know it's a new user if it has an ID (from Auth) but it's not being explicitly "edited" historically.
         // To be safe, if we have an ID we can use setDoc with merge: true to handle both creation and updates beautifully.
         if (userId) {
-            const { setDoc } = await import('firebase/firestore');
             await setDoc(doc(db, 'users', String(userId)), cleanedData, { merge: true });
         } else {
             const newUserRef = await addDoc(collection(db, 'users'), { ...cleanedData, createdAt: serverTimestamp() });
@@ -136,7 +137,7 @@ const saveUser = async (user: Partial<User>, adminUser: User): Promise<User> => 
         return { id: String(userId), ...savedUserDoc.data() } as User;
     } catch (error) {
         console.error(`Error saving user ${user.email}:`, error instanceof Error ? error.message : String(error));
-        throw new Error(`Failed to save user. ${error instanceof Error ? error.message : ''}`);
+        throw new Error(`Failed to save user. ${error instanceof Error ? error.message : ''}`, { cause: error });
     }
 };
 
@@ -161,7 +162,7 @@ const archiveUser = async (userId: string, archive: boolean, adminUser: User): P
         await logAudit(action, description, { entityType: 'Usuario', entityId: userId, userId: adminUser.id, userName: adminUser.name });
     } catch (error) {
         console.error(`Error archiving user ${userId}:`, error instanceof Error ? error.message : String(error));
-        throw new Error(`Failed to archive user. ${error instanceof Error ? error.message : ''}`);
+        throw new Error(`Failed to archive user. ${error instanceof Error ? error.message : ''}`, { cause: error });
     }
 };
 
@@ -192,7 +193,7 @@ const saveRole = async (role: Omit<AppRole, 'id'>, adminUser: User, roleId?: str
         return { id: id!, ...role };
     } catch (error) {
         console.error(`Error saving role ${role.name}:`, error instanceof Error ? error.message : String(error));
-        throw new Error(`Failed to save role. ${error instanceof Error ? error.message : ''}`);
+        throw new Error(`Failed to save role. ${error instanceof Error ? error.message : ''}`, { cause: error });
     }
 };
 
@@ -213,7 +214,7 @@ const deleteRole = async (roleId: string, adminUser: User): Promise<void> => {
         await logAudit('Eliminar', `Se eliminó el rol "${roleName}".`, { entityType: 'Rol', entityId: roleId, userId: adminUser.id, userName: adminUser.name });
     } catch (error) {
         console.error(`Error deleting role ${roleId}:`, error instanceof Error ? error.message : String(error));
-        throw new Error(`Failed to delete role. ${error instanceof Error ? error.message : ''}`);
+        throw new Error(`Failed to delete role. ${error instanceof Error ? error.message : ''}`, { cause: error });
     }
 };
 
@@ -234,7 +235,7 @@ const updateUserProfile = async (user: Partial<User> & { id: string | number }):
         return { id: String(id), ...updatedDoc.data() } as User;
     } catch (error) {
         console.error(`Error updating profile for user ${id}:`, error instanceof Error ? error.message : String(error));
-        throw new Error(`Failed to update profile. ${error instanceof Error ? error.message : ''}`);
+        throw new Error(`Failed to update profile. ${error instanceof Error ? error.message : ''}`, { cause: error });
     }
 };
 

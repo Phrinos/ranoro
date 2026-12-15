@@ -3,19 +3,40 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
 
-    // Fotos de servicios: visibles en el portal público del cliente; solo un
-    // usuario autenticado puede subir, y únicamente imágenes de hasta 10 MB.
+    function isActiveUser() {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('isArchived', false) != true;
+    }
+
+    function getUserRole() {
+      return isActiveUser()
+        ? firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('role', '')
+        : '';
+    }
+
+    function isValidRole() {
+      let role = getUserRole();
+      return role == 'Superadministrador' || role == 'Asesor' || role == 'Técnico' || role == 'Tecnico';
+    }
+
+    function isSuperAdmin() {
+      return getUserRole() == 'Superadministrador';
+    }
+
+    // Fotos de servicios: visibles en el portal público del cliente; solo personal
+    // activo con rol válido puede subir imágenes de hasta 10 MB.
     match /service-photos/{serviceId}/{fileName} {
       allow read: if true;
-      allow write: if request.auth != null
+      allow write: if isValidRole()
                    && request.resource.size < 10 * 1024 * 1024
                    && request.resource.contentType.matches('image/.*');
     }
 
-    // Logos del taller: públicos (aparecen en tickets/landing); subida autenticada.
+    // Logos del taller: públicos (tickets/landing); solo Superadministrador activo.
     match /workshop-logos/{fileName} {
       allow read: if true;
-      allow write: if request.auth != null
+      allow write: if isSuperAdmin()
                    && request.resource.size < 5 * 1024 * 1024
                    && request.resource.contentType.matches('image/.*');
     }

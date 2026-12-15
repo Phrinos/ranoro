@@ -57,10 +57,14 @@ export function ResumenMensualTab({ services, sales, cashTransactions, purchases
     const completedSales = sales.filter((s) => s.status === "Completado" && inInterval((s as any).saleDate));
     const saleRevenue = completedSales.reduce((s, sv) => s + (sv.totalAmount ?? 0), 0);
 
-    // Cash entries / exits
+    // Cash entries / exits (excluir ingresos de Servicio/Venta y compras ya sumados arriba para no duplicar al 200%)
     const txInMonth = cashTransactions.filter((t) => inInterval(t.date));
-    const manualIncome = txInMonth.filter((t) => t.type === "Entrada" || t.type === "in").reduce((s, t) => s + Number(t.amount ?? 0), 0);
-    const manualExpenses = txInMonth.filter((t) => t.type === "Salida" || t.type === "out").reduce((s, t) => s + Number(t.amount ?? 0), 0);
+    const manualIncome = txInMonth
+      .filter((t) => (t.type === "Entrada" || t.type === "in") && t.relatedType !== "Servicio" && t.relatedType !== "Venta")
+      .reduce((s, t) => s + Number(t.amount ?? 0), 0);
+    const manualExpenses = txInMonth
+      .filter((t) => (t.type === "Salida" || t.type === "out") && t.relatedType !== "Compra")
+      .reduce((s, t) => s + Number(t.amount ?? 0), 0);
 
     // Purchases
     const monthPurchases = purchases.filter((p) => inInterval(p.invoiceDate));

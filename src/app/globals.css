@@ -368,6 +368,10 @@ select:-webkit-autofill {
    Only .printable-content shows
 ================================ */
 @media print {
+  html,
+  body {
+    overflow-x: clip !important;
+  }
   body > * {
     visibility: hidden !important;
   }
@@ -376,13 +380,19 @@ select:-webkit-autofill {
     visibility: visible !important;
   }
   .printable-content {
-    position: fixed !important;
-    inset: 0 !important;
+    position: static !important;
     width: 100% !important;
+    max-width: 8.5in;
     background: white !important;
-    z-index: 99999 !important;
-    padding: 20mm !important;
+    padding: 12mm;
+    box-sizing: border-box;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
     overflow: visible !important;
+  }
+  .printable-content.print-format-receipt {
+    max-width: 80mm !important;
+    padding: 0 !important;
   }
   .no-print {
     display: none !important;

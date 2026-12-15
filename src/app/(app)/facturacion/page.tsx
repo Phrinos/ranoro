@@ -1,4 +1,5 @@
 "use client";
+import { RequirePermission } from "@/components/auth/RequirePermission";
 
 import React, { useState } from "react";
 import { withSuspense } from "@/lib/withSuspense";
@@ -62,4 +63,11 @@ function FacturacionPageInner() {
   );
 }
 
-export default withSuspense(FacturacionPageInner, null);
+const FacturacionPageWithSuspense = withSuspense(FacturacionPageInner, null);
+export default function FacturacionPage() {
+  return (
+    <RequirePermission permission="billing:manage">
+      <FacturacionPageWithSuspense />
+    </RequirePermission>
+  );
+}

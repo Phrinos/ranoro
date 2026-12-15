@@ -1,11 +1,19 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { onAuthStateChanged, signOut, deleteUser, browserLocalPersistence, setPersistence } from 'firebase/auth';
+import { onAuthStateChanged, signOut, browserLocalPersistence, setPersistence } from 'firebase/auth';
 import { doc, getDoc, onSnapshot, collection, query, where, getDocs } from 'firebase/firestore';
+import { formatInTimeZone } from 'date-fns-tz';
 import { auth, db } from '@/lib/firebaseClient';
 import type { User } from '@/types';
 import { AUTH_USER_LOCALSTORAGE_KEY } from '@/lib/constants/app';
+
+const LOGIN_DATE_KEY = 'ranoro_login_date';
+const TZ = 'America/Mexico_City';
+
+function getTodayMxKey(): string {
+  return formatInTimeZone(new Date(), TZ, 'yyyy-MM-dd');
+}
 
 export function useAuth() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -24,7 +32,7 @@ export function useAuth() {
     setCurrentUser(null);
     if (typeof window !== 'undefined') {
       localStorage.removeItem(AUTH_USER_LOCALSTORAGE_KEY);
-      localStorage.removeItem("ranoro_login_date");
+      localStorage.removeItem(LOGIN_DATE_KEY);
     }
     if (auth) {
       await signOut(auth);
@@ -34,13 +42,22 @@ export function useAuth() {
   useEffect(() => {
     setIsLoading(true);
 
-    const cachedUserString = localStorage.getItem(AUTH_USER_LOCALSTORAGE_KEY);
-    if (cachedUserString) {
-      try {
-        const cachedUser = JSON.parse(cachedUserString) as User;
-        setCurrentUser(cachedUser);
-      } catch {
-        localStorage.removeItem(AUTH_USER_LOCALSTORAGE_KEY);
+    if (typeof window !== 'undefined') {
+      const savedDate = localStorage.getItem(LOGIN_DATE_KEY);
+      const todayKey = getTodayMxKey();
+      if (savedDate && savedDate !== todayKey) {
+        handleLogout().finally(() => setIsLoading(false));
+        return;
+      }
+
+      const cachedUserString = localStorage.getItem(AUTH_USER_LOCALSTORAGE_KEY);
+      if (cachedUserString) {
+        try {
+          const cachedUser = JSON.parse(cachedUserString) as User;
+          setCurrentUser(cachedUser);
+        } catch {
+          localStorage.removeItem(AUTH_USER_LOCALSTORAGE_KEY);
+        }
       }
     }
 
@@ -49,7 +66,6 @@ export function useAuth() {
       return;
     }
 
-    // Set persistence once on mount (moved here from firebaseClient to avoid Fast Refresh full reloads)
     setPersistence(auth, browserLocalPersistence).catch((err) => {
       console.error("[Auth] Failed to set persistence:", err);
     });
@@ -58,13 +74,18 @@ export function useAuth() {
       cleanupDocListener();
 
       if (firebaseUser) {
-        // Stamp today's date for the midnight timer
+        const todayKey = getTodayMxKey();
         if (typeof window !== 'undefined') {
-          localStorage.setItem("ranoro_login_date", new Date().toDateString());
+          const savedDate = localStorage.getItem(LOGIN_DATE_KEY);
+          if (savedDate && savedDate !== todayKey) {
+            await handleLogout();
+            setIsLoading(false);
+            return;
+          }
+          localStorage.setItem(LOGIN_DATE_KEY, todayKey);
         }
 
         try {
-          // Verify by UID first; fallback to email for legacy accounts
           let targetDocRef = doc(db, 'users', firebaseUser.uid);
           const uidDocSnap = await getDoc(targetDocRef);
 
@@ -91,23 +112,12 @@ export function useAuth() {
               localStorage.setItem(AUTH_USER_LOCALSTORAGE_KEY, JSON.stringify(userData));
               setIsLoading(false);
             } else {
-              // User authenticated but not in DB — expel
-              const expel = async () => {
-                cleanupDocListener();
-                setCurrentUser(null);
-                localStorage.removeItem(AUTH_USER_LOCALSTORAGE_KEY);
-                if (auth?.currentUser) {
-                  try {
-                    await deleteUser(auth.currentUser);
-                  } catch {
-                    await signOut(auth);
-                  }
-                }
+              // Usuario autenticado sin perfil en Firestore: cerrar sesión sin borrar la cuenta Auth.
+              handleLogout().finally(() => {
                 if (typeof window !== "undefined") {
                   window.location.href = '/acceso-denegado';
                 }
-              };
-              expel();
+              });
             }
           }, (error) => {
             console.error("[Auth] Firestore listener error:", error);
@@ -123,7 +133,7 @@ export function useAuth() {
         setCurrentUser(null);
         if (typeof window !== 'undefined') {
           localStorage.removeItem(AUTH_USER_LOCALSTORAGE_KEY);
-          localStorage.removeItem("ranoro_login_date");
+          localStorage.removeItem(LOGIN_DATE_KEY);
         }
         setIsLoading(false);
       }
@@ -138,15 +148,31 @@ export function useAuth() {
     };
   }, [cleanupDocListener, handleLogout]);
 
-  // Auto-logout at midnight
+  // Auto-logout al cambio de día (también cubre suspensión de equipo vía visibilitychange)
   useEffect(() => {
     if (!currentUser) return;
+    const checkDayRollover = () => {
+      const savedDate = typeof window !== 'undefined' ? localStorage.getItem(LOGIN_DATE_KEY) : null;
+      if (savedDate && savedDate !== getTodayMxKey()) {
+        void handleLogout();
+      }
+    };
+
     const now = new Date();
     const midnight = new Date(now);
     midnight.setDate(midnight.getDate() + 1);
     midnight.setHours(0, 0, 0, 0);
-    const timer = setTimeout(() => handleLogout(), midnight.getTime() - now.getTime());
-    return () => clearTimeout(timer);
+    const timer = setTimeout(checkDayRollover, midnight.getTime() - now.getTime());
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') checkDayRollover();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [currentUser, handleLogout]);
 
   return { currentUser, isLoading, handleLogout };

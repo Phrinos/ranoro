@@ -1,5 +1,6 @@
 // src/app/(app)/punto-de-venta/nueva-venta/page.tsx
 "use client";
+import { RequirePermission } from "@/components/auth/RequirePermission";
 
 /**
  * Nueva Venta — POS Form
@@ -19,7 +20,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { db } from "@/lib/firebaseClient";
 import { writeBatch } from "firebase/firestore";
-import html2canvas from "html2canvas";
+import html2canvas from "html2canvas-pro";
 import dynamic from "next/dynamic";
 
 import { posFormSchema, type POSFormValues } from "@/schemas/pos-form-schema";
@@ -144,7 +145,7 @@ function ItemSearchDialog({
 
 const resolver = zodResolver(posFormSchema) as unknown as Resolver<POSFormValues>;
 
-export default function NuevaVentaPage() {
+function NuevaVentaPageInner() {
   const { toast } = useToast();
   const router = useRouter();
   const { items, categories, suppliers, isLoading } = usePosData();
@@ -399,5 +400,13 @@ export default function NuevaVentaPage() {
         </AlertDialogContent>
       </AlertDialog>
     </>
+  );
+}
+
+export default function NuevaVentaPage() {
+  return (
+    <RequirePermission permission="pos:create_sale">
+      <NuevaVentaPageInner />
+    </RequirePermission>
   );
 }

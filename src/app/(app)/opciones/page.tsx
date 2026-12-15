@@ -1,70 +1,61 @@
-
 "use client";
+
 import { withSuspense } from "@/lib/withSuspense";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
-import { Suspense, lazy, useState, useEffect, useMemo } from 'react';
-import { Loader2, Settings, Building, Wrench } from 'lucide-react';
-import { TabbedPageLayout } from '@/components/layout/tabbed-page-layout';
-import type { User } from '@/types';
-import { AUTH_USER_LOCALSTORAGE_KEY, defaultSuperAdmin, placeholderAppRoles } from '@/lib/constants/app';
-import { useRoles } from '@/lib/contexts/roles-context';
-const ConfigTallerPageContent = lazy(() => import('./components/config-taller-content').then(module => ({ default: module.ConfigTallerPageContent })));
-const ConfiguracionTicketPageContent = lazy(() => import('./components/config-ticket-content').then(module => ({ default: module.ConfiguracionTicketPageContent })));
-const ConfigMantenimientoPageContent = lazy(() => import('./components/config-mantenimiento-content').then(module => ({ default: module.ConfigMantenimientoPageContent })));
+import { Suspense, lazy, useState, useMemo } from "react";
+import { Loader2, Settings, Building, Wrench } from "lucide-react";
+import { TabbedPageLayout } from "@/components/layout/tabbed-page-layout";
+import { RequirePermission } from "@/components/auth/RequirePermission";
+import { usePermissions } from "@/hooks/usePermissions";
+import { useAuthContext } from "@/lib/contexts/auth-context";
+
+const ConfigTallerPageContent = lazy(() =>
+  import("./components/config-taller-content").then((m) => ({ default: m.ConfigTallerPageContent }))
+);
+const ConfiguracionTicketPageContent = lazy(() =>
+  import("./components/config-ticket-content").then((m) => ({ default: m.ConfiguracionTicketPageContent }))
+);
+const ConfigMantenimientoPageContent = lazy(() =>
+  import("./components/config-mantenimiento-content").then((m) => ({ default: m.ConfigMantenimientoPageContent }))
+);
 
 function PageInner() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const activeTabQuery = searchParams.get('tab');
-  const [activeTab, setActiveTab] = useState(activeTabQuery || 'taller');
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const roles = useRoles(); // Usa el contexto centralizado — sin listener propio
-  const [isLoading, setIsLoading] = useState(true);
+  const activeTabQuery = searchParams.get("tab");
+  const [activeTab, setActiveTab] = useState(activeTabQuery || "taller");
+  const { isLoading } = useAuthContext();
+  const userPermissions = usePermissions();
 
-  useEffect(() => {
-    const authUserString = localStorage.getItem(AUTH_USER_LOCALSTORAGE_KEY);
-    try {
-        setCurrentUser(authUserString ? JSON.parse(authUserString) : defaultSuperAdmin);
-    } catch (e) {
-        console.error("Failed to parse user from localStorage:", e);
-        setCurrentUser(defaultSuperAdmin);
-    }
-    setIsLoading(false);
-  }, []);
-  
-  const userPermissions = useMemo(() => {
-    if (!currentUser) return new Set<string>();
-    
-    if (currentUser.id === defaultSuperAdmin.id || currentUser.role === 'Superadministrador') {
-      const superAdminRole = placeholderAppRoles.find(r => r.name === 'Superadministrador');
-      return new Set(superAdminRole?.permissions || []);
-    }
+  const tabs = useMemo(
+    () => [
+      { value: "taller", label: "Mi Taller", icon: Building, component: <ConfigTallerPageContent />, requiredPermission: "admin:settings" },
+      { value: "ticket", label: "Ticket", icon: Settings, component: <ConfiguracionTicketPageContent />, requiredPermission: "admin:settings" },
+      { value: "mantenimiento", label: "Mantenimiento", icon: Wrench, component: <ConfigMantenimientoPageContent />, requiredPermission: "admin:settings" },
+    ],
+    []
+  );
 
-    const userRole = roles.find(r => r?.name === currentUser.role);
-    return new Set(userRole?.permissions || []);
-  }, [currentUser, roles]);
+  const availableTabs = useMemo(
+    () => tabs.filter((tab) => tab.requiredPermission && userPermissions.has(tab.requiredPermission)),
+    [tabs, userPermissions]
+  );
 
-  const tabs = useMemo(() => [
-    { value: "taller", label: "Mi Taller", icon: Building, component: <ConfigTallerPageContent />, requiredPermission: 'admin:settings' },
-    { value: "ticket", label: "Ticket", icon: Settings, component: <ConfiguracionTicketPageContent />, requiredPermission: 'admin:settings' },
-    { value: "mantenimiento", label: "Mantenimiento", icon: Wrench, component: <ConfigMantenimientoPageContent />, requiredPermission: 'admin:settings' },
-  ], []);
-
-  const availableTabs = useMemo(() => tabs.filter(tab => tab.requiredPermission && userPermissions.has(tab.requiredPermission)), [tabs, userPermissions]);
-
-  const tabConfigs = useMemo(() => {
-    return availableTabs.map(tab => ({
-      value: tab.value,
-      label: tab.label,
-      icon: <tab.icon className="w-4 h-4" />,
-      content: (
-        <Suspense fallback={<div className="flex justify-center py-12"><Loader2 className="h-8 w-8 animate-spin" /></div>}>
-          {tab.component}
-        </Suspense>
-      )
-    }));
-  }, [availableTabs]);
+  const tabConfigs = useMemo(
+    () =>
+      availableTabs.map((tab) => ({
+        value: tab.value,
+        label: tab.label,
+        icon: <tab.icon className="w-4 h-4" />,
+        content: (
+          <Suspense fallback={<div className="flex justify-center py-12"><Loader2 className="h-8 w-8 animate-spin" /></div>}>
+            {tab.component}
+          </Suspense>
+        ),
+      })),
+    [availableTabs]
+  );
 
   if (isLoading) {
     return (
@@ -74,18 +65,20 @@ function PageInner() {
       </div>
     );
   }
-  
+
   return (
-    <TabbedPageLayout
-      title="Opciones y Configuración"
-      description="Gestiona tu perfil, el personal y la configuración general del taller."
-      activeTab={activeTab}
-      onTabChange={(v) => {
-        setActiveTab(v);
-        router.push(`${pathname}?tab=${v}`);
-      }}
-      tabs={tabConfigs}
-    />
+    <RequirePermission permission="admin:settings">
+      <TabbedPageLayout
+        title="Opciones y Configuración"
+        description="Administra la información del taller, formato de tickets y herramientas de mantenimiento."
+        activeTab={activeTab}
+        onTabChange={(val) => {
+          setActiveTab(val);
+          router.replace(`${pathname}?tab=${val}`, { scroll: false });
+        }}
+        tabs={tabConfigs}
+      />
+    </RequirePermission>
   );
 }
 

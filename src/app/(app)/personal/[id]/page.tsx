@@ -1,5 +1,6 @@
 // src/app/(app)/personal/[id]/page.tsx
 "use client";
+import { RequirePermission } from "@/components/auth/RequirePermission";
 
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -146,4 +147,13 @@ function StaffProfilePage() {
   );
 }
 
-export default withSuspense(StaffProfilePage);
+const StaffProfileWithSuspense = withSuspense(StaffProfilePage);
+export default function PersonalDetailPage() {
+  const params = useParams();
+  const memberId = typeof params?.id === "string" ? params.id : undefined;
+  return (
+    <RequirePermission permission={["admin:manage_users_roles", "finances:view"]} allowSelfUserId={memberId}>
+      <StaffProfileWithSuspense />
+    </RequirePermission>
+  );
+}

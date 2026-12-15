@@ -72,7 +72,7 @@ export function PaymentDetailsDialog({
       const existingPayments = (record as any).payments;
       const legacyPaymentMethod = (record as any).paymentMethod;
       
-      let initialPayments: any[] = [];
+      let initialPayments: any[];
       
       if (Array.isArray(existingPayments) && existingPayments.length > 0) {
         // Cargar los pagos existentes

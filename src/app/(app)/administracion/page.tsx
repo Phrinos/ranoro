@@ -1,5 +1,6 @@
 // src/app/(app)/administracion/page.tsx
 "use client";
+import { RequirePermission } from "@/components/auth/RequirePermission";
 
 import React, { useState } from "react";
 import { withSuspense } from "@/lib/withSuspense";
@@ -109,4 +110,11 @@ function AdminPageInner() {
   );
 }
 
-export default withSuspense(AdminPageInner, null);
+const AdminPageWithSuspense = withSuspense(AdminPageInner, null);
+export default function AdminPage() {
+  return (
+    <RequirePermission permission="finances:view">
+      <AdminPageWithSuspense />
+    </RequirePermission>
+  );
+}

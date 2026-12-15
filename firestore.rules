@@ -15,30 +15,43 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
+    function isActiveUser() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && getUserData().get('isArchived', false) != true;
+    }
+
     function getUserRole() {
-      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        ? getUserData().role
+      return isActiveUser()
+        ? getUserData().get('role', '')
         : '';
     }
 
-    // Roles del sistema:
+    // Roles del sistema (producción usa 'Tecnico' sin acento; se aceptan ambas variantes):
     //   'Superadministrador' — acceso total
-    //   'Asesor'             — operaciones del taller (ventas, servicios, inventario)
-    //   'Técnico'            — solo lectura + actualizar servicios asignados
+    //   'Asesor'             — operaciones del taller (ventas, servicios, inventario, flotilla, caja)
+    //   'Tecnico' / 'Técnico' — lectura operativa + actualizar campos operativos de servicios
 
     function isSuperAdmin() {
       return getUserRole() == 'Superadministrador';
     }
 
     function isStaff() {
-      // Superadmin o Asesor — pueden leer y escribir en casi todo
-      return getUserRole() == 'Superadministrador' || getUserRole() == 'Asesor';
+      // Superadmin o Asesor — pueden leer y escribir en operaciones, finanzas y flotilla
+      return getUserRole() in ['Superadministrador', 'Asesor'];
+    }
+
+    function isTechnician() {
+      return getUserRole() in ['Tecnico', 'Técnico'];
     }
 
     function isAnyRole() {
-      // Cualquier usuario con rol válido
-      let role = getUserRole();
-      return role == 'Superadministrador' || role == 'Asesor' || role == 'Técnico';
+      // Cualquier usuario activo con rol válido
+      return getUserRole() in ['Superadministrador', 'Asesor', 'Técnico', 'Tecnico'];
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -47,209 +60,226 @@ service cloud.firestore {
 
     // ─── Usuarios y Roles ─────────────────────────────────────────────
     match /users/{userId} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow create: if isSuperAdmin();
-      // Un usuario puede editar SU propio doc pero NUNCA campos privilegiados
-      // (role/sueldo/comisión/archivado/permisos): eso evita la auto-promoción.
+      // Un usuario activo puede editar SU propio doc pero NUNCA campos privilegiados
+      // (role/sueldo/comisión/archivado/permisos/funciones): evita auto-promoción.
       allow update: if isSuperAdmin() || (
-        request.auth.uid == userId
-        && request.resource.data.role == resource.data.role
-        && request.resource.data.get('monthlySalary', 0) == resource.data.get('monthlySalary', 0)
-        && request.resource.data.get('commissionRate', 0) == resource.data.get('commissionRate', 0)
-        && request.resource.data.get('isArchived', false) == resource.data.get('isArchived', false)
-        && request.resource.data.get('permissions', []) == resource.data.get('permissions', [])
-        && request.resource.data.get('functions', []) == resource.data.get('functions', [])
+        isActiveUser()
+        && request.auth.uid == userId
+        && areImmutableFieldsUnchanged([
+          'role',
+          'monthlySalary',
+          'commissionRate',
+          'isArchived',
+          'permissions',
+          'functions'
+        ])
       );
       allow delete: if isSuperAdmin();
     }
 
     match /appRoles/{roleId} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isSuperAdmin();
     }
 
     match /workAreas/{id} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isSuperAdmin();
     }
 
     // ─── Operaciones del Taller ───────────────────────────────────────
-    // Vehículos, Servicios, Ventas, Inventario, Compras, etc.
-    // Cualquier usuario logueado puede LEER.
-    // Staff (Super + Asesor) puede ESCRIBIR.
+    // Vehículos, Servicios, Inventario y Catálogos operativos:
+    // Usuarios activos pueden LEER; Staff (Super + Asesor) puede ESCRIBIR;
     // Solo Super puede BORRAR datos sensibles.
 
     match /vehicles/{id} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isStaff();
     }
 
     match /serviceRecords/{id} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow create: if isStaff();
       // Staff edita libre; un Técnico puede actualizar campos operativos pero
-      // NO los montos ni el estado de facturación.
+      // NO montos, pagos, partidas, facturación ni cerrar/cancelar el servicio.
       allow update: if isStaff() || (
-        isAnyRole()
-        && request.resource.data.get('total', 0) == resource.data.get('total', 0)
-        && request.resource.data.get('totalCost', 0) == resource.data.get('totalCost', 0)
-        && request.resource.data.get('totalAmount', 0) == resource.data.get('totalAmount', 0)
-        && request.resource.data.get('invoiceId', '') == resource.data.get('invoiceId', '')
+        isTechnician()
+        && areImmutableFieldsUnchanged([
+          'total',
+          'totalCost',
+          'totalAmount',
+          'payments',
+          'serviceItems',
+          'invoiceId',
+          'invoiceUrl',
+          'invoiceStatus',
+          'invoicedAt',
+          'billingData'
+        ])
+        && (
+          request.resource.data.get('status', '') == resource.data.get('status', '')
+          || !(request.resource.data.get('status', '') in ['Entregado', 'Cancelado'])
+        )
       );
       allow delete: if isSuperAdmin();
     }
 
     match /publicServices/{id} {
-      allow read: if true;    // Público (clientes ven estado de su servicio)
+      // Público por ID directo (clientes ven estado de su servicio en /s/[id]);
+      // listar toda la colección queda restringido a Staff para evitar enumerar PII.
+      allow get: if true;
+      allow list: if isStaff();
       // Las firmas/citas del cliente se escriben vía Server Actions (Admin SDK),
       // nunca desde el SDK del cliente: por eso el cliente no necesita escribir aquí.
       allow create, update, delete: if isStaff();
     }
 
     match /sales/{id} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow create, update: if isStaff();
       allow delete: if isSuperAdmin();
     }
 
     match /inventory/{id} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow create, update: if isStaff();
       allow delete: if isSuperAdmin();
     }
 
     match /inventoryItems/{id} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow create, update: if isStaff();
       allow delete: if isSuperAdmin();
     }
 
     match /inventoryCategories/{id} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isStaff();
     }
 
     match /inventoryMovements/{id} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow create: if isStaff();
       allow update, delete: if isSuperAdmin();
     }
 
     match /suppliers/{id} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if isStaff();
     }
 
     match /purchases/{id} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if isStaff();
     }
 
     match /payableAccounts/{id} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if isStaff();
     }
 
     match /serviceTypes/{id} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isSuperAdmin();
     }
 
     match /masterCatalogData/{id} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isStaff();
     }
 
     // ─── Directorio Vehicular ─────────────────────────────────────────
     match /vehicleData/{id} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isStaff();
     }
 
     match /vehicleGroups/{id} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isStaff();
     }
 
     match /pricingGroups/{id} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isStaff();
     }
 
     match /oilsCatalog/{id} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isStaff();
     }
 
     match /partTypesCatalog/{id} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isStaff();
     }
 
-    // ─── Flotilla ─────────────────────────────────────────────────────
+    // ─── Flotilla (solo Staff) ────────────────────────────────────────
     match /drivers/{id} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if isStaff();
     }
 
     match /rentalPayments/{id} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if isStaff();
     }
 
     match /dailyRentalCharges/{id} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if isStaff();
     }
 
     match /manualDebts/{id} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if isStaff();
     }
 
     match /ownerWithdrawals/{id} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if isStaff();
     }
 
     match /vehicleExpenses/{id} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if isStaff();
     }
 
     match /fleetMonthlyBalances/{id} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if isStaff();
     }
 
-    // ─── Caja y Finanzas ──────────────────────────────────────────────
+    // ─── Caja y Finanzas (solo Staff) ─────────────────────────────────
     match /cashDrawerState/{id} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if isStaff();
     }
 
     match /cashDrawerTransactions/{id} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if isStaff();
     }
 
     match /monthlyBalances/{id} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if isStaff();
     }
 
     match /dailyCuts/{id} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if isStaff();
     }
 
     match /fixedExpenses/{id} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if isSuperAdmin();
     }
 
     match /fixedMonthlyExpenses/{id} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if isSuperAdmin();
     }
 
@@ -260,9 +290,9 @@ service cloud.firestore {
     }
 
     // Los docs con secretos (Facturapi sk_live_, credenciales Baileys, webhookSecret)
-    // SOLO los lee/escribe Superadmin; el resto de settings sigue abierto a staff.
+    // SOLO los lee/escribe Superadmin; el resto de settings sigue abierto a usuarios activos/staff.
     match /settings/{id} {
-      allow read: if isSuperAdmin() || (isSignedIn() && !(id in ['billing', 'whatsapp-agent']));
+      allow read: if isSuperAdmin() || (isActiveUser() && !(id in ['billing', 'whatsapp-agent']));
       allow write: if isSuperAdmin() || (isStaff() && !(id in ['billing', 'whatsapp-agent']));
     }
 
@@ -270,29 +300,24 @@ service cloud.firestore {
     match /auditLogs/{id} {
       allow read: if isSuperAdmin();
       // El actor debe ser quien firma la escritura: no se pueden forjar logs ajenos.
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow create: if isActiveUser() && request.resource.data.userId == request.auth.uid;
       allow update, delete: if false;   // Los logs son inmutables
     }
 
     // ─── Sistema ──────────────────────────────────────────────────────
     match /system/{id} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if false;  // Solo Cloud Functions
     }
 
     match /systemStats/{id} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if false;
     }
 
     // ─── Citas ────────────────────────────────────────────────────────
     match /appointments/{id} {
-      allow read: if isSignedIn();
-      allow write: if isStaff();
-    }
-
-    match /spaAppointments/{id} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isStaff();
     }
 

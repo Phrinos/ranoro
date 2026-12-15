@@ -1,7 +1,7 @@
 // src/app/(app)/flotilla/page.tsx
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { withSuspense } from "@/lib/withSuspense";
 import {
@@ -13,7 +13,8 @@ import { useFleetData } from "./hooks/use-fleet-data";
 import { useToast } from "@/hooks/use-toast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { formatCurrency } from "@/lib/utils";
-import { format } from "date-fns";
+import { format, endOfMonth } from "date-fns";
+import { rentalService, personnelService } from "@/lib/services";
 import { es } from "date-fns/locale";
 import { capitalizeWords } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -55,6 +56,15 @@ function FlotillaPage() {
   const [selectedMonth, setSelectedMonth] = useState(format(new Date(), "yyyy-MM"));
   const [quickAction, setQuickAction] = useState<QuickAction>(null);
 
+  useEffect(() => {
+    const tabParam = searchParams.get("tab");
+    if (tabParam) setActiveTab(tabParam);
+    const actionParam = searchParams.get("action");
+    if (actionParam === "abono" || actionParam === "cargo") {
+      setQuickAction(actionParam);
+    }
+  }, [searchParams]);
+
   // After payment — open receipt
   const [receiptCtx, setReceiptCtx] = useState<{ payment: RentalPayment; summary: DriverMonthSummary } | null>(null);
 
@@ -74,7 +84,7 @@ function FlotillaPage() {
   const monthExpenses = useMemo(() => {
     const [year, mon] = selectedMonth.split("-").map(Number);
     const start = new Date(year, mon - 1, 1);
-    const end = new Date(year, mon, 0);
+    const end = endOfMonth(start);
     return fleetData.expenses.filter(e => {
       if (!e.date) return false;
       const d = new Date(e.date);
@@ -85,7 +95,7 @@ function FlotillaPage() {
   const monthWithdrawals = useMemo(() => {
     const [year, mon] = selectedMonth.split("-").map(Number);
     const start = new Date(year, mon - 1, 1);
-    const end = new Date(year, mon, 0);
+    const end = endOfMonth(start);
     return fleetData.withdrawals.filter(w => {
       if (!w.date) return false;
       const d = new Date(w.date);
@@ -103,14 +113,12 @@ function FlotillaPage() {
     const vehicle = fleetData.getDriverVehicle(values.driverId);
     if (!driver) { toast({ title: "Conductor no encontrado", variant: "destructive" }); return; }
     if (!vehicle) { toast({ title: "Sin vehículo asignado", variant: "destructive" }); return; }
-    const { rentalService } = await import("@/lib/services/rental.service");
     await rentalService.addRentalPayment(driver, vehicle, values.amount, values.note ?? "", values.paymentDate, values.paymentMethod as any);
     toast({ title: "✅ Abono Registrado", description: `${formatCurrency(values.amount)} — ${driver.name}` });
     setQuickAction(null);
   };
 
   const handleChargeSave = async (values: ChargeFormValues) => {
-    const { personnelService } = await import("@/lib/services");
     await personnelService.saveManualDebt(values.driverId, { date: new Date(values.date).toISOString(), amount: values.amount, note: values.note });
     toast({ title: "✅ Cargo Registrado" });
     setQuickAction(null);

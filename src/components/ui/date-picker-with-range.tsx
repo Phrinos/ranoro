@@ -2,7 +2,7 @@
 "use client"
 
 import * as React from "react"
-import { CalendarIcon } from "@radix-ui/react-icons"
+import { Calendar as CalendarIcon } from "lucide-react"
 import { format, startOfWeek, endOfWeek, subDays, startOfMonth, endOfMonth } from "date-fns"
 import { es } from "date-fns/locale"
 

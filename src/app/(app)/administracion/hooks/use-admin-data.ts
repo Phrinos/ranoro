@@ -88,53 +88,68 @@ export function useAdminData(): AdminData {
   const [purchases, setPurchases] = useState<AdminPurchase[]>([]);
   const [dailyCuts, setDailyCuts] = useState<DailyCut[]>([]);
   const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
-  const [loadCount, setLoadCount] = useState(0);
+  const [loadedSources, setLoadedSources] = useState<Set<string>>(() => new Set());
 
-  const isLoading = loadCount < 8;
-  const done = () => setLoadCount((c) => c + 1);
+  const isLoading = loadedSources.size < 8;
+  const markLoaded = (key: string) =>
+    setLoadedSources((prev) => {
+      if (prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.add(key);
+      return next;
+    });
 
   useEffect(() => {
     const unsubs: (() => void)[] = [];
+    const onErr = (key: string) => (err: Error) => {
+      console.warn(`[useAdminData] Error en ${key}:`, err.message);
+      markLoaded(key);
+    };
 
     unsubs.push(onSnapshot(
       query(collection(db, "serviceRecords"), orderBy("createdAt", "desc"), limit(MAX_TX)),
-      (snap) => { setServices(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }))); done(); }
+      (snap) => { setServices(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }))); markLoaded("services"); },
+      onErr("services")
     ));
 
     unsubs.push(onSnapshot(
       query(collection(db, "sales"), orderBy("saleDate", "desc"), limit(MAX_TX)),
-      (snap) => { setSales(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }))); done(); }
+      (snap) => { setSales(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }))); markLoaded("sales"); },
+      onErr("sales")
     ));
 
     unsubs.push(onSnapshot(
       query(collection(db, "cashDrawerTransactions"), orderBy("date", "desc"), limit(MAX_TX)),
       (snap) => {
         setAllCashTxs(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })));
-        done();
-      }
+        markLoaded("cash");
+      },
+      onErr("cash")
     ));
 
     unsubs.push(onSnapshot(collection(db, "users"), (snap) => {
       setUsers(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })));
-      done();
-    }));
+      markLoaded("users");
+    }, onErr("users")));
 
     unsubs.push(onSnapshot(collection(db, "fixedMonthlyExpenses"), (snap) => {
       setFixedExpenses(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as FixedExpense)));
-      done();
-    }));
+      markLoaded("fixed");
+    }, onErr("fixed")));
 
     unsubs.push(onSnapshot(
       query(collection(db, "purchases"), orderBy("invoiceDate", "desc"), limit(MAX_TX)),
-      (snap) => { setPurchases(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as AdminPurchase))); done(); }
+      (snap) => { setPurchases(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as AdminPurchase))); markLoaded("purchases"); },
+      onErr("purchases")
     ));
 
     unsubs.push(onSnapshot(
-      query(collection(db, "dailyCuts"), orderBy("date", "desc")),
+      query(collection(db, "dailyCuts"), orderBy("date", "desc"), limit(120)),
       (snap) => {
         setDailyCuts(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any), closedAt: tsToIso((d.data() as any).closedAt) ?? "" })));
-        done();
-      }
+        markLoaded("cuts");
+      },
+      onErr("cuts")
     ));
 
     unsubs.push(onSnapshot(collection(db, "inventoryItems"), (snap) => {
@@ -149,8 +164,8 @@ export function useAdminData(): AdminData {
           sellingPrice: Number(data.salePrice ?? data.sellingPrice ?? 0),
         } as InventoryItem;
       }));
-      done();
-    }));
+      markLoaded("inventory");
+    }, onErr("inventory")));
 
     return () => unsubs.forEach((u) => u());
   }, []);

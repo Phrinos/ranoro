@@ -14,7 +14,7 @@ import { Search, ChevronLeft, ChevronRight, Receipt, Eye, Share2, Copy } from "l
 import { DatePickerWithRange } from "@/components/ui/date-picker-with-range";
 import { saleService } from "@/lib/services";
 import { useToast } from "@/hooks/use-toast";
-import html2canvas from "html2canvas";
+import html2canvas from "html2canvas-pro";
 import Link from "next/link";
 import type { SaleReceipt } from "@/types";
 import { UnifiedPreviewDialog } from "@/components/shared/unified-preview-dialog";

@@ -46,3 +46,12 @@ next-env.d.ts
 #admin-key
 firebase-admin-key.json
 /functions/serviceAccountKey.json
+
+# Llaves de cuentas de servicio: nunca al repo (el ship hace git add -A)
+*adminsdk*.json
+*-key.json
+serviceAccount*.json
+
+# Emuladores locales y carriles (scripts/dev/carril.sh genera .env.development.local, ya ignorado arriba)
+firebase.carril.json
+ui-debug.log*

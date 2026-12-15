@@ -1,5 +1,6 @@
 // src/app/(app)/personal/page.tsx
 "use client";
+import { RequirePermission } from "@/components/auth/RequirePermission";
 
 /**
  * /personal — HR module
@@ -96,8 +97,10 @@ function PersonalPageInner() {
 
 export default function PersonalPage() {
   return (
-    <Suspense fallback={<div className="flex h-screen items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>}>
-      <PersonalPageInner />
-    </Suspense>
+    <RequirePermission permission={["admin:manage_users_roles", "finances:view"]}>
+      <Suspense fallback={<div className="flex h-screen items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>}>
+        <PersonalPageInner />
+      </Suspense>
+    </RequirePermission>
   );
 }

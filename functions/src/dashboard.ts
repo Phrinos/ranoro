@@ -2,15 +2,50 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import * as logger from 'firebase-functions/logger';
-import { subMonths, format, getDaysInMonth, isValid } from 'date-fns';
+import { subMonths, getDaysInMonth, isValid } from 'date-fns';
+import { toZonedTime, formatInTimeZone } from 'date-fns-tz';
 import { es } from 'date-fns/locale';
 
 const TZ = 'America/Mexico_City';
 
-// Helper to parse dates (simplified version of frontend's parseDate)
-const parseDate = (dateStr: any) => {
-  if (!dateStr) return null;
-  const d = new Date(dateStr);
+function getCardCommissionRate(method: string | undefined): number {
+  if (method === 'Tarjeta 24 MSI') return 0.3364;
+  if (method === 'Tarjeta 18 MSI') return 0.2668;
+  if (method === 'Tarjeta 12 MSI') return 0.1972;
+  if (method === 'Tarjeta 9 MSI') return 0.17052;
+  if (method === 'Tarjeta 6 MSI') return 0.12992;
+  if (method === 'Tarjeta 3 MSI' || method === 'Tarjeta MSI') return 0.09512;
+  if (method === 'Tarjeta') return 0.0406;
+  return 0;
+}
+
+function calcPaymentsCommission(total: number, payments?: any[], fallbackMethod?: string): number {
+  let commission = 0;
+  if (Array.isArray(payments) && payments.length > 0) {
+    for (const p of payments) {
+      commission += (Number(p?.amount) || 0) * getCardCommissionRate(p?.method);
+    }
+  } else if (fallbackMethod) {
+    commission += total * getCardCommissionRate(fallbackMethod);
+  }
+  return Math.round(commission * 100) / 100;
+}
+
+const parseDate = (dateVal: any): Date | null => {
+  if (!dateVal) return null;
+  if (dateVal instanceof Date) return isNaN(dateVal.getTime()) ? null : dateVal;
+  if (typeof dateVal === 'object') {
+    if (typeof dateVal.toDate === 'function') {
+      const d = dateVal.toDate();
+      return isNaN(d.getTime()) ? null : d;
+    }
+    const secs = typeof dateVal.seconds === 'number' ? dateVal.seconds : dateVal._seconds;
+    if (typeof secs === 'number') {
+      const d = new Date(secs * 1000);
+      return isNaN(d.getTime()) ? null : d;
+    }
+  }
+  const d = new Date(dateVal);
   return isNaN(d.getTime()) ? null : d;
 };
 
@@ -28,7 +63,7 @@ async function executeDashboardGeneration() {
       db.collection('serviceRecords').where('updatedAt', '>=', threeMonthsAgo).get(),
       db.collection('sales').where('saleDate', '>=', threeMonthsAgoISO).get(),
       db.collection('inventoryItems').get(), // inventory is small enough for backend
-      db.collection('fixedExpenses').get(),
+      db.collection('fixedMonthlyExpenses').get(),
       db.collection('users').get()
     ]);
 
@@ -41,12 +76,13 @@ async function executeDashboardGeneration() {
     const inventoryMap = new Map(inventory.map((i: any) => [i.id, i]));
 
     // --- FINANCIAL DATA ---
+    const nowMx = toZonedTime(now, TZ);
     const dataByMonth: { [key: string]: any } = {};
     for (let i = 2; i >= 0; i--) {
         const date = subMonths(now, i);
-        const monthKey = format(date, 'yyyy-MM');
-        const monthName = format(date, 'MMM yy', { locale: es });
-        dataByMonth[monthKey] = { name: monthName, ingresos: 0, costoInsumos: 0, gananciaBruta: 0, gastosFijos: 0, utilidadNeta: 0 };
+        const monthKey = formatInTimeZone(date, TZ, 'yyyy-MM');
+        const monthName = formatInTimeZone(date, TZ, 'MMM yy', { locale: es });
+        dataByMonth[monthKey] = { name: monthName, ingresos: 0, costoInsumos: 0, comisiones: 0, gananciaBruta: 0, gastosFijos: 0, utilidadNeta: 0 };
     }
 
     services.forEach((s: any) => {
@@ -54,7 +90,7 @@ async function executeDashboardGeneration() {
         const completionDate = parseDate(s.deliveryDateTime) ?? parseDate(s.serviceDate) ?? parseDate(s.receptionDateTime);
         
         if (completionDate && isValid(completionDate)) {
-            const monthKey = format(completionDate, 'yyyy-MM');
+            const monthKey = formatInTimeZone(completionDate, TZ, 'yyyy-MM');
             if (dataByMonth[monthKey]) {
                 const grossRevenue = (Array.isArray(s.payments) && s.payments.length > 0)
                         ? s.payments.reduce((sum: number, p: any) => sum + (Number(p.amount) || 0), 0)
@@ -67,8 +103,11 @@ async function executeDashboardGeneration() {
                     return totalCost + itemSuppliesCost;
                 }, 0) || 0;
 
+                const commission = calcPaymentsCommission(grossRevenue, s.payments, s.paymentMethod);
+
                 dataByMonth[monthKey].ingresos += grossRevenue;
                 dataByMonth[monthKey].costoInsumos += costOfGoods;
+                dataByMonth[monthKey].comisiones += commission;
             }
         }
     });
@@ -77,7 +116,7 @@ async function executeDashboardGeneration() {
         if (s.status === 'Cancelado' || !s.saleDate) return;
         const saleDate = parseDate(s.saleDate);
         if (saleDate && isValid(saleDate)) {
-            const monthKey = format(saleDate, 'yyyy-MM');
+            const monthKey = formatInTimeZone(saleDate, TZ, 'yyyy-MM');
             if (dataByMonth[monthKey]) {
                 const income = Number(s.totalAmount) || 0;
                 // Preferir el costo denormalizado de la venta; si no existe, recalcular
@@ -89,29 +128,39 @@ async function executeDashboardGeneration() {
                       const itemUnitCost = (invItem as any)?.costPrice ?? (invItem as any)?.unitPrice ?? 0;
                       return sum + (itemUnitCost * item.quantity);
                     }, 0) ?? 0);
+
+                const commission = calcPaymentsCommission(income, s.payments, s.paymentMethod);
                 
                 dataByMonth[monthKey].ingresos += income;
                 dataByMonth[monthKey].costoInsumos += costOfGoods;
+                dataByMonth[monthKey].comisiones += commission;
             }
         }
     });
 
-    const totalMonthlyFixedSalaries = personnel.filter((p: any) => !p.isArchived).reduce((sum: any, p: any) => sum + (p.monthlySalary || 0), 0);
-    const totalOtherFixedExpenses = fixedExpenses.reduce((sum: any, exp: any) => sum + (Number(exp.amount) || 0), 0);
+    const totalMonthlyFixedSalaries = personnel.filter((p: any) => !p.isArchived).reduce((sum: any, p: any) => sum + (Number(p.monthlySalary) || 0), 0);
+    const totalOtherFixedExpenses = fixedExpenses
+      .filter((exp: any) => exp.isActive !== false && exp.active !== false)
+      .reduce((sum: number, exp: any) => {
+        const rawAmount = exp.amount ?? exp.monto ?? exp.monthlyAmount ?? exp.cost ?? 0;
+        const freq = exp.frequency ?? exp.frecuencia ?? 'mensual';
+        const mult = freq === 'quincenal' ? 2 : freq === 'semanal' ? 4.33 : 1;
+        return sum + (Number(rawAmount) || 0) * mult;
+      }, 0);
     const totalMonthlyFixedExpenses = totalMonthlyFixedSalaries + totalOtherFixedExpenses;
 
     Object.keys(dataByMonth).forEach(monthKey => {
         const monthData = dataByMonth[monthKey];
-        monthData.gananciaBruta = monthData.ingresos - monthData.costoInsumos;
+        monthData.gananciaBruta = monthData.ingresos - monthData.costoInsumos - monthData.comisiones;
         
         const [year, month] = monthKey.split('-').map(Number);
         const monthStartDate = new Date(year, month - 1, 1);
         
-        if (monthStartDate > now) {
+        if (year > nowMx.getFullYear() || (year === nowMx.getFullYear() && month - 1 > nowMx.getMonth())) {
             monthData.gastosFijos = 0;
-        } else if (monthStartDate.getFullYear() === now.getFullYear() && monthStartDate.getMonth() === now.getMonth()) {
+        } else if (year === nowMx.getFullYear() && month - 1 === nowMx.getMonth()) {
             const daysInMonth = getDaysInMonth(monthStartDate);
-            const dayOfMonth = now.getDate();
+            const dayOfMonth = nowMx.getDate();
             const expenseFactor = dayOfMonth / daysInMonth;
             monthData.gastosFijos = totalMonthlyFixedExpenses * expenseFactor;
         } else {
@@ -129,8 +178,8 @@ async function executeDashboardGeneration() {
 
     for (let i = 2; i >= 0; i--) {
         const date = subMonths(now, i);
-        const monthKey = format(date, 'yyyy-MM');
-        const monthName = format(date, 'MMM yy', { locale: es });
+        const monthKey = formatInTimeZone(date, TZ, 'yyyy-MM');
+        const monthName = formatInTimeZone(date, TZ, 'MMM yy', { locale: es });
         opDataByMonth[monthKey] = { name: monthName };
     }
 
@@ -138,7 +187,7 @@ async function executeDashboardGeneration() {
         if (s.status !== 'Entregado') return;
         const opDate = parseDate(s.deliveryDateTime) ?? parseDate(s.serviceDate);
         if (opDate && isValid(opDate)) {
-            const monthKey = format(opDate, 'yyyy-MM');
+            const monthKey = formatInTimeZone(opDate, TZ, 'yyyy-MM');
             if (opDataByMonth[monthKey]) {
                 const type = s.serviceType || 'Servicio General';
                 opDataByMonth[monthKey][type] = (opDataByMonth[monthKey][type] || 0) + 1;
@@ -151,7 +200,7 @@ async function executeDashboardGeneration() {
         if (s.status === 'Cancelado' || !s.saleDate) return;
         const opDate = parseDate(s.saleDate);
         if (opDate && isValid(opDate)) {
-            const monthKey = format(opDate, 'yyyy-MM');
+            const monthKey = formatInTimeZone(opDate, TZ, 'yyyy-MM');
             if (opDataByMonth[monthKey]) {
                 const type = 'Ventas POS';
                 opDataByMonth[monthKey][type] = (opDataByMonth[monthKey][type] || 0) + 1;
@@ -202,9 +251,9 @@ export const forceGenerateDashboardStats = onCall(async (request) => {
         throw new HttpsError('unauthenticated', 'Debes iniciar sesión.');
     }
     const userSnap = await getFirestore().collection('users').doc(request.auth.uid).get();
-    const role = userSnap.exists ? (userSnap.data()?.role || '') : '';
-    if (role !== 'Superadministrador') {
-        throw new HttpsError('permission-denied', 'Requiere rol Superadministrador.');
+    const userData = userSnap.exists ? userSnap.data() : null;
+    if (!userData || userData.isArchived === true || userData.role !== 'Superadministrador') {
+        throw new HttpsError('permission-denied', 'Requiere rol Superadministrador activo.');
     }
     return await executeDashboardGeneration();
 });

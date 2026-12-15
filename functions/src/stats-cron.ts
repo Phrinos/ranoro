@@ -33,29 +33,32 @@ export const generateDailyVehicleStats = onSchedule(
         total++;
         const data = doc.data();
 
-        // Calcular fechas
+        // Calcular fechas de forma segura (soporta Timestamp, { seconds } e ISO/YYYY-MM-DD)
+        let parsedServiceDate: Date | null = null;
         if (data.lastServiceDate) {
-          const serviceDateStr = data.lastServiceDate;
-          // Parse YYYY-MM-DD o formato similar (depende de cómo se guarde en Ranoro)
-          const parts = serviceDateStr.split('-');
-          if (parts.length === 3) {
-            const d = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
-            if (!isNaN(d.getTime())) {
-              const diffTime = Math.abs(now.getTime() - d.getTime());
-              const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-              if (diffDays <= 60) recientes++;
-              if (diffDays > 180) vencidos++;
+          const raw = data.lastServiceDate;
+          if (raw instanceof Date) {
+            parsedServiceDate = raw;
+          } else if (typeof raw === "object") {
+            if (typeof raw.toDate === "function") {
+              parsedServiceDate = raw.toDate();
+            } else if (typeof raw.seconds === "number") {
+              parsedServiceDate = new Date(raw.seconds * 1000);
             }
-          } else {
-              // Intento directo si es timestamp u otro iso str
-              const d2 = new Date(serviceDateStr);
-              if (!isNaN(d2.getTime())) {
-                const diffTime = Math.abs(now.getTime() - d2.getTime());
-                const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-                if (diffDays <= 60) recientes++;
-                if (diffDays > 180) vencidos++;
-              }
+          } else if (typeof raw === "string") {
+            const parts = raw.split("-");
+            if (parts.length === 3 && !raw.includes("T")) {
+              parsedServiceDate = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+            } else {
+              parsedServiceDate = new Date(raw);
+            }
           }
+        }
+
+        if (parsedServiceDate && !isNaN(parsedServiceDate.getTime())) {
+          const diffDays = Math.floor((now.getTime() - parsedServiceDate.getTime()) / (1000 * 60 * 60 * 24));
+          if (diffDays >= 0 && diffDays <= 60) recientes++;
+          if (diffDays > 180) vencidos++;
         } else {
           vencidos++;
         }

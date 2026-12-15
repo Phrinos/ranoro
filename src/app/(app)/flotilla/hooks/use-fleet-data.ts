@@ -115,22 +115,27 @@ export function useFleetData(selectedMonth?: string): FleetData {
   const [expenses, setExpenses] = useState<VehicleExpense[]>([]);
   const [withdrawals, setWithdrawals] = useState<OwnerWithdrawal[]>([]);
   const [monthlyBalances, setMonthlyBalances] = useState<FleetMonthlyBalance[]>([]);
-  const [loadedCount, setLoadedCount] = useState(0);
+  const [loadedSources, setLoadedSources] = useState<Set<string>>(() => new Set());
 
   const month = selectedMonth ?? format(new Date(), "yyyy-MM");
 
   useEffect(() => {
-    let count = 0;
-    const tick = () => { count++; setLoadedCount(count); };
+    const tick = (key: string) =>
+      setLoadedSources((prev) => {
+        if (prev.has(key)) return prev;
+        const next = new Set(prev);
+        next.add(key);
+        return next;
+      });
 
     const unsubs = [
-      inventoryService.onVehiclesUpdate((d) => { setVehicles(d); tick(); }),
-      personnelService.onDriversUpdate((d) => { setDrivers(d); tick(); }),
-      rentalService.onDailyChargesUpdate((d) => { setCharges(d); tick(); }),
-      rentalService.onRentalPaymentsUpdate((d) => { setPayments(d); tick(); }),
-      personnelService.onManualDebtsUpdate((d) => { setDebts(d); tick(); }),
-      rentalService.onOwnerWithdrawalsUpdate((d) => { setWithdrawals(d); tick(); }),
-      rentalService.onVehicleExpensesUpdate((d) => { setExpenses(d); tick(); }),
+      inventoryService.onFleetVehiclesUpdate((d) => { setVehicles(d); tick("vehicles"); }),
+      personnelService.onDriversUpdate((d) => { setDrivers(d); tick("drivers"); }),
+      rentalService.onDailyChargesUpdate((d) => { setCharges(d); tick("charges"); }),
+      rentalService.onRentalPaymentsUpdate((d) => { setPayments(d); tick("payments"); }),
+      personnelService.onManualDebtsUpdate((d) => { setDebts(d); tick("debts"); }),
+      rentalService.onOwnerWithdrawalsUpdate((d) => { setWithdrawals(d); tick("withdrawals"); }),
+      rentalService.onVehicleExpensesUpdate((d) => { setExpenses(d); tick("expenses"); }),
     ];
 
     return () => unsubs.forEach((u) => u());
@@ -142,7 +147,7 @@ export function useFleetData(selectedMonth?: string): FleetData {
     return () => unsub();
   }, [month]);
 
-  const isLoading = loadedCount < 7;
+  const isLoading = loadedSources.size < 7;
 
   // ── Derived helpers ──
   const fleetVehicles = useMemo(
@@ -223,7 +228,9 @@ export function useFleetData(selectedMonth?: string): FleetData {
         const monthPayments = payments
           .filter((p) => p.driverId === driver.id && inMonth(p.paymentDate || p.date, interval));
 
-        const carryoverDoc = monthlyBalances.find((b) => b.driverId === driver.id);
+        const carryoverDoc = monthlyBalances.find(
+          (b) => b.driverId === driver.id && (!b.month || b.month === m)
+        );
         const carryover = carryoverDoc?.carryoverBalance ?? 0;
 
         const chargesSum = monthCharges.reduce((s, c) => s + c.amount, 0);

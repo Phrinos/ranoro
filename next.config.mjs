@@ -1,5 +1,11 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // next dev (16.5+) escribe bloques propios en AGENTS.md en cada arranque: ensucia el árbol de cada carril y el
+  // AGENTS.md del repo es curado (≤ 24 KB). Con false, Next además retira los bloques que ya hubiera escrito.
+  agentRules: false,
+  experimental: {
+    agentUpgrade: false,
+  },
   async redirects() {
     return [
       // /landing era una copia duplicada de la home; consolidar en "/".
@@ -8,6 +14,16 @@ const nextConfig = {
   },
   async headers() {
     return [
+      {
+        source: "/(.*)",
+        headers: [
+          { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=()" },
+        ],
+      },
       {
         // Las páginas de servicio compartido (/s/:id) contienen datos del cliente (PII)
         // y no deben indexarse. X-Robots-Tag funciona sin depender de JS.
@@ -19,10 +35,6 @@ const nextConfig = {
   images: {
     formats: ["image/avif", "image/webp"],
     remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "picsum.photos",
-      },
       {
         protocol: "https",
         hostname: "firebasestorage.googleapis.com",

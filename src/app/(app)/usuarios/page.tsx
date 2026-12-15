@@ -1,5 +1,6 @@
 // src/app/(app)/usuarios/page.tsx
 "use client";
+import { RequirePermission } from "@/components/auth/RequirePermission";
 
 /**
  * /usuarios — System Users & Roles module
@@ -109,4 +110,11 @@ function UsuariosPageInner() {
   );
 }
 
-export default withSuspense(UsuariosPageInner, null);
+const UsuariosPageWithSuspense = withSuspense(UsuariosPageInner, null);
+export default function UsuariosPage() {
+  return (
+    <RequirePermission permission="admin:manage_users_roles">
+      <UsuariosPageWithSuspense />
+    </RequirePermission>
+  );
+}

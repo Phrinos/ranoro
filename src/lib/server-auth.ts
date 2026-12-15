@@ -5,6 +5,7 @@ import { getAdminAuth, getAdminDb } from '@/lib/firebaseAdmin';
 
 // Roles del sistema (deben coincidir con firestore.rules y permissions.ts)
 const STAFF_ROLES = new Set(['Superadministrador', 'Asesor']);
+const VALID_ROLES = new Set(['Superadministrador', 'Asesor', 'Técnico', 'Tecnico']);
 
 export type MinRole = 'any' | 'staff' | 'superadmin';
 
@@ -51,6 +52,9 @@ async function verifyActor(idToken: string, minRole: MinRole): Promise<AuthedAct
   }
   if (minRole === 'staff' && !STAFF_ROLES.has(role)) {
     throw new AuthError(403, 'Requiere rol de operación');
+  }
+  if (!VALID_ROLES.has(role)) {
+    throw new AuthError(403, 'Rol de usuario no autorizado');
   }
 
   return { uid: decoded.uid, role, isService: false };

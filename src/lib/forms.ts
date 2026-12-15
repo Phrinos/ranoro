@@ -81,7 +81,17 @@ export const cleanObjectForFirestore = (obj: any): any => {
     if (obj instanceof Date) {
       return obj.toISOString();
     }
-  
+
+    // Preservar Firestore Timestamp y FieldValue (serverTimestamp, increment, deleteField, etc.)
+    // sin convertirlos en objetos planos que corrompan queries y ordenamientos.
+    if (
+      (typeof obj.toDate === 'function' && typeof obj.seconds === 'number' && typeof obj.nanoseconds === 'number') ||
+      '_methodName' in obj ||
+      (obj.constructor && obj.constructor.name !== 'Object' && !Array.isArray(obj))
+    ) {
+      return obj;
+    }
+
     if (Array.isArray(obj)) {
       // If it's an array, recursively clean each item.
       return obj.map(item => cleanObjectForFirestore(item));

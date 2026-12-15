@@ -89,7 +89,7 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Ver Flotilla',        path: '/flotilla',                         icon: Truck,        permissions: ['fleet:view'] },
       { label: 'Registrar Abono',     path: '/flotilla?action=abono',            icon: HandCoins,    permissions: ['fleet:manage_rentals'] },
       { label: 'Registrar Cargo',     path: '/flotilla?action=cargo',            icon: TrendingDown, permissions: ['fleet:manage_rentals'] },
-      { label: 'Registrar Salida',    path: '/flotilla?action=salida',           icon: Gauge,        permissions: ['fleet:manage_rentals'] },
+      { label: 'Gastos y Retiros',    path: '/flotilla?tab=gastos',              icon: Gauge,        permissions: ['fleet:manage_rentals'] },
     ],
   },
   {
@@ -98,7 +98,6 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Corte de Caja',   path: '/administracion?tab=corte',       icon: DollarSign, permissions: ['finances:view'] },
       { label: 'Movimientos',     path: '/administracion?tab=movimientos',  icon: BarChart3,  permissions: ['finances:view'] },
       { label: 'Facturación',     path: '/facturacion',                     icon: FileJson,   permissions: ['billing:manage'] },
-      { label: 'Contratos',       path: '/contratos',                       icon: FileText,   permissions: ['admin:settings'] },
       { label: 'Personal',        path: '/personal',                        icon: Users,      permissions: ['admin:manage_users_roles', 'finances:view'] },
     ],
   },
@@ -203,8 +202,8 @@ function AppTopNavInner({
     })).filter(g => g.items.length > 0);
   }, [currentUser, userPermissions]);
 
-  const handleLogout = () => {
-    onLogout();
+  const handleLogout = async () => {
+    await onLogout();
     router.push("/login");
   };
 
@@ -265,7 +264,7 @@ function AppTopNavInner({
               <DropdownMenuLabel>{currentUser?.name || 'Mi Cuenta'}</DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem asChild>
-                <Link href="/personal?tab=perfil">
+                <Link href={currentUser?.id ? `/personal/${currentUser.id}` : "/dashboard"}>
                   <Users className="mr-2 h-4 w-4" /> Mi Perfil
                 </Link>
               </DropdownMenuItem>

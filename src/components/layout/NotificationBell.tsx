@@ -36,7 +36,7 @@ const toDate = (t: any): Date | null => {
 
 interface AppNotification {
   id: string;
-  patientName: string;
+  customerName: string;
   type: 'cancelled' | 'reschedule-requested';
   date: Date | null;
   updatedAt: Date;
@@ -104,53 +104,55 @@ export function NotificationBell() {
   const [open, setOpen] = React.useState(false);
   const [notifications, setNotifications] = React.useState<AppNotification[]>([]);
   const [readTs, setReadTs] = React.useState<number>(0);
+  const readTsRef = React.useRef<number>(0);
   const prevUnreadRef = React.useRef<number>(0);
 
   React.useEffect(() => {
-    setReadTs(getReadTimestamp());
+    const initial = getReadTimestamp();
+    readTsRef.current = initial;
+    setReadTs(initial);
   }, []);
 
-  // ── Appointment listeners ───────────────────────────────────────
+  // ── Appointment listener (solo citas del taller, sin spaAppointments) ──
   React.useEffect(() => {
     if (!db) return;
 
     const SESSION_START = Date.now() - 24 * 60 * 60 * 1000;
     const startTs = Timestamp.fromMillis(SESSION_START);
 
-    const buildListener = (collectionName: string) => {
-      const q = query(
-        collection(db as Firestore, collectionName),
-        where('status', 'in', ['cancelled', 'reschedule-requested']),
-        where('updatedAt', '>=', startTs)
-      );
+    const q = query(
+      collection(db as Firestore, 'appointments'),
+      where('status', 'in', ['cancelled', 'reschedule-requested']),
+      where('updatedAt', '>=', startTs)
+    );
 
-      return onSnapshot(q, (snap) => {
-        const parsed: AppNotification[] = snap.docs.map(d => {
-          const data = d.data();
-          const updatedAt = toDate(data.updatedAt) ?? new Date();
-          return {
-            id: `${collectionName}-${d.id}`,
-            patientName: data.patientName || data.patientFullName || 'Paciente',
-            type: data.status as 'cancelled' | 'reschedule-requested',
-            date: toDate(data.start ?? data.date),
-            updatedAt,
-            read: updatedAt.getTime() <= readTs,
-          };
-        });
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const parsed: AppNotification[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            const updatedAt = toDate(data.updatedAt) ?? new Date();
+            return {
+              id: `appointments-${d.id}`,
+              customerName: data.customerName || data.vehiclePlate || data.title || 'Cliente',
+              type: data.status as 'cancelled' | 'reschedule-requested',
+              date: toDate(data.start ?? data.date),
+              updatedAt,
+              read: updatedAt.getTime() <= readTsRef.current,
+            };
+          })
+          .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 
-        setNotifications(prev => {
-          const fromOtherSources = prev.filter(n => !n.id.startsWith(collectionName));
-          return [...fromOtherSources, ...parsed].sort(
-            (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()
-          );
-        });
-      });
-    };
+        setNotifications(parsed);
+      },
+      (err) => {
+        console.warn('[NotificationBell] Error en listener de citas:', err.message);
+      }
+    );
 
-    const unsub1 = buildListener('appointments');
-    const unsub2 = buildListener('spaAppointments');
-    return () => { unsub1(); unsub2(); };
-  }, [readTs]);
+    return () => unsub();
+  }, []);
 
   // ── Sound alert ─────────────────────────────────────────────────
   const unreadCount = React.useMemo(
@@ -170,6 +172,7 @@ export function NotificationBell() {
   const handleMarkAllRead = () => {
     const now = Date.now();
     saveReadTimestamp(now);
+    readTsRef.current = now;
     setReadTs(now);
     setNotifications(prev => prev.map(n => ({ ...n, read: true })));
     setOpen(false);
@@ -265,7 +268,7 @@ export function NotificationBell() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-semibold text-zinc-800 truncate">
-                        {n.patientName}
+                        {n.customerName}
                       </p>
                       <p className="text-[11px] text-zinc-500 mt-0.5">
                         {typeLabel(n.type)}

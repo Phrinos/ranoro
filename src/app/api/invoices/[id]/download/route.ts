@@ -1,7 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAdminDb } from '@/lib/firebaseAdmin';
 import { authGuard } from '@/lib/server-auth';
-import Facturapi from 'facturapi';
+import { getFacturapiClient } from '@/lib/server/facturapi';
+
+const SAFE_INVOICE_ID = /^[a-zA-Z0-9_-]{3,80}$/;
+
+async function streamToBytes(stream: unknown): Promise<Uint8Array> {
+  if (stream instanceof Uint8Array) return stream;
+  if (stream instanceof ArrayBuffer) return new Uint8Array(stream);
+  if (typeof Blob !== 'undefined' && stream instanceof Blob) {
+    return new Uint8Array(await stream.arrayBuffer());
+  }
+  if (stream && typeof (stream as AsyncIterable<Uint8Array | string>)[Symbol.asyncIterator] === 'function') {
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of stream as AsyncIterable<Uint8Array | string>) {
+      chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+    }
+    return new Uint8Array(Buffer.concat(chunks));
+  }
+  throw new Error('Formato de stream no soportado al descargar la factura.');
+}
 
 export async function GET(
   req: NextRequest,
@@ -12,9 +29,12 @@ export async function GET(
     if ('response' in guard) return guard.response;
 
     const { id } = await params;
+    if (!SAFE_INVOICE_ID.test(id)) {
+      return new NextResponse('Identificador de factura inválido', { status: 400 });
+    }
+
     const type = req.nextUrl.searchParams.get('type') || 'pdf'; // 'pdf' | 'xml' | 'zip'
 
-    // Si es mock
     if (id.startsWith('mock_inv_')) {
       if (type === 'pdf') {
         return NextResponse.redirect('https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf');
@@ -27,44 +47,38 @@ export async function GET(
       });
     }
 
-    const db = getAdminDb();
-    const configSnap = await db.collection('settings').doc('billing').get();
-    const billingConfig = configSnap.exists ? configSnap.data() as any : {};
-    const apiKey = (billingConfig.liveSecretKey || billingConfig.testSecretKey || '').trim();
-
-    if (!apiKey) {
+    const facturapi = await getFacturapiClient();
+    if (facturapi === 'mock') {
       return new NextResponse('Facturapi no configurado', { status: 400 });
     }
 
-    const facturapi = new Facturapi(apiKey);
-
-    let stream: any;
+    let rawStream: unknown;
     let contentType = '';
     let ext = '';
 
     if (type === 'xml') {
-      stream = await facturapi.invoices.downloadXml(id);
+      rawStream = await facturapi.invoices.downloadXml(id);
       contentType = 'application/xml';
       ext = 'xml';
     } else if (type === 'zip') {
-      stream = await facturapi.invoices.downloadZip(id);
+      rawStream = await facturapi.invoices.downloadZip(id);
       contentType = 'application/zip';
       ext = 'zip';
     } else {
-      stream = await facturapi.invoices.downloadPdf(id);
+      rawStream = await facturapi.invoices.downloadPdf(id);
       contentType = 'application/pdf';
       ext = 'pdf';
     }
 
-    // Retornamos el stream directo al cliente
-    const response = new NextResponse(stream as any, {
+    const bytes = await streamToBytes(rawStream);
+    return new NextResponse(Buffer.from(bytes), {
       headers: {
         'Content-Type': contentType,
         'Content-Disposition': `attachment; filename="factura_${id}.${ext}"`,
+        'Cache-Control': 'no-store',
       },
     });
-    return response;
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error downloading invoice:', error);
     return new NextResponse('Error descargando la factura', { status: 500 });
   }

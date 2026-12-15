@@ -1,4 +1,3 @@
-
 // src/lib/services/export.service.ts
 import { toast } from '@/hooks/use-toast';
 
@@ -8,32 +7,35 @@ interface ExportToCsvOptions {
   fileName: string;
 }
 
+/**
+ * Neutraliza inyección de fórmulas en Excel/Sheets (CSV injection) y escapa comillas.
+ */
+export function sanitizeCsvCell(raw: string): string {
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  const escaped = neutralized.replace(/"/g, '""');
+  return `"${escaped}"`;
+}
+
 const getNestedValue = (obj: any, path: string): string => {
   const value = path.split('.').reduce((acc, part) => (acc && acc[part] !== undefined) ? acc[part] : '', obj);
 
   if (value instanceof Date) {
-    return value.toLocaleString('es-MX');
+    return sanitizeCsvCell(value.toLocaleString('es-MX'));
   }
 
   if (typeof value === 'object' && value !== null) {
-    // Si es un array, lo convertimos a una lista separada por comas
     if (Array.isArray(value)) {
-        const itemDescriptions = value.map(item => {
-            // Caso específico para serviceItems o suppliesUsed
-            if (item.name) return item.name;
-            if (item.supplyName) return item.supplyName;
-            return JSON.stringify(item).replace(/"/g, '""');
-        }).join('; ');
-        return `"${itemDescriptions}"`;
+      const itemDescriptions = value.map(item => {
+        if (item?.name) return String(item.name);
+        if (item?.supplyName) return String(item.supplyName);
+        return JSON.stringify(item);
+      }).join('; ');
+      return sanitizeCsvCell(itemDescriptions);
     }
-    return `"${JSON.stringify(value).replace(/"/g, '""')}"`;
+    return sanitizeCsvCell(JSON.stringify(value));
   }
-  
-  const stringValue = String(value ?? '');
-  // Escapar comillas dobles dentro del valor
-  const escapedValue = stringValue.replace(/"/g, '""');
-  // Envolver el valor en comillas dobles para manejar comas y otros caracteres especiales
-  return `"${escapedValue}"`;
+
+  return sanitizeCsvCell(String(value ?? ''));
 };
 
 export function exportToCsv({ data, headers, fileName }: ExportToCsvOptions): void {
@@ -46,7 +48,7 @@ export function exportToCsv({ data, headers, fileName }: ExportToCsvOptions): vo
     return;
   }
 
-  const headerLabels = headers.map(h => h.label).join(',');
+  const headerLabels = headers.map(h => sanitizeCsvCell(h.label)).join(',');
   const csvRows = [headerLabels];
 
   data.forEach(item => {
@@ -55,7 +57,7 @@ export function exportToCsv({ data, headers, fileName }: ExportToCsvOptions): vo
   });
 
   const csvString = csvRows.join('\n');
-  const blob = new Blob([`\uFEFF${csvString}`], { type: 'text/csv;charset=utf-8;' }); // BOM for Excel
+  const blob = new Blob([`\uFEFF${csvString}`], { type: 'text/csv;charset=utf-8;' });
 
   const link = document.createElement("a");
   const url = URL.createObjectURL(blob);
@@ -65,6 +67,7 @@ export function exportToCsv({ data, headers, fileName }: ExportToCsvOptions): vo
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 
   toast({
     title: "Exportación Exitosa",

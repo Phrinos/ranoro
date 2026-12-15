@@ -28,7 +28,7 @@ import {
 import { Icon } from "@iconify/react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import html2canvas from "html2canvas";
+import html2canvas from "html2canvas-pro";
 import type { SaleReceipt, ServiceRecord, Vehicle } from "@/types";
 import { TicketContent } from "./TicketContent";
 import { WhatsAppSendModal } from "./WhatsAppSendModal";

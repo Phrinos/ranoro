@@ -81,7 +81,7 @@ const setInitialBalance = async (balance: number, userId: string, userName: stri
         setByUserId: userId,
         setByUserName: userName,
     };
-    await updateDoc(docRef, data);
+    await setDoc(docRef, data, { merge: true });
 };
 
 const getMonthlyBalances = async (monthId: string): Promise<MonthlyBalances | null> => {

@@ -250,7 +250,7 @@ export function CorteDiarioTab({ cashTransactions, dailyCuts }: Props) {
                           <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
                             {d ? format(d, "HH:mm") : "—"}
                           </TableCell>
-                          <TableCell className="text-xs max-w-[160px] truncate">{t.note || t.description || "—"}</TableCell>
+                          <TableCell className="text-xs max-w-[160px] truncate">{t.concept || t.note || t.description || "—"}</TableCell>
                           <TableCell className="text-xs">
                             <Badge variant="outline" className="text-[10px]">{t.paymentMethod || t.method || "—"}</Badge>
                           </TableCell>
