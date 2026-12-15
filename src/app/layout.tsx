@@ -1,16 +1,9 @@
 // app/layout.tsx
 import type { Metadata, Viewport } from "next";
-import { Archivo } from "next/font/google";
+import { BUSINESS } from "@/lib/constants/business";
 import { APP_THEME_COLOR } from "@/lib/design/tokens";
+import { archivo, archivoCondensed, archivoWide } from "./fonts";
 import "./globals.css";
-
-// Variable con su eje de ancho (wdth 62–125): la línea A usa la misma familia condensada, normal y ancha.
-const archivo = Archivo({
-  subsets: ["latin"],
-  axes: ["wdth"],
-  display: "swap",
-  variable: "--font-archivo",
-});
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -18,40 +11,18 @@ export const viewport: Viewport = {
   themeColor: APP_THEME_COLOR,
 };
 
+// Solo lo común a toda la app. Título, descripción, canónico, Open Graph y JSON-LD del negocio los declara cada página
+// del sitio (grupo `(site)`): aquí se heredarían a /login, /s/* y al panel (WEB-04, WEB-05, WEB-V04).
 export const metadata: Metadata = {
-  metadataBase: new URL("https://ranoro.mx"),
-  applicationName: "Ranoro",
+  metadataBase: new URL(BUSINESS.siteUrl),
+  applicationName: BUSINESS.name,
   title: {
-    default:
-      "Ranoro Taller en Aguascalientes | Mecánica, Hojalatería y Pintura",
-    template: "%s | Ranoro",
-  },
-  description:
-    "Taller mecánico en Aguascalientes. Mantenimientos claros, trabajo garantizado y trato honesto. Especialistas en mecánica rápida, frenos, suspensión y pintura.",
-  keywords: [
-    "taller mecánico Aguascalientes",
-    "mecánico cerca de mí",
-    "frenos",
-    "suspensión",
-    "mecánica rápida",
-    "hojalatería",
-    "pintura",
-    "servicio automotriz",
-  ],
-  referrer: "origin-when-cross-origin",
-  category: "automotive",
-  alternates: {
-    canonical: "/",
-    languages: {
-      "es-MX": "/",
-      es: "/",
-      "x-default": "/",
-    },
+    default: BUSINESS.name,
+    template: `%s · ${BUSINESS.name}`,
   },
   robots: {
     index: true,
     follow: true,
-    nocache: false,
     googleBot: {
       index: true,
       follow: true,
@@ -60,33 +31,9 @@ export const metadata: Metadata = {
       "max-snippet": -1,
     },
   },
-  openGraph: {
-    type: "website",
-    url: "https://ranoro.mx/",
-    siteName: "Ranoro",
-    locale: "es_MX",
-    title: "Ranoro Taller en Aguascalientes | Mecánica, Hojalatería y Pintura",
-    description:
-      "Mantenimientos claros, trabajo garantizado y trato honesto. Especialistas en mecánica rápida, frenos, suspensión y pintura.",
-    images: [
-      {
-        url: "/og.jpg",
-        width: 1200,
-        height: 630,
-        alt: "Ranoro Taller Automotriz en Aguascalientes",
-      },
-    ],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Ranoro Taller en Aguascalientes",
-    description:
-      "Mecánica, frenos, suspensión y pintura con trato honesto y garantía.",
-    images: ["/og.jpg"],
-  },
   formatDetection: {
-    telephone: true,
-    address: true,
+    telephone: false,
+    address: false,
     email: false,
   },
 };
@@ -94,95 +41,13 @@ export const metadata: Metadata = {
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const orgJsonLd = {
-    "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "WebSite",
-        "@id": "https://ranoro.mx/#website",
-        url: "https://ranoro.mx/",
-        name: "Ranoro",
-        inLanguage: "es-MX",
-        publisher: { "@id": "https://ranoro.mx/#localbusiness" },
-      },
-      {
-        "@type": "AutoRepair",
-        "@id": "https://ranoro.mx/#localbusiness",
-        name: "Ranoro",
-        url: "https://ranoro.mx/",
-        image: "https://ranoro.mx/og.jpg",
-        logo: "https://ranoro.mx/ranoro-logo-negro.png",
-        telephone: "+524491425323",
-        priceRange: "$$",
-        currenciesAccepted: "MXN",
-        address: {
-          "@type": "PostalAddress",
-          streetAddress:
-            "Av. de la Convención de 1914 Sur #1421, Jardines de la Concepción I",
-          addressLocality: "Aguascalientes",
-          addressRegion: "Aguascalientes",
-          postalCode: "20267",
-          addressCountry: "MX",
-        },
-        geo: {
-          "@type": "GeoCoordinates",
-          latitude: 21.8741344,
-          longitude: -102.302198,
-        },
-        areaServed: { "@type": "City", name: "Aguascalientes" },
-        openingHoursSpecification: [
-          {
-            "@type": "OpeningHoursSpecification",
-            dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
-            opens: "08:30",
-            closes: "17:30",
-          },
-          {
-            "@type": "OpeningHoursSpecification",
-            dayOfWeek: "Saturday",
-            opens: "08:30",
-            closes: "13:30",
-          },
-        ],
-        sameAs: [
-          "https://www.facebook.com/ranoromecanica",
-          "https://www.instagram.com/ranoromecanica",
-        ],
-        hasOfferCatalog: {
-          "@type": "OfferCatalog",
-          name: "Servicios de taller automotriz",
-          itemListElement: [
-            { "@type": "Offer", itemOffered: { "@type": "Service", name: "Afinación Integral" } },
-            {
-              "@type": "Offer",
-              itemOffered: { "@type": "Service", name: "Cambio de Aceite" },
-              priceSpecification: {
-                "@type": "PriceSpecification",
-                price: "799",
-                priceCurrency: "MXN",
-              },
-            },
-            { "@type": "Offer", itemOffered: { "@type": "Service", name: "Diagnóstico Computarizado" } },
-            { "@type": "Offer", itemOffered: { "@type": "Service", name: "Frenos ABS/EBD" } },
-            { "@type": "Offer", itemOffered: { "@type": "Service", name: "Suspensión y Dirección" } },
-            { "@type": "Offer", itemOffered: { "@type": "Service", name: "Hojalatería y Pintura" } },
-            { "@type": "Offer", itemOffered: { "@type": "Service", name: "Reparación de Plásticos" } },
-            { "@type": "Offer", itemOffered: { "@type": "Service", name: "Servicio a Flotillas" } },
-          ],
-        },
-      },
-    ],
-  };
-
   return (
-    <html lang="es-MX" className={archivo.variable} suppressHydrationWarning>
-      <body className="font-sans">
-        {children}
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }}
-        />
-      </body>
+    <html
+      lang="es-MX"
+      className={`${archivo.variable} ${archivoCondensed.variable} ${archivoWide.variable}`}
+      suppressHydrationWarning
+    >
+      <body className="font-sans">{children}</body>
     </html>
   );
 }

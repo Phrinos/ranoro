@@ -97,14 +97,24 @@ const COLOR_LITERAL =
   /#[0-9a-fA-F]{3,8}\b|rgba?\(|\b(?:bg|text|border|ring|fill|stroke|from|to|via|outline|decoration|shadow|divide|placeholder|caret|accent)-(?:white|black|(?:red|green|blue|gray|zinc|neutral|slate|stone|orange|amber|yellow|lime|emerald|teal|cyan|sky|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3})\b/;
 
 function filesUnder(dir: string): string[] {
+  if (statSync(dir).isFile()) return [dir];
   return readdirSync(dir).flatMap((entry) => {
     const full = path.join(dir, entry);
     return statSync(full).isDirectory() ? filesUnder(full) : /\.(tsx?|css)$/.test(entry) ? [full] : [];
   });
 }
 
-describe('sin colores sueltos en el sistema de diseño', () => {
-  const dirs = ['src/components/ui', 'src/components/brand', 'src/app/(app)/sistema-de-diseno'];
+describe('sin colores sueltos en el sistema de diseño ni en el sitio', () => {
+  const dirs = [
+    'src/components/ui',
+    'src/components/brand',
+    'src/app/(app)/sistema-de-diseno',
+    'src/app/(site)',
+    'src/app/login',
+    'src/app/acceso-denegado',
+    'src/app/not-found.tsx',
+    'src/app/opengraph-image.tsx',
+  ];
   for (const dir of dirs) {
     it(`${dir} solo usa tokens`, () => {
       const offenders = filesUnder(path.join(ROOT, dir)).flatMap((file) =>

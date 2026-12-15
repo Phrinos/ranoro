@@ -37,6 +37,13 @@ export const BUSINESS = {
     coverage: 'pintura y mano de obra',
     text: 'Garantía de 6 meses en pintura y mano de obra.',
   },
+  // D17: responsable del aviso de privacidad, con el domicilio de D2 y el correo de D5.
+  privacyResponsible: 'Arturo Federico Ángel Mojica Valdelamar',
+} as const;
+
+/** D30 y D31: anticipo fijo sobre el total de la orden; solo se devuelve completo si aún no se pidió la pintura. */
+export const DEPOSIT = {
+  percent: 50,
 } as const;
 
 export const PROMO = {
@@ -62,6 +69,15 @@ export function businessAddressLines(): { line1: string; line2: string; cityStat
 export function formatBusinessAddress(): string {
   const { line1, line2, cityState } = businessAddressLines();
   return `${line1}, ${line2}, ${cityState}`;
+}
+
+/**
+ * Lo que el sitio busca en Google Maps: nombre, calle y C.P. Con la colonia, Google no encuentra la ficha del taller
+ * (medido el 15-dic-2026; Google escribe la calle «Catarino Herrera»): con el nombre ancla el pin y la ficha de Ranoro.
+ */
+export function mapsPlaceQuery(): string {
+  const { street, postalCode, city, stateAbbr } = BUSINESS.address;
+  return `${BUSINESS.name}, ${street}, ${postalCode} ${city}, ${stateAbbr}`;
 }
 
 /** Búsqueda de Google Maps por domicilio: no inventa coordenadas ni enlaces cortos. */

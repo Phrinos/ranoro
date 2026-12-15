@@ -258,6 +258,18 @@
     color: hsl(var(--foreground));
   }
 
+  /* Familia de títulos y cifras (src/app/fonts.ts): ancha en la app, condensada en el sitio. Va fuera de `.theme-app`
+     para que una sección clara dentro del sitio (el panel de cotización) conserve la condensada. */
+  :where(:root) {
+    --font-display: var(--font-archivo-wide), var(--font-sans);
+  }
+
+  /* Controles nativos (barras de desplazamiento, autocompletado) en oscuro dentro del sitio. */
+  :where(.theme-site) {
+    color-scheme: dark;
+    --font-display: var(--font-archivo-condensed), var(--font-sans);
+  }
+
   body {
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
@@ -281,8 +293,9 @@
   }
 }
 
-/* Tipografía. Archivo con su eje de ancho: ancha en la app (112 %) y condensada en el sitio (62 %). */
+/* Tipografía. Archivo ancha en la app (112 %) y condensada en el sitio (62 %), cada una en su archivo (src/app/fonts.ts). */
 @utility type-display {
+  font-family: var(--font-display);
   font-stretch: var(--display-stretch);
   font-weight: var(--display-weight);
   text-transform: uppercase;
@@ -290,6 +303,7 @@
 }
 
 @utility type-figure {
+  font-family: var(--font-display);
   font-stretch: var(--display-stretch);
   font-weight: 800;
   font-variant-numeric: tabular-nums;
@@ -422,15 +436,6 @@
   --tw-enter-translate-x: calc(--value(integer) * var(--spacing));
 }
 
-@utility animate-marquee-left {
-  /* Marquee infinito para testimonios */
-  animation: marquee-left var(--marquee-speed, 60s) linear infinite;
-}
-
-@utility animate-marquee-right {
-  animation: marquee-right var(--marquee-speed, 60s) linear infinite;
-}
-
 @utility printable-content {
   @media print {
     visibility: visible;
@@ -459,14 +464,6 @@
 }
 
 @layer utilities {
-  @keyframes marquee-left {
-    0% { transform: translateX(0); }
-    100% { transform: translateX(-50%); }
-  }
-  @keyframes marquee-right {
-    0% { transform: translateX(-50%); }
-    100% { transform: translateX(0); }
-  }
   @media print {
     body * { visibility: hidden; }
   }

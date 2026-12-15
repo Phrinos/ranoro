@@ -1,165 +1,132 @@
 "use client";
 
-import React, { useState, Suspense, useEffect } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useToast } from "@/hooks/use-toast";
-import { Button } from "@/components/ui/button";
-import { Loader2 } from "lucide-react";
+import { Suspense, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Icon } from '@iconify/react';
-import { auth, googleProvider } from "@/lib/firebaseClient";
-import { emulatorSettings } from "@/lib/emulators";
+import { useRouter, useSearchParams } from "next/navigation";
 import { signInWithPopup } from "firebase/auth";
+import { AlertTriangle, ArrowLeft, Loader2 } from "lucide-react";
+import { Wordmark } from "@/components/brand/wordmark";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { emulatorSettings } from "@/lib/emulators";
+import { auth, googleProvider } from "@/lib/firebaseClient";
+import { getSafeRedirectPath } from "@/lib/safe-redirect";
 import { EmulatorLoginForm } from "./EmulatorLoginForm";
 
-function getSafeRedirectPath(raw: string | null): string {
-  if (!raw) return "/dashboard";
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\") || trimmed.includes("://")) {
-    return "/dashboard";
-  }
-  return trimmed;
+// Cerrar o bloquear la ventana de Google no es un error que haya que mostrar: la persona decidió no seguir.
+const SILENT_POPUP_CODES = new Set(["auth/popup-closed-by-user", "auth/cancelled-popup-request"]);
+
+function firebaseErrorCode(error: unknown): string | null {
+  if (typeof error === "object" && error !== null && "code" in error && typeof error.code === "string") return error.code;
+  return null;
 }
 
-function LoginPageContent() {
-  const [isLoading, setIsLoading] = useState(false);
+function GoogleButton({ isLoading, onClick }: { isLoading: boolean; onClick?: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="lg"
+      onClick={onClick}
+      disabled={isLoading || !onClick}
+      aria-busy={isLoading}
+      className="w-full gap-3 text-base"
+    >
+      {isLoading ? (
+        <Loader2 className="size-5 animate-spin text-muted-foreground" aria-hidden="true" />
+      ) : (
+        <Image src="/brand/google-g.svg" alt="" width={20} height={20} unoptimized />
+      )}
+      {isLoading ? "Validando acceso…" : "Continuar con Google"}
+    </Button>
+  );
+}
+
+/** Lo único que depende de `?next=`: va dentro de Suspense para que el resto de la página salga en el HTML. */
+function LoginActions() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { toast } = useToast();
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    console.log("[AUTH-AUDIT] Login Page component mounted (Google Only).");
-  }, []);
+  const goNext = () => router.push(getSafeRedirectPath(searchParams.get("next")));
 
   const handleGoogleLogin = async () => {
     if (isLoading) return;
     setIsLoading(true);
+    setError(null);
     try {
-      if (!auth || !googleProvider) throw new Error("Servicio de Google no disponible.");
+      if (!auth || !googleProvider) throw new Error("Firebase Auth no está inicializado.");
       await signInWithPopup(auth, googleProvider);
-      
-      toast({
-        title: "Autenticando...",
-        description: "Validando permisos corporativos...",
-      });
-
-      const nextUrl = getSafeRedirectPath(searchParams.get("next"));
-      router.push(nextUrl);
-    } catch (error: any) {
-      console.error("Google Auth Error", error);
-      if (error?.code !== 'auth/popup-closed-by-user') {
-        toast({
-          title: "Error al entrar con Google",
-          description: "Ocurrió un error al intentar vincular. Por favor intenta de nuevo.",
-          variant: "destructive"
-        });
+      goNext();
+    } catch (err) {
+      const code = firebaseErrorCode(err);
+      if (!code || !SILENT_POPUP_CODES.has(code)) {
+        console.error("[login] Error al entrar con Google", err);
+        setError(
+          code === "auth/popup-blocked"
+            ? "Tu navegador bloqueó la ventana de Google. Permite las ventanas emergentes de este sitio e inténtalo de nuevo."
+            : "No pudimos entrar con Google. Inténtalo de nuevo.",
+        );
       }
       setIsLoading(false);
     }
   };
 
   return (
-    <div className="flex min-h-screen bg-slate-50 w-full overflow-hidden">
-      
-      {/* Lado Izquierdo - Imagen Decorativa */}
-      <div className="relative hidden w-1/2 lg:block shrink-0">
-        <div className="absolute inset-0 bg-black/10 z-10" />
-        <div className="absolute inset-0 bg-linear-to-t from-black/80 via-black/20 to-transparent z-10" />
-        <Image
-          src="/ranoro1.jpg"
-          alt="Taller Mecánico y Flotilla"
-          fill
-          style={{ objectFit: "cover", objectPosition: "center" }}
-          priority
-          sizes="50vw"
-          className="z-0"
-        />
-        <div className="absolute bottom-12 left-12 z-20 max-w-lg text-white">
-          <h1 className="text-4xl font-extrabold tracking-tight mb-3">Sistemas Ranoro</h1>
-          <p className="text-lg text-slate-200 opacity-90 leading-relaxed font-medium">
-            Gestión inteligente de talleres, puntos de venta y administración de flotillas corporativas.
-          </p>
-        </div>
-      </div>
+    <>
+      <GoogleButton isLoading={isLoading} onClick={handleGoogleLogin} />
 
-      {/* Lado Derecho - Formulario de Login */}
-      <div className="flex w-full items-center justify-center p-8 lg:w-1/2 relative bg-white lg:rounded-l-3xl shadow-2xl z-20">
-        
-        {/* Decals de fondo para look premium */}
-        <div className="absolute top-[-10%] right-[-10%] w-[400px] h-[400px] bg-sky-100/50 rounded-full blur-[80px] pointer-events-none" />
-        <div className="absolute bottom-[-10%] left-[-10%] w-[300px] h-[300px] bg-indigo-100/40 rounded-full blur-[80px] pointer-events-none" />
+      {error ? (
+        <Alert variant="destructive">
+          <AlertTriangle className="size-4" aria-hidden="true" />
+          <AlertDescription>
+            <p className="font-semibold">No se pudo entrar.</p>
+            <p>{error}</p>
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
-        <div className="mx-auto w-full max-w-sm relative z-30">
-          
-          <div className="text-center mb-10">
-            <Link
-              href="/"
-              className="inline-block relative w-[220px] h-[60px] mx-auto hover:opacity-90 transition-opacity mb-4"
-            >
-              <Image
-                src="/ranoro-logo.png"
-                alt="Ranoro Logo"
-                fill
-                style={{ objectFit: "contain" }}
-                sizes="220px"
-                priority
-              />
-            </Link>
-            <h2 className="text-2xl font-bold tracking-tight text-slate-900 mb-2">Bienvenido</h2>
-            <p className="text-slate-500 font-medium">
-              Inicia sesión con tu cuenta corporativa
-            </p>
-          </div>
-
-          <div className="space-y-6">
-            <Button 
-              type="button" 
-              variant="outline" 
-              onClick={handleGoogleLogin} 
-              disabled={isLoading}
-              className="w-full h-14 bg-white border border-slate-200 shadow-xs hover:shadow-md hover:bg-slate-50 text-slate-700 font-semibold gap-3 text-base transition-all duration-300"
-            >
-              {isLoading ? (
-                <Loader2 className="w-5 h-5 animate-spin text-slate-400" />
-              ) : (
-                <Icon icon="logos:google-icon" className="w-5 h-5" />
-              )}
-              {isLoading ? "Validando accesos..." : "Continuar con Google"}
-            </Button>
-
-            {emulatorSettings && (
-              <EmulatorLoginForm onSignedIn={() => router.push(getSafeRedirectPath(searchParams.get("next")))} />
-            )}
-
-            <div className="bg-slate-50 p-4 rounded-xl border border-slate-100">
-              <p className="text-xs text-slate-500 text-center leading-relaxed font-medium">
-                El acceso a esta plataforma está restringido. 
-                Solo el personal con cuenta autorizada en la organización puede ingresar.
-              </p>
-            </div>
-          </div>
-
-        </div>
-
-        <div className="absolute bottom-6 text-xs text-slate-400 font-medium text-center w-full max-w-sm left-1/2 -translate-x-1/2">
-          &copy; {new Date().getFullYear()} Ranoro Systems. V 2.1.0
-        </div>
-      </div>
-    </div>
+      {emulatorSettings ? <EmulatorLoginForm onSignedIn={goNext} /> : null}
+    </>
   );
 }
 
 export default function LoginPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-screen w-full items-center justify-center bg-white">
-          <Loader2 className="h-8 w-8 animate-spin text-sky-600" />
+    <div className="flex min-h-svh flex-col bg-background text-foreground">
+      <main className="flex flex-1 items-center justify-center px-5 py-12">
+        <div className="w-full max-w-sm">
+          <Link href="/" prefetch={false} className="inline-flex min-h-touch items-center" aria-label="Ranoro, ir al sitio">
+            <Wordmark title="" className="h-7 text-foreground" />
+          </Link>
+          <span aria-hidden="true" className="mt-3 block h-[3px] w-10 bg-brand" />
+
+          <h1 className="mt-8 text-2xl font-bold tracking-tight">Ingresar</h1>
+          <p className="mt-2 text-muted-foreground">Acceso para el personal del taller.</p>
+
+          <div className="mt-8 space-y-5 rounded-lg border border-border bg-card p-6 shadow-xs">
+            <Suspense fallback={<GoogleButton isLoading={false} />}>
+              <LoginActions />
+            </Suspense>
+
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              Solo el personal con una cuenta dada de alta en el taller puede entrar. Si eres parte del equipo y no
+              tienes acceso, pídeselo al administrador.
+            </p>
+          </div>
+
+          <Link
+            href="/"
+            prefetch={false}
+            className="mt-8 inline-flex min-h-touch items-center gap-2 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            Volver al sitio
+          </Link>
         </div>
-      }
-    >
-      <LoginPageContent />
-    </Suspense>
+      </main>
+    </div>
   );
 }

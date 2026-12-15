@@ -38,10 +38,10 @@ export function EmulatorLoginForm({ onSignedIn }: EmulatorLoginFormProps) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="space-y-3 rounded-xl border border-dashed border-amber-300 bg-amber-50 p-4"
+      className="space-y-3 rounded-lg border border-dashed border-warning/40 bg-warning-soft p-4"
       aria-label="Acceso al emulador"
     >
-      <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">Emulador local</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-warning">Emulador local</p>
       <div className="space-y-1">
         <Label htmlFor="emu-email">Correo</Label>
         <Input
@@ -64,7 +64,7 @@ export function EmulatorLoginForm({ onSignedIn }: EmulatorLoginFormProps) {
           required
         />
       </div>
-      {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
+      {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
       <Button type="submit" className="w-full" disabled={isSubmitting}>
         {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : "Entrar al emulador"}
       </Button>

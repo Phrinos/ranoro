@@ -1,31 +1,12 @@
 import type { MetadataRoute } from 'next';
+import { PRIVATE_PATHS, SITEMAP_URL } from '@/lib/site/seo';
 
-// Segmentos privados (panel autenticado tras login) y endpoints que no deben rastrearse.
-// Los route groups (app)/(public) no añaden segmento a la URL, así que estos paths son las URLs reales.
-const PRIVATE_PATHS = [
-  '/dashboard', '/servicios', '/vehiculos', '/usuarios', '/agenda',
-  '/punto-de-venta', '/administracion', '/facturacion', '/flotilla',
-  '/listadeprecios', '/opciones', '/personal', '/ticket',
-  '/login', '/acceso-denegado', '/api/', '/s/',
-];
-
-// Crawlers de buscadores y asistentes de IA que SÍ queremos que indexen el sitio público
-// (objetivo: que las IA encuentren y describan Ranoro fácilmente). Se les permite todo lo
-// público y se les niega el panel privado, igual que al resto.
-const AI_BOTS = [
-  'GPTBot', 'OAI-SearchBot', 'ChatGPT-User',
-  'ClaudeBot', 'Claude-Web', 'anthropic-ai', 'Claude-SearchBot',
-  'PerplexityBot', 'Perplexity-User',
-  'Google-Extended', 'Applebot-Extended',
-  'Amazonbot', 'cohere-ai', 'Meta-ExternalAgent', 'CCBot',
-];
-
+// Un solo grupo: los buscadores y los asistentes de IA (de búsqueda, de usuario y de entrenamiento) heredan `*`. Un
+// grupo propio por bot reemplazaría a `*` y tendría que repetir los Disallow (WEB-31). Se conserva la decisión previa
+// del dueño de dejar entrar a los bots de IA.
 export default function robots(): MetadataRoute.Robots {
   return {
-    rules: [
-      { userAgent: '*', allow: '/', disallow: PRIVATE_PATHS },
-      { userAgent: AI_BOTS, allow: '/', disallow: PRIVATE_PATHS },
-    ],
-    sitemap: 'https://ranoro.mx/sitemap.xml',
+    rules: [{ userAgent: '*', allow: '/', disallow: [...PRIVATE_PATHS] }],
+    sitemap: SITEMAP_URL,
   };
 }

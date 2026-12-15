@@ -1,39 +1,52 @@
-"use client";
+import Link from "next/link";
+import { ArrowLeft, ShieldX } from "lucide-react";
+import { Wordmark } from "@/components/brand/wordmark";
+import { Button } from "@/components/ui/button";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { XCircle, Loader2 } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-
+/**
+ * Llega aquí quien entró con Google sin perfil en `users` o con el perfil archivado (useAuth ya cerró su sesión).
+ * Sin redirección automática: la persona decide cuándo volver a intentar (WCAG 2.2.1).
+ */
 export default function AccesoDenegadoPage() {
-  const router = useRouter();
-
-  useEffect(() => {
-    const t = setTimeout(() => {
-      router.replace("/login");
-    }, 3500);
-    return () => clearTimeout(t);
-  }, [router]);
-
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-background p-4">
-      <Card className="mx-auto w-full max-w-md border-none shadow-xl border border-red-100 bg-red-50/50">
-        <CardHeader className="text-center pb-2">
-            <div className="flex justify-center mb-4">
-                <XCircle className="w-16 h-16 text-red-500" />
+    <div className="flex min-h-svh flex-col bg-background text-foreground">
+      <main className="flex flex-1 items-center justify-center px-5 py-12">
+        <div className="w-full max-w-md">
+          <Link href="/" prefetch={false} className="inline-flex min-h-touch items-center" aria-label="Ranoro, ir al sitio">
+            <Wordmark title="" className="h-7 text-foreground" />
+          </Link>
+          <span aria-hidden="true" className="mt-3 block h-[3px] w-10 bg-brand" />
+
+          <div className="mt-8 rounded-lg border border-destructive/30 bg-card p-6 shadow-xs">
+            <div className="flex items-start gap-4">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-destructive-soft text-destructive">
+                <ShieldX className="size-5" aria-hidden="true" />
+              </span>
+              <div>
+                <h1 className="text-xl font-bold tracking-tight">Acceso denegado</h1>
+                <p className="mt-2 leading-relaxed text-muted-foreground">
+                  Tu cuenta de Google no está dada de alta en el personal del taller, o fue dada de baja. Si eres parte
+                  del equipo, pide al administrador que te dé acceso y vuelve a intentarlo.
+                </p>
+              </div>
             </div>
-            <CardTitle className="text-2xl font-bold text-red-700">Acceso Denegado</CardTitle>
-            <CardDescription className="text-red-600/80 mt-2 text-md">
-                Tu cuenta de Google no se encuentra registrada en nuestro directorio de personal. Si eres empleado, solicita alta al Administrador.
-            </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col items-center pt-6 space-y-4">
-            <div className="flex items-center space-x-2 text-slate-500 text-sm">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Redirigiendo al inicio de sesión...</span>
-            </div>
-        </CardContent>
-      </Card>
+            <Button asChild size="lg" className="mt-6 w-full">
+              <Link href="/login" prefetch={false}>
+                Volver a ingresar
+              </Link>
+            </Button>
+          </div>
+
+          <Link
+            href="/"
+            prefetch={false}
+            className="mt-8 inline-flex min-h-touch items-center gap-2 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            Ir al sitio
+          </Link>
+        </div>
+      </main>
     </div>
   );
 }
