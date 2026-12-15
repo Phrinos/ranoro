@@ -1,5 +1,5 @@
-// Carrocería (Corte 9) contra el emulador de Firestore: etapa y bitácora, fecha compromiso al autorizar (D8) desde el
-// editor y desde el portal, su registro y su cambio con motivo, y la etapa al entregar. El SDK web va autenticado como
+// Carrocería (Corte 9, D8 reescrita en el Corte 21) contra el emulador de Firestore: etapa y bitácora, fecha compromiso
+// al ingresar al taller (nunca al agendar), su registro y su cambio con motivo, y la etapa al entregar. El SDK web va autenticado como
 // el Superadministrador sembrado; el Admin SDK hace de servidor. Ver tests/emulator/support/env.ts para correrlo.
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { emulatorTestsEnabled } from './support/env';
@@ -39,6 +39,13 @@ function futureSlot(nth = 0): string {
     if (isAppointmentDay(key) && ++found === nth) return appointmentInstant(key, '12:00').toISOString();
   }
 }
+
+/** Anticipo ya cobrado (Corte 21): sin él, una orden de carrocería no entra al taller. */
+const DEPOSIT: Loose = {
+  payments: [{ kind: 'deposit', method: 'Efectivo', amount: 1000, date: '2026-12-15T17:00:00.000Z', requestId: 'seed' }],
+  depositAmount: 1000,
+  depositPaidAt: '2026-12-15T17:00:00.000Z',
+};
 
 const panelItem = (id: string, panel: string, sellingPrice = 2000): Loose => ({
   id,
@@ -130,7 +137,7 @@ describe.skipIf(!emulatorTestsEnabled)('carrocería: etapas y fecha compromiso (
     expect(doc.promisedBusinessDays).toBe(7);
   }
 
-  it('Cotización → En Taller desde el editor: fecha compromiso, etapa Recepción y su bitácora; volver a guardar no mueve la fecha', async () => {
+  it('Autorizado → En Taller desde el editor: fecha compromiso, etapa Recepción y su bitácora; volver a guardar no mueve la fecha', async () => {
     const id = `${RUN}-editor`;
     created.push(id);
     const draft = {
@@ -148,6 +155,13 @@ describe.skipIf(!emulatorTestsEnabled)('carrocería: etapas y fecha compromiso (
     for (const f of PROMISE_FIELDS) expect(quote[f]).toBeUndefined();
     expect(quote.bodyworkStage).toBeUndefined();
 
+    // Sin anticipo no entra al taller (Corte 21); con anticipo pasa a Autorizado y todavía no hay promesa.
+    await expect(saveFromEditor(id, { status: 'En Taller' })).rejects.toBeInstanceOf(rec.ServiceStateError);
+    await svc.registerServiceDeposit(id, { requestId: `${id}-dep`, method: 'Efectivo', expectedAmount: 2750, actor: ACTOR });
+    const authorizedQuote = await getMain(id);
+    expect(authorizedQuote.status).toBe('Autorizado');
+    for (const f of PROMISE_FIELDS) expect(authorizedQuote[f]).toBeUndefined();
+
     const closures = await workshopClosures();
     const before = new Date();
     await saveFromEditor(id, { status: 'En Taller' });
@@ -160,14 +174,14 @@ describe.skipIf(!emulatorTestsEnabled)('carrocería: etapas y fecha compromiso (
     const promise = promiseOf(authorized);
 
     await saveFromEditor(id, { notes: 'otra nota' }, 'autosave');
-    await saveFromEditor(id, { status: 'Agendado' });
-    await saveFromEditor(id, { status: 'En Taller', notes: 'regresó al taller' });
+    // Ya ingresó: no regresa a un estado anterior (la fecha solo se mueve con motivo).
+    await expect(saveFromEditor(id, { status: 'Agendado' })).rejects.toThrow(/ya ingresó al taller/);
+    await saveFromEditor(id, { status: 'En Taller', notes: 'sigue en el taller' });
 
     const resaved = await getMain(id);
     expect(resaved.status).toBe('En Taller');
-    expect(resaved.notes).toBe('regresó al taller');
+    expect(resaved.notes).toBe('sigue en el taller');
     expect(promiseOf(resaved)).toEqual(promise);
-    // Ya tenía etapa: regresar a En Taller no la reinicia ni duplica la bitácora.
     expect(resaved.bodyworkStage).toBe('reception');
     expect(resaved.stageLog).toHaveLength(1);
 
@@ -218,8 +232,8 @@ describe.skipIf(!emulatorTestsEnabled)('carrocería: etapas y fecha compromiso (
     for (const f of [...PROMISE_FIELDS, 'bodyworkStage', 'stageLog']) expect(main[f]).toBeUndefined();
   });
 
-  it('fixServicePromise registra la autorización una sola vez (idempotente) y rechaza la mecánica', async () => {
-    const id = await seedOrder('fijar', { status: 'Agendado' });
+  it('fixServicePromise («Registrar ingreso hoy») fija la fecha una sola vez, solo En Taller, y rechaza la mecánica', async () => {
+    const id = await seedOrder('fijar', { status: 'En Taller', ...DEPOSIT });
     const closures = await workshopClosures();
     const before = new Date();
     const first = await svc.fixServicePromise(id, ACTOR);
@@ -233,13 +247,18 @@ describe.skipIf(!emulatorTestsEnabled)('carrocería: etapas y fecha compromiso (
     expect(second.promisedDeliveryDate).toBe(first.promisedDeliveryDate);
     expect(promiseOf(await getMain(id))).toEqual(promiseOf(fixed));
 
-    const mechanical = await seedOrder('fijar-mecanica', { serviceLine: 'mechanical', status: 'Agendado' });
+    const mechanical = await seedOrder('fijar-mecanica', { serviceLine: 'mechanical', status: 'En Taller' });
     expect(await svc.fixServicePromise(mechanical, ACTOR).catch(codeOf)).toBe('INVALID');
     expect((await getMain(mechanical)).promisedDeliveryDate).toBeUndefined();
 
+    // Antes del ingreso no hay fecha compromiso (D8): ni en cotización, ni autorizada, ni con la cita de ingreso.
     const quote = await seedOrder('fijar-cotizacion');
-    expect(await svc.fixServicePromise(quote, ACTOR).catch(codeOf)).toBe('INVALID');
-    expect((await getMain(quote)).promisedDeliveryDate).toBeUndefined();
+    const authorized = await seedOrder('fijar-autorizada', { status: 'Autorizado', ...DEPOSIT });
+    const intake = await seedOrder('fijar-cita', { status: 'Agendado', appointmentKind: 'intake', ...DEPOSIT });
+    for (const other of [quote, authorized, intake]) {
+      expect(await svc.fixServicePromise(other, ACTOR).catch(codeOf)).toBe('INVALID');
+      expect((await getMain(other)).promisedDeliveryDate).toBeUndefined();
+    }
   });
 
   it('el editor y fixServicePromise brincan los días de cierre del taller (workshopConfig/main)', async () => {
@@ -250,8 +269,8 @@ describe.skipIf(!emulatorTestsEnabled)('carrocería: etapas y fecha compromiso (
     await configRef.set({ closedDates: [closure] }, { merge: true });
     try {
       await loadWorkshopConfig({ force: true });
-      const viaEditor = await seedOrder('cierre-editor');
-      const viaButton = await seedOrder('cierre-boton', { status: 'Agendado' });
+      const viaEditor = await seedOrder('cierre-editor', { status: 'Autorizado', ...DEPOSIT });
+      const viaButton = await seedOrder('cierre-boton', { status: 'En Taller', ...DEPOSIT });
 
       const before = new Date();
       await saveFromEditor(viaEditor, { status: 'En Taller' });
@@ -312,6 +331,9 @@ describe.skipIf(!emulatorTestsEnabled)('carrocería: etapas y fecha compromiso (
   it('completeService deja la etapa en Entrega con su entrada en la bitácora', async () => {
     const id = await seedOrder('entregar', {
       status: 'En Taller',
+      totalCost: 3000,
+      serviceItems: [panelItem('a', 'hood', 3000)],
+      ...DEPOSIT,
       bodyworkStage: 'wash',
       stageLog: [{ stage: 'wash', at: '2026-12-15T18:00:00.000Z', byUid: 'emu-tecnico', byName: 'Técnico' }],
       promisedDeliveryDate: '2026-12-28',
@@ -320,6 +342,7 @@ describe.skipIf(!emulatorTestsEnabled)('carrocería: etapas y fecha compromiso (
     const main = await getMain(id);
     expect(main.status).toBe('Entregado');
     expect(main.bodyworkStage).toBe('delivery');
+    expect((main.payments as Loose[]).map((p) => [p.kind ?? 'saldo', p.amount])).toEqual([['deposit', 1000], ['saldo', 2000]]);
     expect((main.stageLog as Loose[]).map((e) => [e.stage, e.byUid])).toEqual([
       ['wash', 'emu-tecnico'],
       ['delivery', ACTOR.id],
@@ -327,35 +350,23 @@ describe.skipIf(!emulatorTestsEnabled)('carrocería: etapas y fecha compromiso (
     expect(main.promisedDeliveryDate).toBe('2026-12-28');
   });
 
-  it('D8: agendar desde el portal fija la fecha compromiso con los cierres del taller, y la copia pública la muestra (Corte 12)', async () => {
+  it('D8 reescrita: agendar o reagendar la valoración desde el portal NO fija la fecha compromiso', async () => {
     const id = await seedOrder('portal');
-    const today = new Date();
-    // Un cierre en el primer día hábil después de hoy: la promesa tiene que brincarlo.
-    serverClosures.dates = [days.addBusinessDaysMX(today, 1)];
-    try {
-      const before = new Date();
-      expect(await portal.scheduleAppointmentAction(`pub-${id}`, futureSlot(0))).toEqual({ success: true });
-      const after = new Date();
+    expect(await portal.scheduleAppointmentAction(`pub-${id}`, futureSlot(0))).toEqual({ success: true });
+    const main = await getMain(id);
+    expect(main.status).toBe('Agendado');
+    expect(main.appointmentKind).toBe('valuation');
+    for (const f of PROMISE_FIELDS) expect(main[f]).toBeUndefined();
+    expect(main.bodyworkStage).toBeUndefined();
+    const pub = await getPublic(id);
+    expect(pub).toMatchObject({ status: 'Agendado', appointmentKind: 'valuation' });
+    for (const f of PROMISE_FIELDS) expect(pub[f]).toBeUndefined();
 
-      const main = await getMain(id);
-      expect(main.status).toBe('Agendado');
-      expectPromiseBetween(main, before, after, serverClosures.dates);
-      expect(main.promisedDeliveryDate).not.toBe(days.addBusinessDaysMX(before, 7));
-      expect(main.bodyworkStage).toBeUndefined();
-      const pub = await getPublic(id);
-      expect(pub.status).toBe('Agendado');
-      expect(promiseOf(pub)).toEqual(promiseOf(main));
-
-      // Cambiar la cita desde el portal no mueve la fecha compromiso.
-      serverClosures.dates = [];
-      const moved = futureSlot(1);
-      expect(await portal.scheduleAppointmentAction(`pub-${id}`, moved)).toEqual({ success: true });
-      const rescheduled = await getMain(id);
-      expect(rescheduled.appointmentDateTime).toBe(moved);
-      expect(promiseOf(rescheduled)).toEqual(promiseOf(main));
-    } finally {
-      serverClosures.dates = [];
-    }
+    const moved = futureSlot(1);
+    expect(await portal.scheduleAppointmentAction(`pub-${id}`, moved)).toEqual({ success: true });
+    const rescheduled = await getMain(id);
+    expect(rescheduled.appointmentDateTime).toBe(moved);
+    for (const f of PROMISE_FIELDS) expect(rescheduled[f]).toBeUndefined();
   });
 
   it('el portal no fija promesa a una orden de mecánica ni pisa la que ya tenía la cotización', async () => {

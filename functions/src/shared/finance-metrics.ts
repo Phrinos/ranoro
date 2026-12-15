@@ -143,6 +143,36 @@ export function saleMetrics(sale: Loose, costs?: CostLookup): DocMetrics {
 }
 
 export const isDeliveredService = (s: Loose): boolean => s.status === 'Entregado';
+
+// ── Anticipo retenido (D31) ──────────────────────────────────────────────────
+// El anticipo de una orden de carrocería entra a caja el día que se cobra (origin 'service': el corte de ese día lo
+// cuenta, el estado de resultados no). La orden se reconoce como ingreso al entregarse, por su total. Si se cancela con
+// la pintura ya pedida, el anticipo no se devuelve: `retainedDeposit` es ingreso del taller el día de la cancelación.
+
+const depositPaymentsOf = (s: Loose): Loose[] =>
+  Array.isArray(s.payments) ? (s.payments as Loose[]).filter((p) => p?.kind === 'deposit') : [];
+
+const paintWasOrdered = (s: Loose): boolean => {
+  const paint = s.paint as Loose | null | undefined;
+  return typeof paint?.orderedAt === 'string' && paint.orderedAt.trim() !== '';
+};
+
+/**
+ * Anticipo que el taller retuvo al cancelar la orden; 0 si no hay. `retainedDeposit` se acota a lo que de verdad se
+ * cobró como anticipo (pagos `kind: 'deposit'`) y solo cuenta en una orden Cancelada con la pintura pedida y sin
+ * devolución: el campo lo podría escribir a mano alguien con acceso a la orden.
+ */
+export function retainedDepositOf(s: Loose): number {
+  if (s.status !== 'Cancelado' || s.depositRefunded === true || !paintWasOrdered(s)) return 0;
+  const paid = round2(depositPaymentsOf(s).reduce((sum, p) => sum + Math.max(0, toNumber(p.amount)), 0));
+  return round2(Math.min(paid, Math.max(0, toNumber(s.retainedDeposit))));
+}
+
+/** Ingreso, IVA, comisión y utilidad sin IVA de un anticipo retenido (sin costo de insumos: la orden no se hizo). */
+export function retainedDepositMetrics(s: Loose): DocMetrics {
+  const revenue = retainedDepositOf(s);
+  return metrics(revenue, 0, revenue > 0 ? paymentsCommission(depositPaymentsOf(s)) : 0);
+}
 export const isCountedSale = (s: Loose): boolean => s.status !== 'Cancelado';
 export const isCountedPurchase = (p: Loose): boolean => p.status !== 'Cancelado';
 

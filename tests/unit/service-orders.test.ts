@@ -86,8 +86,8 @@ describe('estados finales protegidos (SRV-V03, D27)', () => {
     ...extra,
   });
 
-  it('el editor solo ofrece Cotización, Agendado y En Taller', () => {
-    expect([...EDITABLE_STATUSES]).toEqual(['Cotizacion', 'Agendado', 'En Taller']);
+  it('el editor solo ofrece Cotización, Agendado, Autorizado (carrocería) y En Taller', () => {
+    expect([...EDITABLE_STATUSES]).toEqual(['Cotizacion', 'Agendado', 'Autorizado', 'En Taller']);
     expect(isFinalStatus('Entregado')).toBe(true);
     expect(isFinalStatus('Cancelado')).toBe(true);
     expect(isFinalStatus('En Taller')).toBe(false);
@@ -121,11 +121,49 @@ describe('estados finales protegidos (SRV-V03, D27)', () => {
     expect(() => protectFinalState(plan({ status: 'Entregado' } as ServiceWritePlan['writes']), null)).toThrow(/Entregar y Cobrar/);
   });
 
-  it('cambiar entre estados editables sí se guarda', () => {
-    for (const status of EDITABLE_STATUSES) {
+  it('mecánica: cambiar entre sus estados editables sí se guarda; «Autorizado» no existe para ella', () => {
+    for (const status of ['Cotizacion', 'Agendado', 'En Taller'] as const) {
       const p = protectFinalState(plan({ status } as ServiceWritePlan['writes']), { status: 'Cotizacion' });
       expect(p.writes).toEqual({ status });
     }
+    expect(() => protectFinalState(plan({ status: 'Autorizado' } as ServiceWritePlan['writes']), { status: 'Cotizacion' })).toThrow(/solo aplica a órdenes de carrocería/);
+  });
+
+  describe('carrocería: el guardado no se salta el camino antes del ingreso (Corte 21)', () => {
+    const deposit = { payments: [{ kind: 'deposit', method: 'Efectivo', amount: 2000 }], depositAmount: 2000 };
+    const bw = (extra: Record<string, unknown>) => ({ serviceLine: 'bodywork', ...extra });
+    const save = (status: string, remote: Record<string, unknown> | null) =>
+      protectFinalState(plan({ status } as ServiceWritePlan['writes']), remote);
+
+    it('sin anticipo no entra a En Taller ni a Autorizado', () => {
+      expect(() => save('En Taller', bw({ status: 'Cotizacion' }))).toThrow(/Registra el anticipo antes de pasar/);
+      expect(() => save('En Taller', bw({ status: 'Agendado' }))).toThrow(ServiceStateError);
+      expect(() => save('Autorizado', bw({ status: 'Cotizacion' }))).toThrow(/Registra el anticipo: eso pasa la orden a Autorizado/);
+      // Una orden nueva de carrocería tampoco nace en el taller.
+      expect(() => protectFinalState(plan({ status: 'En Taller', serviceLine: 'bodywork' } as ServiceWritePlan['writes']), null)).toThrow(ServiceStateError);
+    });
+
+    it('con anticipo entra a En Taller desde Autorizado o desde la cita de ingreso', () => {
+      expect(save('En Taller', bw({ status: 'Autorizado', ...deposit })).writes).toEqual({ status: 'En Taller' });
+      expect(save('En Taller', bw({ status: 'Agendado', appointmentKind: 'intake', ...deposit })).writes).toEqual({ status: 'En Taller' });
+    });
+
+    it('la valoración se agenda y se cancela libremente antes del anticipo', () => {
+      expect(save('Agendado', bw({ status: 'Cotizacion' })).writes).toEqual({ status: 'Agendado' });
+      expect(save('Cotizacion', bw({ status: 'Agendado' })).writes).toEqual({ status: 'Cotizacion' });
+    });
+
+    it('con anticipo no regresa a cotización ni cita el ingreso desde el selector (eso es «Proponer ingreso»)', () => {
+      expect(() => save('Cotizacion', bw({ status: 'Autorizado', ...deposit }))).toThrow(/cancela la orden/);
+      expect(() => save('Agendado', bw({ status: 'Autorizado', ...deposit }))).toThrow(/Proponer ingreso/);
+      expect(() => save('Autorizado', bw({ status: 'Agendado', ...deposit }))).toThrow(/Retirar propuesta de ingreso/);
+    });
+
+    it('ya en el taller no regresa a un estado anterior', () => {
+      for (const status of ['Cotizacion', 'Agendado', 'Autorizado']) {
+        expect(() => save(status, bw({ status: 'En Taller', ...deposit }))).toThrow(/ya ingresó al taller/);
+      }
+    });
   });
 });
 

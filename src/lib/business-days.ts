@@ -78,7 +78,7 @@ const MAX_SCAN_DAYS = 366 * 2;
 
 /**
  * Suma `days` días hábiles a un instante (se toma su día en CDMX) o a una llave de día. El día de partida no cuenta:
- * lo autorizado el viernes con 7 días hábiles se entrega el sábado de la semana siguiente. Devuelve la llave del día.
+ * lo que ingresa el viernes con 7 días hábiles se entrega el sábado de la semana siguiente. Devuelve la llave del día.
  */
 export function addBusinessDaysMX(start: Date | string, days: number, options: BusinessDayOptions = {}): string {
   if (!Number.isInteger(days) || days < 0) throw new Error(`Días hábiles inválidos: ${days}.`);

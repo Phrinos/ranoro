@@ -15,6 +15,7 @@ import type { Vehicle, Appointment, ServiceRecord } from "@/types";
 import { APPOINTMENT_SLOTS, appointmentParts, isAppointmentDay, slotLabel } from "@/lib/appointment-slots";
 import { formatMx, isDayKey, parseAnyDate } from "@/lib/date-mx";
 import { formatMXN } from "@/lib/money";
+import { APPOINTMENT_KINDS, APPOINTMENT_KIND_LABELS, appointmentKindOf, type AppointmentKind } from "@/lib/bodywork-flow";
 import { displayServiceFolio } from "@/lib/service-folio";
 import { normalizePlate } from "@/lib/vehicles/plate";
 import { useWorkshopConfig } from "@/lib/workshop/use-workshop-config";
@@ -102,6 +103,7 @@ export function AppointmentDialog({
   const [originalDayKey, setOriginalDayKey] = useState<string | undefined>(undefined);
   const [originalTime, setOriginalTime] = useState<string | undefined>(undefined);
   const [status, setStatus] = useState<Appointment["status"]>("Pendiente");
+  const [appointmentKind, setAppointmentKind] = useState<AppointmentKind>("valuation");
   const [singleServiceType, setSingleServiceType] = useState<string>("");
   const [notes, setNotes] = useState("");
   const [selectedQuoteId, setSelectedQuoteId] = useState<string>(NO_QUOTE);
@@ -161,6 +163,7 @@ export function AppointmentDialog({
       setOriginalDayKey(parts?.dayKey);
       setOriginalTime(parts?.time);
       setStatus(appointment.status);
+      setAppointmentKind(appointmentKindOf(appointment));
       setSingleServiceType(appointment.serviceTypeLabels?.[0] || "");
       setNotes(appointment.notes || "");
       setSelectedQuoteId(appointment.relatedQuoteId || NO_QUOTE);
@@ -197,6 +200,8 @@ export function AppointmentDialog({
       setOriginalDayKey(undefined);
       setOriginalTime(undefined);
       setStatus("Pendiente");
+      // La cita que se agenda a mano es casi siempre la de valoración; el ingreso lo propone el taller desde la orden.
+      setAppointmentKind("valuation");
       setSingleServiceType("");
       setNotes("");
       setSelectedQuoteId(NO_QUOTE);
@@ -287,6 +292,7 @@ export function AppointmentDialog({
       dayKey: dateStr,
       time: timeStr,
       status,
+      appointmentKind,
       serviceType: singleServiceType,
       notes,
       quoteId: selectedQuoteId === NO_QUOTE ? null : selectedQuoteId,
@@ -355,7 +361,7 @@ export function AppointmentDialog({
 
         <div className="flex-1 overflow-y-auto bg-slate-50/50 p-4 md:p-6 space-y-6">
 
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs grid grid-cols-1 md:grid-cols-4 gap-5">
              <div className="space-y-2">
                <Label htmlFor="appt-date" className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
                  <CalendarIcon className="h-3.5 w-3.5 text-primary" /> Fecha
@@ -388,6 +394,20 @@ export function AppointmentDialog({
                      <SelectItem key={t} value={t} className="font-bold">
                        {APPOINTMENT_SLOTS.includes(t) ? slotLabel(t) : `${slotLabel(t)} (fuera del horario)`}
                      </SelectItem>
+                   ))}
+                 </SelectContent>
+               </Select>
+             </div>
+
+             <div className="space-y-2">
+               <Label htmlFor="appt-kind" className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Tipo de cita</Label>
+               <Select value={appointmentKind} onValueChange={(v) => setAppointmentKind(v as AppointmentKind)}>
+                 <SelectTrigger id="appt-kind" className="h-12 bg-slate-50 border-slate-200 rounded-xl font-bold text-slate-700">
+                   <SelectValue />
+                 </SelectTrigger>
+                 <SelectContent>
+                   {APPOINTMENT_KINDS.map((k) => (
+                     <SelectItem key={k} value={k} className="font-semibold">{APPOINTMENT_KIND_LABELS[k]}</SelectItem>
                    ))}
                  </SelectContent>
                </Select>

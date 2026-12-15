@@ -8,7 +8,7 @@ import { AlertTriangle } from "lucide-react";
 import { formatCurrency, cn } from "@/lib/utils";
 import { monthOptions, mxMonthRange } from "@/lib/date-mx";
 import { summarizeMonth } from "@/lib/finance-reports";
-import { combineMeta, useFixedExpenses, useRangeDocs, useUsers } from "../hooks/use-finance-data";
+import { combineMeta, useFixedExpenses, useRangeDocs, useReportServices, useUsers } from "../hooks/use-finance-data";
 import { DataStatus } from "./data-status";
 
 interface Line {
@@ -23,7 +23,7 @@ export function ResumenMensualTab() {
   const [month, setMonth] = useState(options[0].value);
   const range = useMemo(() => mxMonthRange(month), [month]);
 
-  const services = useRangeDocs("serviceRecords", range);
+  const services = useReportServices(range);
   const sales = useRangeDocs("sales", range);
   const purchases = useRangeDocs("purchases", range);
   const cash = useRangeDocs("cashDrawerTransactions", range);
@@ -42,6 +42,12 @@ export function ResumenMensualTab() {
 
   const lines: Line[] = [
     { label: "Ingresos por servicios (con IVA)", value: k.serviceRevenue, note: `${k.serviceCount} órdenes entregadas`, tone: "income" },
+    {
+      label: "Anticipos retenidos (cancelaciones)",
+      value: k.retainedDeposits,
+      note: `${k.retainedDepositCount === 1 ? "1 orden cancelada" : `${k.retainedDepositCount} órdenes canceladas`} con la pintura ya pedida · con IVA; la utilidad lo cuenta sin IVA`,
+      tone: "income",
+    },
     { label: "Ingresos por ventas PDV (con IVA)", value: k.saleRevenue, note: `${k.saleCount} ventas`, tone: "income" },
     { label: "Ingresos manuales", value: k.manualIncome, note: "Entradas de caja que no vienen de una orden o venta", tone: "income" },
     { label: "Total cobrado", value: k.totalRevenue, tone: "total" },

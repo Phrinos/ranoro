@@ -1,8 +1,9 @@
 // src/lib/service-promise.ts
-// Fecha compromiso de una orden de carrocería (D8): 7 días hábiles (lunes a sábado, sin festivos de la LFT ni cierres
-// del taller) contados desde que el cliente autoriza la cotización. Se fija una sola vez; volver a guardar no la mueve
-// y solo se recalcula con motivo registrado (`promiseLog`). Puro: lo usan saveService (cliente), las acciones del
-// portal (servidor) y las pruebas.
+// Fecha compromiso de una orden de carrocería (D8, reescrita el 15-dic): 7 días hábiles (lunes a sábado, sin festivos
+// de la LFT ni cierres del taller) contados desde que el vehículo ingresa al taller (pasa a «En Taller»); para entonces
+// la pintura y las piezas ya están listas. Se fija una sola vez; volver a guardar no la mueve y solo se recalcula con
+// motivo registrado (`promiseLog`). Agendar, reagendar, cancelar o rechazar una cita no la tocan: antes del ingreso no
+// hay promesa. Puro: lo usan saveService (cliente), el guardado del Técnico y las pruebas.
 import { serviceLineOf } from './bodywork';
 import { addBusinessDaysMX, businessDaysBetweenMX, type BusinessDayOptions } from './business-days';
 import { PROMO } from './constants/business';
@@ -10,14 +11,14 @@ import { isDayKey, mxDayKey, parseAnyDate } from './date-mx';
 
 export const PROMISE_BUSINESS_DAYS: number = PROMO.maxBusinessDays;
 
-/** Estados a los que llega una cotización que el cliente ya autorizó (agendó la cita o dejó el vehículo). */
-export const AUTHORIZED_STATUSES = ['Agendado', 'En Taller'] as const;
+/** El estado con el que el vehículo ingresa al taller: el único que fija la fecha compromiso. */
+export const INTAKE_STATUS = 'En Taller';
 
 export const MAX_EXTRA_BUSINESS_DAYS = 60;
 export const MIN_RESCHEDULE_REASON = 5;
 
 export interface ServicePromiseFields {
-  /** Instante de la autorización (ISO). */
+  /** Instante del ingreso al taller (ISO). */
   promiseStartedAt: string;
   /** Día comprometido en CDMX ('yyyy-MM-dd'). */
   promisedDeliveryDate: string;
@@ -30,27 +31,9 @@ export interface PromiseLogEntry {
   byName: string | null;
   reason: string;
   previousDate: string | null;
-  /** null: la fecha se retiró porque la orden volvió a cotización (el cliente canceló su cita). */
+  /** null: la fecha se retiró (antes del Corte 21, cuando cancelar la cita la quitaba). */
   newDate: string | null;
   extraBusinessDays: number;
-}
-
-/** Registro de una fecha compromiso retirada: la orden volvió a cotización y la siguiente autorización fija otra. */
-export function promiseWithdrawalEntry(args: {
-  previousDate: string;
-  reason: string;
-  actor: PromiseActor | null;
-  now: Date;
-}): PromiseLogEntry {
-  return {
-    at: args.now.toISOString(),
-    byUid: args.actor?.id ?? null,
-    byName: args.actor?.name ?? null,
-    reason: args.reason,
-    previousDate: args.previousDate,
-    newDate: null,
-    extraBusinessDays: 0,
-  };
 }
 
 export interface PromiseActor {
@@ -69,7 +52,7 @@ export function hasPromise(record: PromiseRecord | null | undefined): boolean {
   return isDayKey(record?.promisedDeliveryDate);
 }
 
-/** La promesa que se fija al autorizar en `now`. */
+/** La promesa que se fija cuando el vehículo ingresa en `now`. */
 export function computeServicePromise(
   now: Date,
   options: BusinessDayOptions = {},
@@ -82,10 +65,10 @@ export function computeServicePromise(
   };
 }
 
-/** ¿Este cambio de estado fija la promesa? Solo una orden de carrocería sin promesa que pasa a un estado autorizado. */
+/** ¿Este cambio de estado fija la promesa? Solo una orden de carrocería sin promesa que ingresa al taller. */
 export function shouldFixPromise(record: PromiseRecord | null | undefined, nextStatus: unknown): boolean {
   if (serviceLineOf(record) !== 'bodywork' || hasPromise(record)) return false;
-  return (AUTHORIZED_STATUSES as readonly unknown[]).includes(nextStatus);
+  return nextStatus === INTAKE_STATUS;
 }
 
 export class PromiseError extends Error {

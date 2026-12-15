@@ -93,6 +93,8 @@ export function getStatusInfo(status: unknown, subStatus?: string | null, bodywo
                 return { color: 'waiting', icon: Clock, label: 'Cita sin confirmar' };
             }
             return { color: 'blue', icon: Clock, label: 'Agendado' };
+        case 'Autorizado':
+            return { color: 'waiting', icon: CheckCircle, label: 'Autorizado' };
         case 'En Taller': {
             const stage = getBodyworkStage(bodyworkStage);
             if (stage) {

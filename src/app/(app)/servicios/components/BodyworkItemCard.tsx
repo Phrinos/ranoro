@@ -18,6 +18,7 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { Car, Trash2 } from "lucide-react";
 import { formatCurrency, cn } from "@/lib/utils";
 import { BODY_PANELS, TREATMENTS, getBodyPanel, getTreatment, isPromoEligible } from "@/lib/bodywork";
+import { REPLACEMENT_TREATMENT, SUPPLY_STATUSES, SUPPLY_STATUS_LABELS, supplyStatusOf, type SupplyStatus } from "@/lib/bodywork-flow";
 import { PROMO } from "@/lib/constants/business";
 import { round2, splitIva, toNumber } from "@/lib/money";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -69,6 +70,9 @@ export function BodyworkItemCard({
   const listPrice = useWatch({ control, name: `${base}.listPrice` });
   const itemName = useWatch({ control, name: `${base}.itemName` });
   const suppliesUsed = useWatch({ control, name: `${base}.suppliesUsed` });
+  const supplyStatus = useWatch({ control, name: `${base}.supplyStatus` });
+  const isReplacement = treatment === REPLACEMENT_TREATMENT;
+  const supplyLabel = SUPPLY_STATUS_LABELS[supplyStatusOf({ supplyStatus })];
 
   const eligible = isPromoEligible(treatment);
   const panelLabel = getBodyPanel(panel)?.label;
@@ -129,6 +133,7 @@ export function BodyworkItemCard({
               <span className="font-semibold text-foreground truncate">{String(itemName || panelLabel || "Sin pieza")}</span>
               <span className="text-muted-foreground">({treatmentLabel ?? "sin tratamiento"})</span>
               {promoApplied && <Badge className="bg-emerald-100 text-emerald-800 border-0">Promoción</Badge>}
+              {isReplacement && <Badge variant="outline">Pieza nueva: {supplyLabel.toLowerCase()}</Badge>}
               {missing.length > 0 && <span className="text-xs font-semibold text-destructive">Falta {missing.join(" y ")}</span>}
               <span className="font-bold">{formatCurrency(toNumber(sellingPrice))}</span>
             </span>
@@ -190,6 +195,27 @@ export function BodyworkItemCard({
               {errorOf("treatment") && <p className="text-xs font-medium text-destructive">{errorOf("treatment")}</p>}
             </FormItem>
           </div>
+
+          {isReplacement && (
+            <FormItem>
+              <Label htmlFor={`supply-${serviceIndex}`}>Pieza nueva</Label>
+              <Select
+                value={supplyStatusOf({ supplyStatus })}
+                onValueChange={(v) => setValue(`${base}.supplyStatus`, v as SupplyStatus, dirty)}
+                disabled={isReadOnly}
+              >
+                <SelectTrigger id={`supply-${serviceIndex}`} className="bg-card sm:w-[220px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SUPPLY_STATUSES.map((s) => (
+                    <SelectItem key={s} value={s}>{SUPPLY_STATUS_LABELS[s]}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">El ingreso se propone cuando todas las piezas nuevas están recibidas.</p>
+            </FormItem>
+          )}
 
           <FormField
             control={control}

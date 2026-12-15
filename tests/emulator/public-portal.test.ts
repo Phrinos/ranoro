@@ -119,23 +119,28 @@ describe.skipIf(!emulatorTestsEnabled)('portal /s/[id]: lista blanca y acciones 
     expect(await read.getPublicService('../serviceRecords/x')).toBeNull();
   });
 
-  it('agendar en una ronda: Agendado sin confirmar, fecha compromiso y copia en lista blanca; queda en la bitácora', async () => {
+  it('agendar en una ronda: valoración Agendada sin confirmar, sin fecha compromiso y copia en lista blanca; queda en la bitácora', async () => {
     const id = await seedOrder('agenda');
     const day = futureDay(0);
     expect(await portal.scheduleAppointmentAction(`pub-${id}`, slotIso(day, '15:00'))).toEqual({ success: true });
 
     const main = await getMain(id);
-    expect(main).toMatchObject({ status: 'Agendado', appointmentStatus: 'Sin Confirmar', appointmentDateTime: slotIso(day, '15:00') });
-    expect(main.promisedDeliveryDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(main).toMatchObject({
+      status: 'Agendado',
+      appointmentStatus: 'Sin Confirmar',
+      appointmentDateTime: slotIso(day, '15:00'),
+      appointmentKind: 'valuation',
+    });
+    expect(main).not.toHaveProperty('promisedDeliveryDate');
 
     const pub = await getPublic(id);
     expectNoStale(pub);
+    expect(pub).not.toHaveProperty('promisedDeliveryDate');
     expect(pub).toMatchObject({
       serviceId: id,
       status: 'Agendado',
       appointmentStatus: 'Sin Confirmar',
-      promisedDeliveryDate: main.promisedDeliveryDate,
-      promisedBusinessDays: 7,
+      appointmentKind: 'valuation',
       serviceLine: 'bodywork',
       customerName: 'cliente sintético',
     });
@@ -167,7 +172,7 @@ describe.skipIf(!emulatorTestsEnabled)('portal /s/[id]: lista blanca y acciones 
     expect(await portalLogs(id)).toEqual([]);
   });
 
-  it('cancelar regresa la orden a Cotización sin cita ni fecha compromiso; se puede volver a agendar', async () => {
+  it('cancelar la valoración regresa la orden a Cotización sin cita; se puede volver a agendar', async () => {
     const id = await seedOrder('cancelar');
     expect(await portal.scheduleAppointmentAction(`pub-${id}`, slotIso(futureDay(0)))).toEqual({ success: true });
     expect(await portal.confirmAppointmentAction(`pub-${id}`)).toEqual({ success: true });
@@ -177,11 +182,9 @@ describe.skipIf(!emulatorTestsEnabled)('portal /s/[id]: lista blanca y acciones 
     expect(await portal.cancelAppointmentAction(`pub-${id}`)).toEqual({ success: true });
     const main = await getMain(id);
     expect(main.status).toBe('Cotizacion');
-    expect(main.promiseLog).toEqual([
-      expect.objectContaining({ previousDate: before.promisedDeliveryDate, newDate: null, extraBusinessDays: 0, byUid: null }),
-    ]);
+    expect(main).not.toHaveProperty('promiseLog');
     expect(await getPublic(id)).not.toHaveProperty('promiseLog');
-    for (const f of ['appointmentDateTime', 'appointmentStatus', 'promisedDeliveryDate', 'promiseStartedAt', 'promisedBusinessDays']) {
+    for (const f of ['appointmentDateTime', 'appointmentStatus', 'appointmentKind', 'promisedDeliveryDate', 'promiseStartedAt', 'promisedBusinessDays']) {
       expect(main, f).not.toHaveProperty(f);
       expect(await getPublic(id), f).not.toHaveProperty(f);
     }

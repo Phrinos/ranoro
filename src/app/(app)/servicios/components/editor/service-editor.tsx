@@ -94,12 +94,16 @@ export interface ServiceEditorProps {
   isSaving?: boolean;
   /** Carrocería: promesa y bitácoras tal como están en Firestore (no son campos del formulario). */
   bodyworkMeta?: BodyworkOrderMeta;
-  /** Registra la autorización y mueve la fecha compromiso con motivo; el Técnico no. */
+  /** Registra el ingreso y mueve la fecha compromiso con motivo; el Técnico no. */
   canManagePromise?: boolean;
   onFixPromise?: () => Promise<void>;
   onReschedulePromise?: (input: { extraBusinessDays: number; reason: string }) => Promise<void>;
   /** La línea solo se elige en una cotización y con la mecánica encendida. */
   canChangeServiceLine?: boolean;
+  /** La orden como está en Firestore (null en un borrador): decide los estados que ofrece el selector. */
+  savedRecord?: ServiceRecord | null;
+  /** Carrocería: la tarjeta «Antes del ingreso» (anticipo, pintura, piezas y propuesta de ingreso). */
+  preIntake?: React.ReactNode;
 }
 
 export function ServiceEditor({
@@ -135,6 +139,8 @@ export function ServiceEditor({
   onFixPromise,
   onReschedulePromise,
   canChangeServiceLine = false,
+  savedRecord = null,
+  preIntake,
 }: ServiceEditorProps) {
   const { handleSubmit, watch, setValue, control, formState: { isSubmitting } } = useFormContext<ServiceFormValues>();
   const { config, status: configStatus } = useWorkshopConfig();
@@ -147,6 +153,8 @@ export function ServiceEditor({
   const currentTab = visibleTabs.includes(activeTab) ? activeTab : "jobs";
   // isSubmitting de react-hook-form no basta: un reset() del autoguardado lo regresa a false a mitad de un «Guardar».
   const isBusy = isSubmitting || isSaving;
+  // completeService solo entrega una orden de carrocería que ya ingresó; el cobro guarda antes el estado del formulario.
+  const bodyworkNotInShop = isBodywork && watch("status") !== "En Taller";
 
   const [signatureOpen, setSignatureOpen] = useState(false);
   const [signatureType, setSignatureType] = useState<"reception" | "delivery" | "advisor" | "technician" | null>(null);
@@ -212,7 +220,8 @@ export function ServiceEditor({
         {/* ── STICKY HEADER ─────────────────────────────────────── */}
         <div
           className={cn(
-            "sticky top-14 z-40 py-4 mb-6",
+            // Fijo solo en pantallas anchas (una fila): en móvil y tableta las tarjetas apiladas tapaban la orden.
+            "xl:sticky xl:top-14 z-40 py-4 mb-6",
             "flex flex-col xl:flex-row gap-4 items-stretch",
             "bg-background/95 backdrop-blur-md border-b shadow-xs sm:-mx-6 sm:px-6"
           )}
@@ -265,6 +274,7 @@ export function ServiceEditor({
               autosaveStatus={autosaveStatus}
               lastSavedAt={lastSavedAt}
               hasUnsavedChanges={hasUnsavedChanges}
+              savedRecord={savedRecord}
             />
           </Card>
         </div>
@@ -301,6 +311,7 @@ export function ServiceEditor({
 
             {/* ── TAB: TRABAJOS ── */}
             <TabsContent value="jobs" className="space-y-6">
+              {isBodywork && preIntake}
 
               {/* Advisor + Technician selectors (y la línea, si la mecánica está encendida) */}
               <div
@@ -419,23 +430,30 @@ export function ServiceEditor({
                     watch("status") !== "Entregado" &&
                     watch("status") !== "Cancelado" &&
                     !isReadOnly && (
-                      <Button
-                        type="button"
-                        onClick={() => onComplete?.()}
-                        disabled={isBusy || !(serviceItems?.length) || watch("status") === "Cotizacion"}
-                        className="w-full bg-blue-600 hover:bg-blue-700 shadow-md h-12 text-base font-semibold"
-                        title={
-                          watch("status") === "Cotizacion"
-                            ? "No puedes entregar un servicio en estado Cotización."
-                            : !(serviceItems?.length)
-                              ? "Agrega al menos un trabajo para entregar."
-                              : totalCost <= 0
-                                ? "Entregar sin cobro: el total es $0 (garantía)."
-                                : "Entregar y cobrar este servicio"
-                        }
-                      >
-                        <DollarSign className="mr-2 h-5 w-5" /> {totalCost > 0 ? "Entregar y Cobrar" : "Entregar"}
-                      </Button>
+                      <div className="space-y-1">
+                        <Button
+                          type="button"
+                          onClick={() => onComplete?.()}
+                          disabled={isBusy || !(serviceItems?.length) || watch("status") === "Cotizacion" || bodyworkNotInShop}
+                          className="w-full bg-blue-600 hover:bg-blue-700 shadow-md h-12 text-base font-semibold"
+                          title={
+                            watch("status") === "Cotizacion"
+                              ? "No puedes entregar un servicio en estado Cotización."
+                              : !(serviceItems?.length)
+                                ? "Agrega al menos un trabajo para entregar."
+                                : totalCost <= 0
+                                  ? "Entregar sin cobro: el total es $0 (garantía)."
+                                  : "Entregar y cobrar este servicio"
+                          }
+                        >
+                          <DollarSign className="mr-2 h-5 w-5" /> {totalCost > 0 ? "Entregar y Cobrar" : "Entregar"}
+                        </Button>
+                        {bodyworkNotInShop && watch("status") !== "Cotizacion" && (
+                          <p className="text-xs text-muted-foreground text-center">
+                            Una orden de carrocería se entrega desde «En Taller».
+                          </p>
+                        )}
+                      </div>
                     )}
                 </div>
               </div>

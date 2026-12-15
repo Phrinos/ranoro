@@ -20,7 +20,7 @@ import { Separator } from "@/components/ui/separator";
 import { formatCurrency, cn } from "@/lib/utils";
 import { formatMx } from "@/lib/date-mx";
 import { toNumber } from "@/lib/money";
-import { purchaseAmounts, saleMetrics, serviceMetrics, type CostLookup, type DocMetrics } from "@/lib/finance-metrics";
+import { purchaseAmounts, retainedDepositMetrics, saleMetrics, serviceMetrics, type CostLookup, type DocMetrics } from "@/lib/finance-metrics";
 import { movementTotals, type MovementRow } from "@/lib/finance-reports";
 import type { LiveMeta } from "@/lib/services/finance.service";
 import { useAuthContext } from "@/lib/contexts/auth-context";
@@ -154,6 +154,35 @@ function ServicioDetail({ row, costs }: { row: MovementRow; costs: CostLookup })
       <ProfitBlock m={m} totalLabel="Total cobrado (con IVA)" costLabel="Costo de insumos" />
       <NotesBlock notes={row.notes} />
 
+      <Link
+        href={`/servicios/${row.id}`}
+        className="flex items-center justify-center gap-2 w-full py-2.5 rounded-lg border text-sm font-semibold hover:bg-muted transition-colors"
+      >
+        <ExternalLink className="h-4 w-4" /> Abrir orden completa
+      </Link>
+    </div>
+  );
+}
+
+/** D31: anticipo que el taller retuvo al cancelar una orden con la pintura ya pedida; la orden no se hizo. */
+function RetainedDepositDetail({ row }: { row: MovementRow }) {
+  const s = row.raw;
+  const m = retainedDepositMetrics(s);
+  return (
+    <div className="space-y-4">
+      <div className="divide-y">
+        <DetailField label="Folio" value={`#${displayServiceFolio({ ...s, id: row.id })}`} />
+        <DetailField label="Vehículo" value={text(s.vehiclePlate) || text(s.vehicleIdentifier) || "—"} />
+        <DetailField label="Cancelada" value={formatMx(row.date, "dd 'de' MMMM yyyy, HH:mm")} />
+        {text(s.cancelledByName) && <DetailField label="Canceló" value={text(s.cancelledByName)} />}
+      </div>
+      <p className="text-xs text-muted-foreground bg-muted/40 rounded-lg p-3">
+        La orden se canceló con la pintura ya pedida: el anticipo no se devolvió y cuenta como ingreso del taller el día de la
+        cancelación. El cobro del anticipo entró a caja el día que se pagó.
+      </p>
+      <Separator />
+      <ProfitBlock m={m} totalLabel="Anticipo retenido (con IVA)" costLabel="Costo" />
+      <NotesBlock notes={row.notes} />
       <Link
         href={`/servicios/${row.id}`}
         className="flex items-center justify-center gap-2 w-full py-2.5 rounded-lg border text-sm font-semibold hover:bg-muted transition-colors"
@@ -460,6 +489,11 @@ export function DetallesReporteContent({ rows, meta, dateRange, onDateRangeChang
                           <span className={cn("inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap", TYPE_COLORS[row.kind])}>
                             {row.kind}
                           </span>
+                          {row.retainedDeposit && (
+                            <span className="block mt-1 w-fit text-[10px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap bg-amber-100 text-amber-900">
+                              Anticipo retenido
+                            </span>
+                          )}
                           {row.isReversal && <span className="block mt-1 text-[10px] font-semibold text-amber-700">Reversa</span>}
                           {reversedIds.has(row.id) && <span className="block mt-1 text-[10px] font-semibold text-muted-foreground">Revertido</span>}
                           {!row.counts && <span className="block mt-1 text-[10px] text-muted-foreground">No suma</span>}
@@ -547,12 +581,15 @@ export function DetallesReporteContent({ rows, meta, dateRange, onDateRangeChang
                   <ModalIcon className="h-6 w-6 text-white" />
                 </div>
                 <div>
-                  <DialogTitle className="text-white text-base font-black leading-tight">{TYPE_MODAL[selectedRow.kind].title}</DialogTitle>
+                  <DialogTitle className="text-white text-base font-black leading-tight">
+                    {selectedRow.retainedDeposit ? "Anticipo retenido" : TYPE_MODAL[selectedRow.kind].title}
+                  </DialogTitle>
                   <p className="text-white/70 text-xs mt-0.5 first-letter:uppercase">{formatMx(selectedRow.date, "EEEE dd 'de' MMMM, yyyy")}</p>
                 </div>
               </div>
               <div className="overflow-y-auto flex-1 px-6 py-4">
-                {selectedRow.kind === "Servicio" && <ServicioDetail row={selectedRow} costs={costs} />}
+                {selectedRow.kind === "Servicio" &&
+                  (selectedRow.retainedDeposit ? <RetainedDepositDetail row={selectedRow} /> : <ServicioDetail row={selectedRow} costs={costs} />)}
                 {selectedRow.kind === "Venta" && <VentaDetail row={selectedRow} costs={costs} />}
                 {(selectedRow.kind === "Entrada" || selectedRow.kind === "Salida") && <CajaDetail row={selectedRow} />}
                 {selectedRow.kind === "Compra" && <CompraDetail row={selectedRow} />}

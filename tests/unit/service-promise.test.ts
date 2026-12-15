@@ -12,7 +12,7 @@ import {
 const FRIDAY_NOON = new Date('2026-12-04T18:00:00Z');
 
 describe('computeServicePromise', () => {
-  it('7 días hábiles (D8) desde la autorización, con el instante en ISO', () => {
+  it('7 días hábiles (D8) desde el ingreso, con el instante en ISO', () => {
     expect(PROMISE_BUSINESS_DAYS).toBe(7);
     expect(computeServicePromise(FRIDAY_NOON)).toEqual({
       promiseStartedAt: '2026-12-04T18:00:00.000Z',
@@ -24,14 +24,30 @@ describe('computeServicePromise', () => {
   it('respeta los cierres del taller', () => {
     expect(computeServicePromise(FRIDAY_NOON, { closures: ['2026-12-12'] }).promisedDeliveryDate).toBe('2026-12-14');
   });
+
+  it('ingreso en viernes antes de un festivo: se brincan el domingo y el lunes de ley (16-nov-2026)', () => {
+    // Viernes 13-nov 17:30 CDMX; 16-nov es el tercer lunes de noviembre (LFT art. 74).
+    const friday = new Date('2026-11-13T23:30:00Z');
+    expect(computeServicePromise(friday).promisedDeliveryDate).toBe('2026-11-23');
+    // Viernes 18-dic: el 25 de diciembre (viernes) no cuenta.
+    expect(computeServicePromise(new Date('2026-12-18T18:00:00Z')).promisedDeliveryDate).toBe('2026-12-28');
+  });
 });
 
 describe('shouldFixPromise', () => {
   const bodywork = { serviceLine: 'bodywork', status: 'Cotizacion' };
 
-  it('se fija al autorizar: carrocería sin promesa que pasa a Agendado o En Taller', () => {
-    expect(shouldFixPromise(bodywork, 'Agendado')).toBe(true);
+  it('se fija solo al ingresar: carrocería sin promesa que pasa a En Taller', () => {
     expect(shouldFixPromise(bodywork, 'En Taller')).toBe(true);
+    expect(shouldFixPromise({ ...bodywork, status: 'Autorizado' }, 'En Taller')).toBe(true);
+    expect(shouldFixPromise({ ...bodywork, status: 'Agendado' }, 'En Taller')).toBe(true);
+  });
+
+  it('agendar (valoración o ingreso), reagendar o autorizar con anticipo no la fijan (D8 reescrita)', () => {
+    expect(shouldFixPromise(bodywork, 'Agendado')).toBe(false);
+    expect(shouldFixPromise({ ...bodywork, status: 'Agendado' }, 'Agendado')).toBe(false);
+    expect(shouldFixPromise(bodywork, 'Autorizado')).toBe(false);
+    expect(shouldFixPromise({ ...bodywork, status: 'Autorizado' }, 'Agendado')).toBe(false);
   });
 
   it('no se fija en cotización, en estados finales, en mecánica ni si ya existe', () => {

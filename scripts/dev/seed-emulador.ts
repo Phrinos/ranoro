@@ -1,13 +1,27 @@
 // Siembra datos SINTÉTICOS en los emuladores de Firebase (Auth + Firestore). Nunca toca producción.
 // Uso: npm run emu:seed (con `npm run emu` corriendo). Idempotente: IDs fijos, re-correrlo actualiza.
-import { readFileSync } from 'node:fs';
+// Carrocería (Corte 21): una orden en cada fase del camino previo al ingreso, con su copia pública armada por
+// toPublicServiceData y la caja con los ids fijos de service.service.ts; y una copia pública sin acceso por cada
+// categoría de D34, para ensayar scripts/limpiar-copias-publicas.ts --borrar-sin-acceso antes que en producción.
+import { existsSync, readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
+import { Timestamp, getFirestore } from 'firebase-admin/firestore';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { addDays } from 'date-fns';
-import type { Vehicle, InventoryItem } from '../../src/types';
+import type { Vehicle, InventoryItem, SupplyStatus } from '../../src/types';
 import { WORKSHOP_DEFAULTS } from '../../src/lib/workshop/config.ts';
+import { getBodyPanel, getTreatment } from '../../src/lib/bodywork.ts';
+import type { BodyPanelId, BodyworkStageId, TreatmentId } from '../../src/lib/bodywork';
+import { PROMO } from '../../src/lib/constants/business.ts';
+import { round2 } from '../../src/lib/money.ts';
+import type * as BodyworkFlow from '../../src/lib/bodywork-flow';
+import type * as BodyworkOrder from '../../src/lib/bodywork-order';
+import type * as BusinessDays from '../../src/lib/business-days';
+import type * as FinanceMetrics from '../../src/lib/finance-metrics';
+import type * as PublicService from '../../src/lib/public-service';
 
 const TZ = 'America/Mexico_City';
 const PASSWORD = 'ranoro-emu-123';
@@ -23,6 +37,25 @@ const projectId = process.env.GCLOUD_PROJECT ?? '';
 if (!process.env.FIRESTORE_EMULATOR_HOST) abortar('falta FIRESTORE_EMULATOR_HOST; levanta los emuladores (npm run emu) y usa npm run emu:seed.');
 if (!process.env.FIREBASE_AUTH_EMULATOR_HOST) abortar('falta FIREBASE_AUTH_EMULATOR_HOST; levanta los emuladores (npm run emu) y usa npm run emu:seed.');
 if (!projectId.startsWith('demo-')) abortar(`GCLOUD_PROJECT debe empezar con "demo-" (valor actual: "${projectId}"). Se aborta para no tocar producción.`);
+
+// Node no resuelve los imports sin extensión de src/lib (los resuelve el bundler de Next): el gancho prueba `<ruta>.ts`
+// para que la siembra use las funciones puras de la app (anticipo, promesa, etapas, copia pública, contra-asiento) y no
+// copias que se desfasen.
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (/^\.\.?\//.test(specifier) && !/\.[cm]?[jt]sx?$/.test(specifier) && context.parentURL?.startsWith('file:')) {
+      const url = new URL(`${specifier}.ts`, context.parentURL);
+      if (existsSync(fileURLToPath(url))) return nextResolve(url.href, context);
+    }
+    return nextResolve(specifier, context);
+  },
+});
+const deLib = (ruta: string) => new URL(`../../src/lib/${ruta}`, import.meta.url).href;
+const { depositAmountFor, depositCancellation } = (await import(deLib('bodywork-flow.ts'))) as typeof BodyworkFlow;
+const { appendStageLog, bodyworkWriteExtras, deliveryStageExtras } = (await import(deLib('bodywork-order.ts'))) as typeof BodyworkOrder;
+const { isBusinessDayMX } = (await import(deLib('business-days.ts'))) as typeof BusinessDays;
+const { classifyCashTx, commissionRate, paymentsCommission } = (await import(deLib('finance-metrics.ts'))) as typeof FinanceMetrics;
+const { toPublicServiceData } = (await import(deLib('public-service.ts'))) as typeof PublicService;
 
 initializeApp({ projectId });
 const auth = getAuth();
@@ -350,9 +383,370 @@ poner('cashDrawerTransactions', 'emu-cash-svc-mixto-comision', {
 });
 poner('cashDrawerState', 'initialBalance', { balance: 1000, date: iso(-1, '08:00'), setByUserId: AUTHOR_UID, setByUserName: AUTHOR_NAME, ...meta });
 
+// ── Carrocería: una orden en cada fase antes y después del ingreso (Corte 21: D8, D30–D32) ──────────────────────
+// Cotización → valoración → Autorizado (anticipo) → pintura y piezas → ingreso propuesto → confirmado → En Taller
+// (promesa desde el ingreso) → Entregado; y las dos cancelaciones de D31. Caja con los ids fijos de service.service.ts:
+// `<orden>__deposit` y `__deposit_fee` al cobrar el anticipo, `__pay_<i>` y `__fee_<i>` al entregar, `<id>__rev` al
+// devolverlo.
+const diasHabiles = { closures: WORKSHOP_DEFAULTS.closedDates };
+/** El primer día hábil del taller desde `offset` (hacia adelante o hacia atrás): las citas y los ingresos no caen en domingo ni festivo. */
+function habil(offset: number, paso: 1 | -1 = 1): number {
+  let o = offset;
+  while (!isBusinessDayMX(dia(o), diasHabiles)) o += paso;
+  return o;
+}
+const actorAsesor = { id: asesor.uid, name: asesor.name };
+const actorTecnico = { id: tecnico.uid, name: tecnico.name };
+
+const MODELOS_CR: Array<[string, string, number, string]> = [
+  ['Mazda', '3', 2020, 'Rojo'],
+  ['Kia', 'Rio', 2021, 'Blanco'],
+  ['Nissan', 'Sentra', 2019, 'Gris'],
+  ['Volkswagen', 'Vento', 2018, 'Plata'],
+  ['Chevrolet', 'Onix', 2022, 'Azul'],
+  ['Toyota', 'Yaris', 2020, 'Negro'],
+  ['Hyundai', 'Accent', 2019, 'Blanco'],
+  ['Honda', 'City', 2021, 'Gris'],
+  ['Ford', 'Figo', 2018, 'Rojo'],
+  ['Suzuki', 'Swift', 2022, 'Amarillo'],
+];
+const vehiculosCr: Vehicle[] = MODELOS_CR.map(([make, model, year, color], i) => {
+  const n = vehiculos.length + i + 1;
+  return {
+    id: `emu-veh-${n}`,
+    name: `${make} ${model} ${year}`,
+    ownerName: `Cliente Sintético ${n}`,
+    ownerPhone: '6180000000',
+    licensePlate: `EMU-${String(n).padStart(3, '0')}`,
+    make,
+    model,
+    year,
+    color,
+    notes: 'Dato sintético de emulador (carrocería).',
+  };
+});
+for (const v of vehiculosCr) poner('vehicles', v.id, { ...v, createdAt: iso(-30, '10:00'), ...meta });
+
+interface Pieza {
+  panel: BodyPanelId;
+  treatment: TreatmentId;
+  /** Sin precio: la promoción por pieza (D7), con su precio de lista. */
+  precio?: number;
+  supplyStatus?: SupplyStatus;
+}
+const LISTA_SIN_PROMO = 3200;
+function partidas(ordenId: string, piezas: Pieza[]) {
+  return piezas.map((p, i) => {
+    const promo = p.precio === undefined;
+    return {
+      id: `${ordenId}-p${i + 1}`,
+      name: getTreatment(p.treatment)?.label ?? p.treatment,
+      itemName: getBodyPanel(p.panel)?.label ?? p.panel,
+      sellingPrice: p.precio ?? PROMO.pricePerPanelMXN,
+      suppliesUsed: [],
+      panel: p.panel,
+      treatment: p.treatment,
+      promoApplied: promo,
+      listPrice: promo ? LISTA_SIN_PROMO : null,
+      ...(p.supplyStatus ? { supplyStatus: p.supplyStatus } : {}),
+    };
+  });
+}
+
+type Metodo = 'Efectivo' | 'Tarjeta' | 'Transferencia';
+interface PagoCr { method: Metodo; amount: number; date: string; kind?: 'deposit'; requestId?: string; folio?: string }
+const conFolio = (method: Metodo, folio: string) => (method === 'Efectivo' ? {} : { folio });
+
+function caja(id: string, data: Record<string, unknown>) {
+  poner('cashDrawerTransactions', id, { ...data, createdAt: Timestamp.fromDate(new Date(String(data.date))), ...meta });
+  return { ...data, id };
+}
+const baseCaja = (ordenId: string, date: string) => ({
+  date, userId: asesor.uid, userName: asesor.name, relatedType: 'Servicio', relatedId: ordenId, source: 'taller',
+});
+/**
+ * El contra-asiento de buildReversalData (src/lib/finance-reversal.ts), con su id `<id>__rev`. Node no carga ese
+ * módulo (su clase de error usa propiedades de parámetro, que el type stripping no admite): aquí se arma igual.
+ */
+function contraAsiento(original: Record<string, unknown> & { id: string }, motivo: string, cuando: string) {
+  const c = classifyCashTx(original);
+  caja(`${original.id}__rev`, {
+    type: c.direction === 'in' ? 'Salida' : 'Entrada',
+    amount: c.amount,
+    paymentMethod: original.paymentMethod,
+    concept: `Reversa: ${String(original.concept)}`,
+    notes: motivo,
+    reason: motivo,
+    reversalOf: original.id,
+    origin: c.origin,
+    relatedType: original.relatedType,
+    relatedId: original.relatedId,
+    date: cuando,
+    userId: asesor.uid,
+    userName: asesor.name,
+    source: 'taller',
+  });
+}
+
+interface FaseCr {
+  id: string;
+  folio: string;
+  vehiculo: Vehicle;
+  status: string;
+  piezas: Pieza[];
+  creada: string;
+  /** D30: el 50 % del total, cobrado ese instante. */
+  anticipo?: { method: Metodo; fecha: string };
+  /** Cobro final al entregar (total − anticipo). */
+  saldo?: { method: Metodo; fecha: string };
+  /** Como cancelService (D31): sin pintura pedida, el anticipo se devuelve con contra-asiento; con ella, se retiene. */
+  cancelacion?: { cuando: string; motivo: string };
+  extra?: Record<string, unknown>;
+}
+
+function ordenCarroceria(f: FaseCr) {
+  const items = partidas(f.id, f.piezas);
+  const total = round2(items.reduce((s, it) => s + it.sellingPrice, 0));
+  const pagos: PagoCr[] = [];
+  const movimientos: Array<Record<string, unknown> & { id: string }> = [];
+  if (f.anticipo) {
+    const { method, fecha } = f.anticipo;
+    const amount = depositAmountFor(total);
+    const folio = `EMU-A-${f.folio.slice(-4)}`;
+    pagos.push({ kind: 'deposit', method, amount, date: fecha, requestId: `emu-req-${f.id}`, ...conFolio(method, folio) });
+    movimientos.push(caja(`${f.id}__deposit`, {
+      ...baseCaja(f.id, fecha), type: 'Entrada', amount, concept: `Anticipo de la orden #${f.folio}`,
+      paymentMethod: method, folio: method === 'Efectivo' ? null : folio, origin: 'service',
+    }));
+    const fee = round2(amount * commissionRate(method));
+    if (fee > 0) {
+      movimientos.push(caja(`${f.id}__deposit_fee`, {
+        ...baseCaja(f.id, fecha), type: 'Salida', amount: fee, concept: `Comisión Terminal (${method}) - Anticipo orden #${f.folio}`,
+        paymentMethod: method, origin: 'card_fee',
+      }));
+    }
+  }
+  if (f.saldo) {
+    const { method, fecha } = f.saldo;
+    const amount = round2(total - pagos.reduce((s, p) => s + p.amount, 0));
+    pagos.push({ method, amount, date: fecha, ...conFolio(method, `EMU-P-${f.folio.slice(-4)}`) });
+    // El índice `i` cuenta solo los pagos que no son anticipo (balancePaymentsOf).
+    movimientos.push(caja(`${f.id}__pay_0`, {
+      ...baseCaja(f.id, fecha), type: 'Entrada', amount, concept: `Pago de servicio #${f.folio}`, paymentMethod: method, origin: 'service',
+    }));
+    const fee = round2(amount * commissionRate(method));
+    if (fee > 0) {
+      movimientos.push(caja(`${f.id}__fee_0`, {
+        ...baseCaja(f.id, fecha), type: 'Salida', amount: fee, concept: `Comisión Terminal (${method}) - Servicio #${f.folio}`,
+        paymentMethod: method, origin: 'card_fee',
+      }));
+    }
+  }
+  const deposito = pagos.find((p) => p.kind === 'deposit');
+  const datos: Record<string, unknown> = {
+    folio: f.folio,
+    serviceLine: 'bodywork',
+    status: f.status,
+    customerName: f.vehiculo.ownerName,
+    customerPhone: '6180000000',
+    vehicleId: f.vehiculo.id,
+    vehicleIdentifier: ident(f.vehiculo),
+    vehicle: { id: f.vehiculo.id, make: f.vehiculo.make, model: f.vehiculo.model, year: f.vehiculo.year, licensePlate: f.vehiculo.licensePlate },
+    serviceAdvisorId: asesor.uid,
+    serviceAdvisorName: asesor.name,
+    technicianId: tecnico.uid,
+    technicianName: tecnico.name,
+    serviceItems: items,
+    totalCost: total,
+    payments: pagos,
+    ...(deposito ? { depositAmount: deposito.amount, depositPaidAt: deposito.date, depositByUid: asesor.uid, depositByName: asesor.name } : {}),
+    ...(f.saldo ? { cardCommission: paymentsCommission(pagos) } : {}),
+    notes: 'Orden sintética de carrocería (emulador).',
+    isPublic: true,
+    publicId: `emu-pub-${f.id.slice('emu-'.length)}`,
+    serviceDate: f.creada,
+    createdAt: f.creada,
+    ...meta,
+    ...f.extra,
+  };
+  if (f.cancelacion) {
+    const { cuando, motivo } = f.cancelacion;
+    const anticipo = depositCancellation(datos);
+    Object.assign(datos, {
+      previousStatus: datos.status,
+      status: 'Cancelado',
+      cancellationReason: motivo,
+      cancellationTimestamp: cuando,
+      cancelledByUid: asesor.uid,
+      cancelledByName: asesor.name,
+      ...(anticipo.retained > 0 ? { retainedDeposit: anticipo.retained } : {}),
+      ...(anticipo.refund ? { depositRefunded: true } : {}),
+    });
+    if (anticipo.refund) {
+      for (const original of movimientos.filter((m) => m.id === `${f.id}__deposit` || m.id === `${f.id}__deposit_fee`)) {
+        contraAsiento(original, motivo, cuando);
+      }
+    }
+  }
+  poner('serviceRecords', f.id, datos);
+  poner('publicServices', String(datos.publicId), { ...toPublicServiceData({ ...datos, id: f.id }), isPublic: true });
+}
+
+const pintura = (orderedAt: string | null, receivedAt: string | null) => ({ colorCode: 'Rojo 41V (sintético)', orderedAt, receivedAt });
+const citaValoracion = (cuando: string) => ({ valuationDateTime: cuando });
+const ingreso = (propuesto: string, cita: string, appointmentStatus: 'Sin Confirmar' | 'Confirmada') => ({
+  appointmentKind: 'intake', appointmentDateTime: cita, appointmentStatus, intakeProposedAt: propuesto,
+});
+/** Lo que escribe el guardado del editor al pasar a «En Taller» (etapa Recepción y promesa de 7 días hábiles desde ahí). */
+const alIngresar = (remote: Record<string, unknown>, cuando: string): Record<string, unknown> => ({
+  receptionDateTime: cuando,
+  ...bodyworkWriteExtras({ remote, writes: { status: 'En Taller' }, actor: actorAsesor, now: new Date(cuando), options: diasHabiles }),
+});
+function avanzarEtapas(log: unknown, pasos: Array<[BodyworkStageId, string]>) {
+  return pasos.reduce((acc, [etapa, cuando]) => appendStageLog(acc, etapa, actorTecnico, new Date(cuando)), log);
+}
+
+const [vA, vB, vC, vD, vE, vF, vG, vH, vI, vJ] = vehiculosCr;
+
+ordenCarroceria({
+  id: 'emu-cr-cotizacion', folio: 'EMU-0101', vehiculo: vA, status: 'Cotizacion', creada: iso(-1, '12:00'),
+  piezas: [{ panel: 'front_bumper', treatment: 'repair_paint' }, { panel: 'hood', treatment: 'repair_paint' }],
+  extra: { quoteDate: iso(-1, '12:00') },
+});
+
+const diaValoracion = habil(1);
+ordenCarroceria({
+  id: 'emu-cr-valoracion', folio: 'EMU-0102', vehiculo: vB, status: 'Agendado', creada: iso(-2, '16:00'),
+  piezas: [{ panel: 'front_door_left', treatment: 'repair_paint' }, { panel: 'front_fender_left', treatment: 'repair_paint' }],
+  extra: { appointmentKind: 'valuation', appointmentDateTime: iso(diaValoracion, '12:00'), appointmentStatus: 'Sin Confirmar' },
+});
+
+ordenCarroceria({
+  id: 'emu-cr-autorizado', folio: 'EMU-0103', vehiculo: vC, status: 'Autorizado', creada: iso(-5, '11:00'),
+  piezas: [{ panel: 'rear_door_right', treatment: 'repair_paint' }, { panel: 'mirror_right', treatment: 'replacement', precio: 1800, supplyStatus: 'pendiente' }],
+  anticipo: { method: 'Efectivo', fecha: iso(-3, '10:40') },
+  extra: { ...citaValoracion(iso(-3, '10:00')), paint: pintura(null, null) },
+});
+
+ordenCarroceria({
+  id: 'emu-cr-materiales', folio: 'EMU-0104', vehiculo: vD, status: 'Autorizado', creada: iso(-8, '11:00'),
+  piezas: [
+    { panel: 'rear_bumper', treatment: 'repair_paint' },
+    { panel: 'trunk_lid', treatment: 'repair_paint' },
+    { panel: 'quarter_panel_left', treatment: 'replacement', precio: 5200, supplyStatus: 'recibida' },
+  ],
+  anticipo: { method: 'Tarjeta', fecha: iso(-6, '10:30') },
+  extra: { ...citaValoracion(iso(-6, '10:00')), paint: pintura(iso(-6, '12:00'), iso(-1, '11:00')) },
+});
+
+const diaIngresoPropuesto = habil(2);
+ordenCarroceria({
+  id: 'emu-cr-ingreso-propuesto', folio: 'EMU-0105', vehiculo: vE, status: 'Agendado', creada: iso(-9, '11:00'),
+  piezas: [{ panel: 'hood', treatment: 'special_paint', precio: 3900 }, { panel: 'front_bumper', treatment: 'replacement', precio: 4500, supplyStatus: 'recibida' }],
+  anticipo: { method: 'Transferencia', fecha: iso(-7, '10:30') },
+  extra: { ...citaValoracion(iso(-7, '10:00')), paint: pintura(iso(-7, '12:00'), iso(-2, '11:00')), ...ingreso(iso(0, '09:30'), iso(diaIngresoPropuesto, '13:00'), 'Sin Confirmar') },
+});
+
+const diaIngresoConfirmado = habil(1);
+ordenCarroceria({
+  id: 'emu-cr-ingreso-confirmado', folio: 'EMU-0106', vehiculo: vF, status: 'Agendado', creada: iso(-10, '11:00'),
+  piezas: [{ panel: 'roof', treatment: 'repair_paint' }, { panel: 'rocker_left', treatment: 'repair_paint' }],
+  anticipo: { method: 'Efectivo', fecha: iso(-8, '10:30') },
+  extra: { ...citaValoracion(iso(-8, '10:00')), paint: pintura(iso(-8, '12:00'), iso(-3, '11:00')), ...ingreso(iso(-1, '12:00'), iso(diaIngresoConfirmado, '14:00'), 'Confirmada') },
+});
+
+const diaIngresoG = habil(-2, -1);
+const previoG = {
+  serviceLine: 'bodywork',
+  status: 'Agendado',
+  ...citaValoracion(iso(-11, '10:00')),
+  paint: pintura(iso(-11, '12:00'), iso(diaIngresoG - 2, '11:00')),
+  ...ingreso(iso(diaIngresoG - 2, '12:00'), iso(diaIngresoG, '09:00'), 'Confirmada'),
+};
+const ingresoG = alIngresar(previoG, iso(diaIngresoG, '09:00'));
+ordenCarroceria({
+  id: 'emu-cr-en-taller', folio: 'EMU-0107', vehiculo: vG, status: 'En Taller', creada: iso(-13, '11:00'),
+  piezas: [
+    { panel: 'front_fender_right', treatment: 'repair_paint' },
+    { panel: 'front_door_right', treatment: 'repair_paint' },
+    { panel: 'mirror_left', treatment: 'replacement', precio: 1500, supplyStatus: 'recibida' },
+  ],
+  anticipo: { method: 'Efectivo', fecha: iso(-11, '10:30') },
+  extra: {
+    ...previoG,
+    ...ingresoG,
+    status: 'En Taller',
+    bodyworkStage: 'straightening',
+    stageLog: avanzarEtapas(ingresoG.stageLog, [['appraisal', iso(diaIngresoG, '10:00')], ['disassembly', iso(diaIngresoG, '15:00')], ['straightening', iso(diaIngresoG + 1, '09:30')]]),
+  },
+});
+
+const diaIngresoH = habil(-7, -1);
+const previoH = {
+  serviceLine: 'bodywork',
+  status: 'Agendado',
+  ...citaValoracion(iso(-15, '10:00')),
+  paint: pintura(iso(-15, '12:00'), iso(diaIngresoH - 2, '11:00')),
+  ...ingreso(iso(diaIngresoH - 2, '12:00'), iso(diaIngresoH, '09:00'), 'Confirmada'),
+};
+const ingresoH = alIngresar(previoH, iso(diaIngresoH, '09:00'));
+const entregaH = iso(0, '13:00');
+const etapasH = avanzarEtapas(ingresoH.stageLog, [
+  ['appraisal', iso(diaIngresoH, '10:00')],
+  ['disassembly', iso(diaIngresoH + 1, '09:00')],
+  ['straightening', iso(diaIngresoH + 1, '15:00')],
+  ['preparation', iso(diaIngresoH + 2, '10:00')],
+  ['paint', iso(diaIngresoH + 3, '10:00')],
+  ['polish', iso(diaIngresoH + 4, '10:00')],
+  ['assembly', iso(diaIngresoH + 5, '10:00')],
+  ['wash', iso(-1, '17:00')],
+]);
+ordenCarroceria({
+  id: 'emu-cr-entregado', folio: 'EMU-0108', vehiculo: vH, status: 'Entregado', creada: iso(-17, '11:00'),
+  piezas: [{ panel: 'rear_bumper', treatment: 'repair_paint' }, { panel: 'quarter_panel_right', treatment: 'repair_paint' }],
+  anticipo: { method: 'Efectivo', fecha: iso(-15, '10:30') },
+  saldo: { method: 'Tarjeta', fecha: entregaH },
+  extra: {
+    ...previoH,
+    ...ingresoH,
+    ...deliveryStageExtras({ serviceLine: 'bodywork', bodyworkStage: 'wash', stageLog: etapasH }, actorAsesor, new Date(entregaH)),
+    status: 'Entregado',
+    deliveryDateTime: entregaH,
+    deliveredByUid: asesor.uid,
+    deliveredByName: asesor.name,
+    stockDiscounted: {},
+  },
+});
+
+ordenCarroceria({
+  id: 'emu-cr-cancelado-retenido', folio: 'EMU-0109', vehiculo: vI, status: 'Autorizado', creada: iso(-12, '11:00'),
+  piezas: [{ panel: 'hood', treatment: 'repair_paint' }, { panel: 'front_bumper', treatment: 'repair_paint' }],
+  anticipo: { method: 'Efectivo', fecha: iso(-10, '10:30') },
+  cancelacion: { cuando: iso(-1, '17:00'), motivo: 'El cliente se retiró con la pintura ya pedida (sintético)' },
+  extra: { ...citaValoracion(iso(-10, '10:00')), paint: pintura(iso(-8, '12:00'), null) },
+});
+
+ordenCarroceria({
+  id: 'emu-cr-cancelado-devuelto', folio: 'EMU-0110', vehiculo: vJ, status: 'Autorizado', creada: iso(-5, '11:00'),
+  piezas: [{ panel: 'trunk_lid', treatment: 'repair_paint' }],
+  anticipo: { method: 'Efectivo', fecha: iso(-4, '11:00') },
+  cancelacion: { cuando: iso(0, '10:00'), motivo: 'El cliente se retiró antes de pedir la pintura (sintético)' },
+  extra: { paint: pintura(null, null) },
+});
+
+// ── Copias públicas que ya no abren el portal: una por categoría de D34 ───────
+// Las borra `node scripts/limpiar-copias-publicas.ts --borrar-sin-acceso --aplicar`. Llevan un teléfono sintético
+// fuera de la lista blanca, como las copias viejas de producción.
+const copiaVieja = (extra: Record<string, unknown>) => ({ status: 'Entregado', customerName: 'Cliente Sintético Viejo', customerPhone: '6180000000', isPublic: true, ...extra });
+poner('publicServices', 'emu-pub-sin-orden', copiaVieja({ folio: 'EMU-0901' }));
+poner('publicServices', 'emu-pub-duplicada', copiaVieja({ serviceId: 'emu-cr-en-taller', folio: 'EMU-0107', status: 'Agendado' }));
+poner('publicServices', 'emu-cr-en-taller', copiaVieja({ serviceId: 'emu-cr-en-taller', folio: 'EMU-0107', status: 'Cotizacion' }));
+poner('publicServices', 'emu-pub-huerfana', copiaVieja({ serviceId: 'emu-cr-borrada', folio: 'EMU-0902' }));
+
 await lote.commit();
 
 // ── Resumen ───────────────────────────────────────────────────────────────────
 console.log(`Siembra lista en proyecto ${projectId} (hoy CDMX: ${hoy}).`);
 console.log(`Usuarios Auth: ${USUARIOS.map((u) => u.email).join(', ')} · contraseña: ${PASSWORD}`);
 for (const [coleccion, n] of Object.entries(conteos).sort()) console.log(`  ${coleccion}: ${n}`);
+console.log('Carrocería (portal /s/<enlace>): emu-pub-cr-cotizacion, -valoracion, -autorizado, -materiales, -ingreso-propuesto, -ingreso-confirmado, -en-taller, -entregado, -cancelado-retenido, -cancelado-devuelto.');

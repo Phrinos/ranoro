@@ -202,7 +202,7 @@ export async function saveTicketLayout(layout: TicketLayout, actor: WorkshopActo
   return refreshAfterSave({ ...previous, ...layout });
 }
 
-/** Días de cierre del taller (D8): los descuenta la fecha compromiso de las órdenes que se autoricen después. */
+/** Días de cierre del taller (D8): los descuenta la fecha compromiso de las órdenes que ingresen al taller después. */
 export async function saveWorkshopClosures(dates: readonly string[], actor: WorkshopActor): Promise<WorkshopConfig> {
   const previous = state.config;
   const closedDates = normalizeClosedDates([...dates]);

@@ -23,6 +23,7 @@ import "react-calendar/dist/Calendar.css";
 import { APPOINTMENT_SLOTS, isAppointmentDay, slotLabel } from "@/lib/appointment-slots";
 import { dayKeyFromPickerDate, formatDayKey, mxDayKey, mxDayStart, pickerDateFromDayKey } from "@/lib/date-mx";
 import { displayServiceFolio } from "@/lib/service-folio";
+import { APPOINTMENT_KIND_LABELS, appointmentKindOf } from "@/lib/bodywork-flow";
 import {
   agendaWindow,
   buildAgendaEntries,
@@ -573,6 +574,7 @@ function PageInner() {
                   <li key={s.id} className="flex items-center justify-between gap-3 py-1.5 text-sm">
                     <span className="min-w-0 truncate">
                       <strong>{displayServiceFolio(s)}</strong>
+                      {` · ${APPOINTMENT_KIND_LABELS[appointmentKindOf(s)]}`}
                       {typeof s.vehicleIdentifier === "string" && s.vehicleIdentifier ? ` · ${s.vehicleIdentifier}` : ""}
                     </span>
                     <Link href={`/servicios/${encodeURIComponent(s.id)}`} className="shrink-0 text-xs font-bold text-primary hover:underline">

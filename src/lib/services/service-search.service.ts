@@ -90,10 +90,14 @@ export function isOnMxDay(value: unknown, dayKey: string): boolean {
   return date !== null && mxDayKey(date) === dayKey;
 }
 
-/** Lista del día: en taller siempre; agendadas para ese día y entregadas ese día, en días de CDMX. */
+/**
+ * Lista del día: en taller y autorizadas (anticipo pagado, esperando pintura y piezas; sin fecha) siempre; agendadas
+ * para ese día y entregadas ese día, en días de CDMX.
+ */
 export function isActiveOnDay(service: ServiceRecord, dayKey: string): boolean {
   switch (service.status) {
     case 'En Taller':
+    case 'Autorizado':
       return true;
     case 'Agendado':
       return isOnMxDay(service.appointmentDateTime, dayKey);

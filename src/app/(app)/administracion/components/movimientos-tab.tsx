@@ -10,7 +10,7 @@ import {
 } from "@/lib/date-mx";
 import { buildMovementRows } from "@/lib/finance-reports";
 import { inventoryCostsFrom } from "@/lib/services/finance.service";
-import { combineMeta, useInventoryDocs, useRangeDocs } from "../hooks/use-finance-data";
+import { combineMeta, useInventoryDocs, useRangeDocs, useReportServices } from "../hooks/use-finance-data";
 import { ManualCashDialog } from "./dialogs/manual-cash-dialog";
 import { DetallesReporteContent, type PickerRange } from "./detalles-reporte-content";
 
@@ -36,7 +36,7 @@ export function MovimientosTab() {
     return mxDayKeysRange(fromKey, picker.to ? dayKeyFromPickerDate(picker.to) : fromKey);
   }, [picker]);
 
-  const services = useRangeDocs("serviceRecords", range);
+  const services = useReportServices(range);
   const sales = useRangeDocs("sales", range);
   const purchases = useRangeDocs("purchases", range);
   const cash = useRangeDocs("cashDrawerTransactions", range);

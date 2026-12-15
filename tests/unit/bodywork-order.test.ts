@@ -69,11 +69,14 @@ describe('bodyworkWriteExtras: etapa de la orden', () => {
   });
 });
 
-describe('bodyworkWriteExtras: fecha compromiso (D8)', () => {
-  it('se fija al pasar de Cotización a Agendado: 7 días hábiles sin domingos, festivos ni cierres', () => {
-    const remote = bodywork({ status: 'Cotizacion' });
-    const plain = bodyworkWriteExtras({ remote, writes: { status: 'Agendado' }, actor: ACTOR, now: FRIDAY_NOON });
-    expect(plain).toEqual({
+describe('bodyworkWriteExtras: fecha compromiso (D8, desde el ingreso)', () => {
+  const deposit = { payments: [{ kind: 'deposit', method: 'Efectivo', amount: 2000 }], depositAmount: 2000 };
+
+  it('se fija al ingresar (Autorizado → En Taller): 7 días hábiles sin domingos, festivos ni cierres', () => {
+    const remote = bodywork({ status: 'Autorizado', ...deposit });
+    const plain = bodyworkWriteExtras({ remote, writes: { status: 'En Taller' }, actor: ACTOR, now: FRIDAY_NOON });
+    expect(plain).toMatchObject({
+      bodyworkStage: 'reception',
       promiseStartedAt: FRIDAY_NOON.toISOString(),
       // sáb 19 (1), lun 21 (2) … jue 24 (5), vie 25 festivo, sáb 26 (6), lun 28 (7).
       promisedDeliveryDate: '2026-12-28',
@@ -82,41 +85,50 @@ describe('bodyworkWriteExtras: fecha compromiso (D8)', () => {
 
     const closed = bodyworkWriteExtras({
       remote,
-      writes: { status: 'Agendado' },
+      writes: { status: 'En Taller' },
       actor: ACTOR,
       now: FRIDAY_NOON,
       options: { closures: ['2026-12-24'] },
     });
     expect(closed.promisedDeliveryDate).toBe('2026-12-29');
-    expect(closed.bodyworkStage).toBeUndefined();
   });
 
-  it('de Cotización directo a En Taller: etapa inicial y promesa en el mismo guardado', () => {
-    const extras = bodyworkWriteExtras({ remote: bodywork(), writes: { status: 'En Taller' }, actor: ACTOR, now: FRIDAY_NOON });
-    expect(extras).toMatchObject({ bodyworkStage: 'reception', promisedDeliveryDate: '2026-12-28', promiseStartedAt: FRIDAY_NOON.toISOString() });
-  });
-
-  it('una orden nueva (sin documento) que se crea ya autorizada también la fija', () => {
-    const extras = bodyworkWriteExtras({ remote: null, writes: { serviceLine: 'bodywork', status: 'Agendado' }, actor: ACTOR, now: FRIDAY_NOON });
+  it('desde la cita de ingreso (Agendado → En Taller) también se fija en el día del ingreso', () => {
+    const remote = bodywork({ status: 'Agendado', appointmentKind: 'intake', appointmentDateTime: '2027-01-12T19:00:00.000Z', ...deposit });
+    const extras = bodyworkWriteExtras({ remote, writes: { status: 'En Taller' }, actor: ACTOR, now: FRIDAY_NOON });
     expect(extras.promisedDeliveryDate).toBe('2026-12-28');
+  });
+
+  it('agendar la valoración no fija promesa y marca la cita como de valoración', () => {
+    const extras = bodyworkWriteExtras({ remote: bodywork(), writes: { status: 'Agendado' }, actor: ACTOR, now: FRIDAY_NOON });
+    expect(extras).toEqual({ appointmentKind: 'valuation' });
+    const created = bodyworkWriteExtras({ remote: null, writes: { serviceLine: 'bodywork', status: 'Agendado' }, actor: ACTOR, now: FRIDAY_NOON });
+    expect(created).toEqual({ appointmentKind: 'valuation' });
+  });
+
+  it('reagendar (ya en Agendado) no fija promesa ni vuelve a marcar el tipo', () => {
+    const remote = bodywork({ status: 'Agendado', appointmentKind: 'valuation' });
+    const extras = bodyworkWriteExtras({ remote, writes: { status: 'Agendado' }, actor: ACTOR, now: FRIDAY_NOON });
+    expect(extras).toEqual({});
   });
 
   it('la promesa no cambia al volver a guardar', () => {
     const later = new Date('2027-01-08T18:00:00.000Z');
     const remote = bodywork({
-      status: 'Agendado',
+      status: 'En Taller',
+      ...deposit,
       promiseStartedAt: FRIDAY_NOON.toISOString(),
       promisedDeliveryDate: '2026-12-28',
       promisedBusinessDays: 7,
     });
-    for (const writes of [{ status: 'En Taller' }, { status: 'Agendado' }, { notes: 'otra nota' }, {}]) {
+    for (const writes of [{ status: 'En Taller' }, { notes: 'otra nota' }, {}]) {
       const extras = bodyworkWriteExtras({ remote, writes, actor: ACTOR, now: later, options: { closures: ['2027-01-09'] } });
       for (const field of PROMISE_FIELDS) expect(extras).not.toHaveProperty(field);
     }
   });
 
-  it('guardar sin cambiar el estado no fija promesa, aunque la orden ya esté autorizada y no tenga', () => {
-    const remote = bodywork({ status: 'Agendado' });
+  it('guardar sin cambiar el estado no fija promesa, aunque la orden ya esté En Taller y no tenga', () => {
+    const remote = bodywork({ status: 'En Taller', ...deposit });
     const extras = bodyworkWriteExtras({ remote, writes: { notes: 'x' }, actor: ACTOR, now: FRIDAY_NOON });
     for (const field of PROMISE_FIELDS) expect(extras).not.toHaveProperty(field);
   });

@@ -30,6 +30,7 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { FacebookIcon, InstagramIcon } from "@/components/shared/social-icons";
 import { BUSINESS, PROMO, formatPhoneDisplay, normalizePhone, toWaMe } from "@/lib/constants/business";
 import {
+  DEPOSIT_TERMS,
   MECHANICAL_INTAKE_CONDITIONS,
   WARRANTY_CONDITIONS,
   bodyworkIntakeConditions,
@@ -45,8 +46,16 @@ import {
   serviceLineOf,
   stageNumber,
 } from "@/lib/bodywork";
+import {
+  BODYWORK_PHASE_LABELS,
+  DEPOSIT_RATE,
+  bodyworkPhase,
+  depositAmountFor,
+  depositShown,
+  type BodyworkPhase,
+} from "@/lib/bodywork-flow";
 import { formatDayKey, formatMx, isDayKey, parseAnyDate } from "@/lib/date-mx";
-import { splitIva } from "@/lib/money";
+import { round2, splitIva } from "@/lib/money";
 import type {
   PublicPhotoReport,
   PublicWorkshop,
@@ -67,6 +76,32 @@ const formatInstant = (value: string | undefined, pattern: string): string | nul
   const date = parseAnyDate(value);
   return date ? formatMx(date, pattern) : null;
 };
+
+const DATE_LONG = "d 'de' MMMM 'de' yyyy";
+const DEPOSIT_PERCENT = `${Math.round(DEPOSIT_RATE * 100)} %`;
+
+// Impresión en carta, en blanco y negro. globals.css solo deja ver `.printable-content` al imprimir.
+const PRINT_SHEET =
+  "printable-content print:bg-white print:text-black print:**:text-black! print:**:bg-transparent! print:**:bg-none! print:**:shadow-none! print:**:border-neutral-300!";
+
+/** El total de la hoja: la suma de las partidas, o el total de la orden si no trae partidas. */
+const orderTotal = (service: PublicServiceView): number => {
+  const items = service.serviceItems ?? [];
+  return items.length > 0 ? items.reduce((acc, it) => acc + (it.sellingPrice ?? 0), 0) : service.totalCost ?? 0;
+};
+
+/**
+ * Fase de carrocería de la copia pública (D30–D33); null en mecánica. Una cita sin anticipo es de valoración: así la
+ * tratan las acciones del portal (cancelarla regresa a cotización), también las citas de antes del Corte 21.
+ */
+function publicPhase(service: PublicServiceView): BodyworkPhase | null {
+  const record = { ...service };
+  const phase = bodyworkPhase(record);
+  if (phase && service.status === "Agendado" && depositShown(record) <= 0) return "valuation";
+  return phase;
+}
+
+const isIntakePhase = (phase: BodyworkPhase | null): boolean => phase === "intake_proposed" || phase === "intake_confirmed";
 
 // next/image solo optimiza los dominios de next.config (Firebase Storage); con otro dominio lanza un error y tumbaría
 // todo el portal. Una foto o un logo de otro origen se pinta tal cual.
@@ -128,7 +163,7 @@ function ClientInfo({ service, showMechanical }: { service: PublicServiceView; s
   const mileage = showMechanical && typeof service.mileage === "number" ? service.mileage : null;
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+    <div className="grid grid-cols-1 md:grid-cols-2 print:grid-cols-2 gap-4">
       <div className="bg-white rounded-2xl p-5 shadow-xs border border-slate-100 flex items-start gap-4">
         <div className="bg-slate-50 p-3 rounded-full text-slate-400 shrink-0 border border-slate-100">
           <User className="w-6 h-6" aria-hidden />
@@ -171,7 +206,7 @@ type StatusCardInfo = {
   descClass: string;
 };
 
-function statusCardInfo(service: PublicServiceView, isBodywork: boolean): StatusCardInfo {
+function statusCardInfo(service: PublicServiceView, isBodywork: boolean, phase: BodyworkPhase | null): StatusCardInfo {
   const status = service.status ?? "";
   const appointment = formatInstant(service.appointmentDateTime, "EEEE dd 'de' MMMM 'de' yyyy 'a las' HH:mm 'hrs.'");
   const reception = formatInstant(service.receptionDateTime, "dd 'de' MMMM 'de' yyyy, HH:mm 'hrs.'");
@@ -189,13 +224,37 @@ function statusCardInfo(service: PublicServiceView, isBodywork: boolean): Status
   }
   if (status === "Agendado") {
     const confirmed = service.appointmentStatus === "Confirmada";
-    return {
-      title: confirmed ? "Cita confirmada" : "Cita por confirmar",
-      description: appointment ?? "Fecha y hora por confirmar",
-      badge: confirmed ? { text: "Confirmada", variant: "success" } : { text: "Pendiente", variant: "waiting" },
+    const tone = {
       cardClass: confirmed ? "bg-green-50 border-green-200" : "bg-yellow-50 border-yellow-200",
       titleClass: confirmed ? "text-green-800" : "text-yellow-800",
       descClass: confirmed ? "text-green-700" : "text-yellow-700",
+    };
+    if (isIntakePhase(phase)) {
+      return {
+        title: BODYWORK_PHASE_LABELS[confirmed ? "intake_confirmed" : "intake_proposed"],
+        description: appointment
+          ? `${confirmed ? "Fecha de ingreso" : "Fecha de ingreso propuesta"}: ${appointment}`
+          : "El taller te propondrá la fecha de ingreso.",
+        badge: confirmed ? { text: "Confirmado", variant: "success" } : { text: "Por confirmar", variant: "waiting" },
+        ...tone,
+      };
+    }
+    const kind = phase === "valuation" ? " de valoración" : "";
+    return {
+      title: confirmed ? `Cita${kind} confirmada` : `Cita${kind} por confirmar`,
+      description: appointment ?? "Fecha y hora por confirmar",
+      badge: confirmed ? { text: "Confirmada", variant: "success" } : { text: "Pendiente", variant: "waiting" },
+      ...tone,
+    };
+  }
+  if (status === "Autorizado" && isBodywork) {
+    return {
+      title: BODYWORK_PHASE_LABELS.authorized,
+      description: "Te propondremos aquí la fecha de ingreso de tu vehículo para que la confirmes.",
+      badge: { text: "Autorizada", variant: "success" },
+      cardClass: "bg-indigo-50 border-indigo-200",
+      titleClass: "text-indigo-800",
+      descClass: "text-indigo-700",
     };
   }
   if (status === "En Taller") {
@@ -241,7 +300,7 @@ function BodyworkProgress({ stageId }: { stageId: string }) {
         Etapa {current} de {total}: {stage.label}
       </p>
       <div
-        className="mt-2 h-2 w-full rounded-full bg-blue-100 overflow-hidden"
+        className="mt-2 h-2 w-full rounded-full bg-blue-100 overflow-hidden print:hidden"
         role="progressbar"
         aria-valuemin={1}
         aria-valuemax={total}
@@ -266,7 +325,7 @@ function BodyworkProgress({ stageId }: { stageId: string }) {
               {done ? (
                 <CheckCircle className="h-3.5 w-3.5 shrink-0 text-blue-600" aria-hidden />
               ) : (
-                <Circle className={cn("h-3.5 w-3.5 shrink-0", active ? "fill-blue-600 text-blue-600" : "")} aria-hidden />
+                <Circle className={cn("h-3.5 w-3.5 shrink-0", active ? "fill-blue-600 text-blue-600 print:fill-black" : "")} aria-hidden />
               )}
               {s.label}
             </li>
@@ -277,7 +336,7 @@ function BodyworkProgress({ stageId }: { stageId: string }) {
   );
 }
 
-/** Fecha compromiso (D8): queda fija al autorizar; el aviso repite los días hábiles con que se calculó. */
+/** Fecha compromiso (D8): se fija cuando el vehículo ingresa al taller; el aviso repite los días hábiles con que se calculó. */
 function PromiseNotice({ service }: { service: PublicServiceView }) {
   if (!isDayKey(service.promisedDeliveryDate)) return null;
   const days = service.promisedBusinessDays ?? PROMO.maxBusinessDays;
@@ -287,7 +346,48 @@ function PromiseNotice({ service }: { service: PublicServiceView }) {
       <p className="mt-0.5 text-base font-bold text-slate-800 first-letter:uppercase">
         {formatDayKey(service.promisedDeliveryDate, "EEEE d 'de' MMMM 'de' yyyy")}
       </p>
-      <p className="mt-0.5 text-xs text-slate-500">Entrega en {days} días hábiles o menos desde tu autorización.</p>
+      <p className="mt-0.5 text-xs text-slate-500">{days} días hábiles desde el ingreso de tu vehículo.</p>
+    </div>
+  );
+}
+
+/** Anticipo y saldo de una orden autorizada que aún no ingresa (D30), con la regla de devolución (D31). */
+function DepositNotice({ service }: { service: PublicServiceView }) {
+  const deposit = depositShown({ ...service });
+  if (deposit <= 0) return null;
+  const paidAt = formatInstant(service.depositPaidAt, DATE_LONG);
+  return (
+    <div className="mt-5 rounded-xl border border-slate-200 bg-white/80 px-4 py-3 text-left">
+      <dl className="space-y-1 text-sm">
+        <div className="flex flex-wrap justify-between gap-x-4">
+          <dt className="text-slate-600">Anticipo recibido</dt>
+          <dd className="font-bold text-slate-800">
+            {formatCurrency(deposit)}
+            {paidAt && <span className="font-medium text-slate-500"> ({paidAt})</span>}
+          </dd>
+        </div>
+        <div className="flex flex-wrap justify-between gap-x-4">
+          <dt className="text-slate-600">Saldo al entregar</dt>
+          <dd className="font-bold text-slate-800">{formatCurrency(round2(orderTotal(service) - deposit))}</dd>
+        </div>
+      </dl>
+      <p className="mt-2 text-xs text-slate-500 leading-relaxed">{DEPOSIT_TERMS.short}</p>
+    </div>
+  );
+}
+
+/** Cotización y valoración de carrocería: lo que se deja de anticipo en la valoración (D30), estimado sobre el total. */
+function DepositEstimate({ service }: { service: PublicServiceView }) {
+  const estimate = depositAmountFor(orderTotal(service));
+  return (
+    <div className="mt-5 rounded-xl border border-slate-200 bg-white/80 px-4 py-3 text-left">
+      <p className="text-sm font-semibold text-slate-800">Revisamos color y piezas; se deja anticipo del {DEPOSIT_PERCENT}.</p>
+      {estimate > 0 && (
+        <p className="mt-1 text-sm text-slate-600">
+          Anticipo estimado: <span className="font-bold text-slate-800">{formatCurrency(estimate)}</span>
+        </p>
+      )}
+      <p className="mt-2 text-xs text-slate-500 leading-relaxed">{DEPOSIT_TERMS.short}</p>
     </div>
   );
 }
@@ -295,30 +395,38 @@ function PromiseNotice({ service }: { service: PublicServiceView }) {
 function StatusCard({
   service,
   isBodywork,
+  phase,
   showMechanical,
   isBusy,
   onConfirmClick,
   onCancelAppointment,
+  onScheduleClick,
 }: {
   service: PublicServiceView;
   isBodywork: boolean;
+  phase: BodyworkPhase | null;
   showMechanical: boolean;
   isBusy: boolean;
   onConfirmClick?: () => void;
   onCancelAppointment?: () => void;
+  onScheduleClick?: () => void;
 }) {
-  const info = statusCardInfo(service, isBodywork);
+  const info = statusCardInfo(service, isBodywork, phase);
   const status = service.status ?? "";
   const isScheduled = status === "Agendado" && service.appointmentStatus !== "Cancelada";
   const isPending = isScheduled && service.appointmentStatus !== "Confirmada";
+  const isIntake = isIntakePhase(phase);
+  // D32: la fecha de ingreso la propone el taller; el cliente solo mueve su cita de valoración.
+  const onReschedule = isScheduled && phase === "valuation" ? onScheduleClick : undefined;
   const stageId = isBodywork && status === "En Taller" ? service.bodyworkStage ?? legacyStageFor(status, service.subStatus) : null;
-  const showPromise = status === "Agendado" || status === "En Taller";
+  const showPromise = status === "En Taller" || status === "Entregado";
+  const showDeposit = status === "Autorizado" || (isScheduled && isIntake);
   const nextServiceDate = showMechanical && status === "Entregado" ? formatInstant(service.nextServiceInfo?.date, "dd 'de' MMMM 'de' yyyy") : null;
   const nextServiceMileage = service.nextServiceInfo?.mileage;
 
   return (
     <>
-      <div className={cn("rounded-2xl p-6 md:p-8 text-center shadow-xs border overflow-hidden relative", info.cardClass)}>
+      <div className={cn("rounded-2xl p-6 md:p-8 text-center shadow-xs border overflow-hidden relative print:break-inside-avoid", info.cardClass)}>
         <h2 className={cn("text-sm md:text-base font-black tracking-widest uppercase mb-1", info.titleClass)}>{info.title}</h2>
         {info.description && (
           <p className={cn("font-medium text-sm md:text-base first-letter:uppercase", info.descClass)}>{info.description}</p>
@@ -332,24 +440,48 @@ function StatusCard({
         )}
         {stageId && <BodyworkProgress stageId={stageId} />}
         {showPromise && <PromiseNotice service={service} />}
+        {isBodywork && showDeposit && <DepositNotice service={service} />}
+        {isScheduled && phase === "valuation" && <DepositEstimate service={service} />}
       </div>
-      {isScheduled && (onCancelAppointment || (isPending && onConfirmClick)) && (
-        <div className="flex justify-center items-center gap-4 flex-wrap mt-6">
-          {onCancelAppointment && (
-            <ConfirmDialog
-              triggerButton={
-                <Button variant="destructive" disabled={isBusy}>
-                  <Ban className="mr-2 h-4 w-4" aria-hidden />
-                  Cancelar cita
-                </Button>
-              }
-              title="¿Cancelar tu cita?"
-              description="Tu orden vuelve a cotización y se retira la fecha compromiso. Puedes agendar otra cita cuando quieras."
-              confirmText="Sí, cancelar cita"
-              cancelText="No, conservarla"
-              onConfirm={onCancelAppointment}
-              isLoading={isBusy}
-            />
+      {isScheduled && (onCancelAppointment || onReschedule || (isPending && onConfirmClick)) && (
+        <div className="flex justify-center items-center gap-4 flex-wrap mt-6 print:hidden">
+          {onCancelAppointment &&
+            (isIntake ? (
+              <ConfirmDialog
+                triggerButton={
+                  <Button variant="destructive" disabled={isBusy}>
+                    <Ban className="mr-2 h-4 w-4" aria-hidden />
+                    Rechazar esta fecha
+                  </Button>
+                }
+                title="¿Rechazar esta fecha de ingreso?"
+                description="El taller te propondrá otra fecha de ingreso. Tu orden sigue autorizada y tu anticipo se conserva."
+                confirmText="Sí, rechazar fecha"
+                cancelText="No, conservarla"
+                onConfirm={onCancelAppointment}
+                isLoading={isBusy}
+              />
+            ) : (
+              <ConfirmDialog
+                triggerButton={
+                  <Button variant="destructive" disabled={isBusy}>
+                    <Ban className="mr-2 h-4 w-4" aria-hidden />
+                    Cancelar cita
+                  </Button>
+                }
+                title="¿Cancelar tu cita?"
+                description="Tu orden vuelve a cotización. Puedes agendar otra cita cuando quieras."
+                confirmText="Sí, cancelar cita"
+                cancelText="No, conservarla"
+                onConfirm={onCancelAppointment}
+                isLoading={isBusy}
+              />
+            ))}
+          {onReschedule && (
+            <Button variant="outline" onClick={onReschedule} disabled={isBusy}>
+              <CalendarDays className="mr-2 h-4 w-4" aria-hidden />
+              Cambiar fecha
+            </Button>
           )}
           {isPending && onConfirmClick && (
             <Button onClick={onConfirmClick} size="lg" disabled={isBusy} className="bg-green-600 hover:bg-green-700">
@@ -358,7 +490,7 @@ function StatusCard({
               ) : (
                 <CheckCircle className="mr-2 h-5 w-5" aria-hidden />
               )}
-              Confirmar mi cita
+              {isIntake ? "Confirmar ingreso" : "Confirmar mi cita"}
             </Button>
           )}
         </div>
@@ -388,8 +520,8 @@ function SheetFooter({ service, workshop }: { service: PublicServiceView; worksh
   const linkClass = "p-2 rounded-full text-slate-600 hover:bg-muted hover:text-slate-900";
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-3xl shadow-xs border border-slate-100">
-        <div className="p-6 md:p-8 grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
+      <div className="bg-white rounded-3xl shadow-xs border border-slate-100 print:break-inside-avoid">
+        <div className="p-6 md:p-8 grid grid-cols-1 md:grid-cols-2 print:grid-cols-2 gap-8 items-center">
           <div className="flex flex-col items-center text-center">
             {service.serviceAdvisorSignatureDataUrl && (
               <div className="relative w-40 h-16 shrink-0">
@@ -422,7 +554,7 @@ function SheetFooter({ service, workshop }: { service: PublicServiceView; worksh
               <span className="block">{BUSINESS.hours.text}</span>
             </address>
             {whatsappUrl && (
-              <Button asChild variant="outline" className="mt-3 bg-white text-slate-700 hover:bg-slate-50 border-slate-200 rounded-full shadow-xs">
+              <Button asChild variant="outline" className="mt-3 bg-white text-slate-700 hover:bg-slate-50 border-slate-200 rounded-full shadow-xs print:hidden">
                 <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
                   <MessageCircle className="h-5 w-5 mr-2 text-green-600" aria-hidden />
                   Contactar al asesor
@@ -432,7 +564,7 @@ function SheetFooter({ service, workshop }: { service: PublicServiceView; worksh
           </div>
         </div>
       </div>
-      <div className="bg-white rounded-3xl shadow-xs border border-slate-100">
+      <div className="bg-white rounded-3xl shadow-xs border border-slate-100 print:hidden">
         <div className="p-6 flex flex-col sm:flex-row justify-between items-center gap-4">
           <div className="flex items-center gap-2">
             <a href={workshopMapsUrl(workshop)} target="_blank" rel="noopener noreferrer" className={linkClass} aria-label="Ubicación del taller en Google Maps">
@@ -485,7 +617,7 @@ const SIGNATURE_CARD_COPY: Record<SignatureType, { title: string; body: string; 
 function SignatureActionCard({ type, onSignClick, disabled }: { type: SignatureType; onSignClick: () => void; disabled: boolean }) {
   const copy = SIGNATURE_CARD_COPY[type];
   return (
-    <div className="bg-linear-to-r from-red-600 to-red-500 rounded-2xl shadow-md border-0 overflow-hidden mb-8 relative">
+    <div className="bg-linear-to-r from-red-600 to-red-500 rounded-2xl shadow-md border-0 overflow-hidden mb-8 relative print:hidden">
       <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none">
         <Signature className="w-32 h-32 text-white transform rotate-12" aria-hidden />
       </div>
@@ -505,6 +637,35 @@ function SignatureActionCard({ type, onSignClick, disabled }: { type: SignatureT
           {copy.action}
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** Cotización de carrocería: el cliente agenda su valoración (D33); ahí se revisan color y piezas y deja el anticipo. */
+function QuoteInvitation({
+  service,
+  isBusy,
+  onScheduleClick,
+}: {
+  service: PublicServiceView;
+  isBusy: boolean;
+  onScheduleClick?: () => void;
+}) {
+  return (
+    <div className="bg-white rounded-2xl p-6 md:p-8 shadow-xs border border-slate-100 text-center print:break-inside-avoid">
+      <h3 className="font-black text-lg text-slate-800">Agenda tu cita de valoración</h3>
+      <DepositEstimate service={service} />
+      {onScheduleClick && (
+        <Button
+          onClick={onScheduleClick}
+          disabled={isBusy}
+          size="lg"
+          className="mt-6 bg-red-600 hover:bg-red-700 text-white rounded-full px-8 shadow-md print:hidden"
+        >
+          <CalendarDays className="mr-2 h-5 w-5" aria-hidden />
+          Agendar valoración
+        </Button>
+      )}
     </div>
   );
 }
@@ -533,6 +694,7 @@ export function ServiceSheetContent({
 }: ServiceSheetContentProps) {
   const [activeTab, setActiveTab] = useState("order");
   const isBodywork = serviceLineOf(service) === "bodywork";
+  const phase = publicPhase(service);
   // D13: kilometraje, revisión de seguridad y próximo servicio son de mecánica.
   const showMechanical = workshop.features.mecanica && !isBodywork;
 
@@ -579,7 +741,7 @@ export function ServiceSheetContent({
   }, [service, workshop, isBodywork, onSignClick, isBusy, onShowTicketClick, showMechanical]);
 
   return (
-    <div className="space-y-6">
+    <div className={cn("space-y-6", PRINT_SHEET)}>
       {pendingSignature && onSignClick && (
         <SignatureActionCard type={pendingSignature} disabled={isBusy} onSignClick={() => onSignClick(pendingSignature)} />
       )}
@@ -588,13 +750,16 @@ export function ServiceSheetContent({
       <StatusCard
         service={service}
         isBodywork={isBodywork}
+        phase={phase}
         showMechanical={showMechanical}
         isBusy={isBusy}
         onConfirmClick={onConfirmClick}
         onCancelAppointment={onCancelAppointment}
+        onScheduleClick={onScheduleClick}
       />
-      {status === "Cotizacion" && onScheduleClick && (
-        <div className="text-center mt-6">
+      {status === "Cotizacion" && isBodywork && <QuoteInvitation service={service} isBusy={isBusy} onScheduleClick={onScheduleClick} />}
+      {status === "Cotizacion" && !isBodywork && onScheduleClick && (
+        <div className="text-center mt-6 print:hidden">
           <Button onClick={onScheduleClick} disabled={isBusy} size="lg" className="bg-red-600 hover:bg-red-700 text-white rounded-full px-8 shadow-md">
             <CalendarDays className="mr-2 h-5 w-5" aria-hidden />
             Agendar cita
@@ -605,7 +770,7 @@ export function ServiceSheetContent({
       <div className="mt-10 overflow-visible">
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
           {tabs.length > 1 && (
-            <div className="flex justify-center mb-8">
+            <div className="flex justify-center mb-8 print:hidden">
               <TabsList className="bg-slate-200/50 p-1.5 rounded-full inline-flex max-w-full overflow-x-auto scrollbar-hide shadow-inner border border-slate-200/50">
                 {tabs.map((tab) => (
                   <TabsTrigger
@@ -672,15 +837,18 @@ function SignatureBox({
   disabled: boolean;
 }) {
   return (
-    <div className="mt-8 text-center bg-slate-50 rounded-2xl p-6 border border-slate-100">
+    <div className="mt-8 text-center bg-slate-50 rounded-2xl p-6 border border-slate-100 print:break-inside-avoid">
       <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-3">{label}</p>
       <div className="flex items-center justify-center min-h-[80px]">
         {signature ? (
           <Image src={normalizeDataUrl(signature)} alt={alt} width={180} height={90} style={{ objectFit: "contain" }} unoptimized />
         ) : onSign ? (
-          <Button onClick={onSign} disabled={disabled} className="bg-primary hover:bg-primary/90 text-white shadow-xs rounded-xl font-medium px-8">
-            {action}
-          </Button>
+          <>
+            <Button onClick={onSign} disabled={disabled} className="bg-primary hover:bg-primary/90 text-white shadow-xs rounded-xl font-medium px-8 print:hidden">
+              {action}
+            </Button>
+            <p className="hidden print:block text-sm font-medium text-slate-400">Firma pendiente</p>
+          </>
         ) : (
           <p className="text-sm font-medium text-slate-400">Firma pendiente</p>
         )}
@@ -709,10 +877,12 @@ function ServiceOrderTab({
   const hasPromo = items.some((item) => item.promoApplied);
 
   const { subTotal, taxAmount, totalCost } = useMemo(() => {
-    const total = items.length > 0 ? items.reduce((acc, it) => acc + (it.sellingPrice ?? 0), 0) : service.totalCost ?? 0;
+    const total = orderTotal(service);
     const { net, iva } = splitIva(total);
     return { subTotal: net, taxAmount: iva, totalCost: total };
-  }, [items, service.totalCost]);
+  }, [service]);
+  const deposit = depositShown({ ...service });
+  const depositDate = formatInstant(service.depositPaidAt, DATE_LONG);
 
   const status = service.status ?? "";
   const showReceptionCard = status === "En Taller" || status === "Entregado";
@@ -722,7 +892,7 @@ function ServiceOrderTab({
   return (
     <div className="space-y-6">
       <div className="bg-white rounded-3xl shadow-xs border border-slate-100 overflow-hidden">
-        <div className="bg-slate-50 border-b border-slate-100 px-6 py-5 flex items-center justify-between">
+        <div className="bg-slate-50 border-b border-slate-100 px-6 py-5 flex items-center justify-between print:break-after-avoid">
           <h3 className="font-bold text-slate-800 flex items-center gap-2">
             <Receipt className="w-5 h-5 text-slate-400" aria-hidden />
             {isBodywork ? "Desglose por pieza" : "Desglose de trabajos"}
@@ -738,7 +908,7 @@ function ServiceOrderTab({
               const price = item.sellingPrice ?? 0;
               const showListPrice = typeof item.listPrice === "number" && item.listPrice > price;
               return (
-                <li key={item.id ?? index} className="p-6 flex flex-col sm:flex-row justify-between items-start gap-4">
+                <li key={item.id ?? index} className="p-6 flex flex-col sm:flex-row print:flex-row justify-between items-start gap-4 print:break-inside-avoid">
                   <div className="flex-1">
                     <p className="font-bold text-slate-800">{title}</p>
                     {detail && <p className="text-sm text-slate-500 mt-0.5">{detail}</p>}
@@ -774,9 +944,9 @@ function ServiceOrderTab({
             Promoción: {formatCurrency(PROMO.pricePerPanelMXN)} por {PROMO.unit}, IVA incluido. {PROMO.conditions.join(" ")}
           </p>
         )}
-        <div className="bg-slate-50 px-6 py-5 border-t border-slate-100 flex flex-col md:flex-row justify-between items-end md:items-center gap-6">
-          <div className="flex-1 w-full md:w-auto">
-            <div className="space-y-1.5 text-sm w-full md:max-w-xs ml-auto md:ml-0">
+        <div className="bg-slate-50 px-6 py-5 border-t border-slate-100 flex flex-col md:flex-row print:flex-row justify-between items-end md:items-center print:items-center gap-6">
+          <div className="flex-1 w-full md:w-auto print:w-auto">
+            <div className="space-y-1.5 text-sm w-full md:max-w-xs print:max-w-xs ml-auto md:ml-0 print:ml-0">
               <div className="flex justify-between items-center text-slate-500">
                 <span>Subtotal:</span>
                 <span className="font-semibold text-slate-700">{formatCurrency(subTotal)}</span>
@@ -787,13 +957,26 @@ function ServiceOrderTab({
               </div>
             </div>
           </div>
-          <div className="text-right border-t border-slate-200 md:border-t-0 md:border-l md:pl-6 pt-4 md:pt-0 w-full md:w-auto flex flex-col items-end">
+          <div className="text-right border-t border-slate-200 md:border-t-0 md:border-l md:pl-6 pt-4 md:pt-0 w-full md:w-auto print:border-t-0 print:border-l print:pl-6 print:pt-0 print:w-auto flex flex-col items-end">
             <span className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Total</span>
             <span className="font-black text-3xl text-red-600 leading-none">{formatCurrency(totalCost)}</span>
           </div>
         </div>
+        {/* En una cancelada no se muestra: la copia pública no sabe si el anticipo se devolvió o se retuvo (D31). */}
+        {deposit > 0 && status !== "Cancelado" && (
+          <dl className="bg-white px-6 py-4 border-t border-slate-100 space-y-1.5 text-sm print:break-inside-avoid">
+            <div className="flex justify-between gap-4 text-slate-600">
+              <dt>Anticipo recibido{depositDate ? ` (${depositDate})` : ""}</dt>
+              <dd className="font-semibold text-slate-700 whitespace-nowrap">{formatCurrency(deposit)}</dd>
+            </div>
+            <div className="flex justify-between gap-4 font-bold text-slate-800">
+              <dt>{isDelivered ? "Saldo" : "Saldo al entregar"}</dt>
+              <dd className="whitespace-nowrap">{formatCurrency(round2(totalCost - deposit))}</dd>
+            </div>
+          </dl>
+        )}
         {isDelivered && (onShowTicketClick || workshop.features.facturacion) && (
-          <div className="bg-white border-t border-slate-100 px-6 py-8 md:px-8">
+          <div className="bg-white border-t border-slate-100 px-6 py-8 md:px-8 print:hidden">
             <div className="flex flex-col md:flex-row items-center justify-between gap-6">
               <div className="flex-1 text-center md:text-left">
                 <h4 className="font-bold text-lg text-slate-800 flex items-center justify-center md:justify-start gap-2 mb-1">
@@ -867,7 +1050,9 @@ function ServiceOrderTab({
               <ReceptionDetails service={service} />
               <div className="border-t border-slate-100 pt-6">
                 <h4 className="font-semibold text-slate-700 mb-2">Condiciones de ingreso</h4>
-                <LegalList conditions={isBodywork ? bodyworkIntakeConditions({ promo: hasPromo }) : MECHANICAL_INTAKE_CONDITIONS} />
+                <LegalList
+                  conditions={isBodywork ? bodyworkIntakeConditions({ promo: hasPromo, deposit: deposit > 0 }) : MECHANICAL_INTAKE_CONDITIONS}
+                />
                 <SignatureBox
                   label="Firma de autorización (recepción)"
                   signature={service.customerSignatureReception}
@@ -935,7 +1120,7 @@ function ReceptionDetails({ service }: { service: PublicServiceView }) {
       {fuel && (
         <div>
           <h4 className="font-semibold">Nivel de combustible</h4>
-          <div className="h-2 w-full bg-gray-200 rounded-full overflow-hidden border border-gray-300 mt-2">
+          <div className="h-2 w-full bg-gray-200 rounded-full overflow-hidden border border-gray-300 mt-2 print:hidden">
             <div className={cn("h-full transition-all", fuelColor)} style={{ width: `${fuelPercentage}%` }} />
           </div>
           <p className="text-center text-xs mt-1">{fuel.label}</p>

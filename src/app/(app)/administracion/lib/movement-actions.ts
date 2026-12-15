@@ -26,13 +26,15 @@ export interface MovementAction {
 }
 
 export function movementActionFor(row: MovementRow): MovementAction | null {
+  // El anticipo retenido es de una orden que ya está cancelada (D31): no hay nada que revertir desde aquí.
+  if (row.retainedDeposit) return null;
   switch (row.kind) {
     case "Servicio":
       return {
         kind: "cancel-service",
         label: "Cancelar orden",
         title: "Cancelar orden entregada",
-        description: "La orden pasa a Cancelado con el motivo y el stock de insumos regresa al inventario. Sus cobros no se borran: se registra hoy un contra-asiento por cada uno.",
+        description: "La orden pasa a Cancelado con el motivo y el stock de insumos regresa al inventario. Sus cobros no se borran: se registra hoy un contra-asiento por cada uno. Si tuvo anticipo, se devuelve solo si la pintura no se había pedido; si ya se pidió, el taller lo retiene.",
         confirm: "Cancelar orden",
         permissions: ["finances:delete_entries", "services:delete"],
       };

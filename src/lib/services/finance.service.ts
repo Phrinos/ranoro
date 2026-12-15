@@ -62,6 +62,13 @@ const onRange = (
   onChange: (docs: DocWithId[], meta: LiveMeta) => void,
 ): (() => void) => subscribeDateRange(collectionName, RANGE_FIELD[collectionName], range, onChange);
 
+/**
+ * Órdenes canceladas en el rango (por `cancellationTimestamp`): el anticipo que el taller retuvo al cancelar (D31) es
+ * ingreso del día de la cancelación y esas órdenes no tienen fecha de entrega. Se unen a las de `onRange` por id.
+ */
+const onCancelledServicesInRange = (range: DateRange, onChange: (docs: DocWithId[], meta: LiveMeta) => void): (() => void) =>
+  subscribeDateRange('serviceRecords', 'cancellationTimestamp', range, onChange);
+
 const onCollection = (collectionName: 'users' | 'inventoryItems' | 'fixedMonthlyExpenses', onChange: (docs: DocWithId[], meta: LiveMeta) => void) =>
   onSnapshot(
     collection(db, collectionName),
@@ -306,6 +313,7 @@ const deleteFixedExpense = async (expense: FixedExpense, actor: FinanceActor | n
 
 export const financeService = {
   onRange,
+  onCancelledServicesInRange,
   onUsers: (onChange: (docs: DocWithId[], meta: LiveMeta) => void) => onCollection('users', onChange),
   onInventory: (onChange: (docs: DocWithId[], meta: LiveMeta) => void) => onCollection('inventoryItems', onChange),
   onDailyCut,

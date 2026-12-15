@@ -15,6 +15,8 @@ import {
   runTransaction,
   deleteField,
   type DocumentReference,
+  type DocumentSnapshot,
+  type Transaction,
 } from 'firebase/firestore';
 import { db } from '../firebaseClient';
 import type { Payment, ServiceRecord, User } from '@/types';
@@ -47,7 +49,7 @@ import { bodyworkWriteExtras, deliveryStageExtras, type StageActor } from '../bo
 import { serviceLineOf } from '../bodywork';
 import { formatDayKey } from '../date-mx';
 import {
-  AUTHORIZED_STATUSES,
+  INTAKE_STATUS,
   PromiseError,
   computeServicePromise,
   hasPromise,
@@ -56,6 +58,26 @@ import {
 } from '../service-promise';
 import { loadWorkshopConfig } from '../workshop/client';
 import { stalePublicFields, toPublicServiceData } from '../public-service';
+import { checkAppointmentInstant } from '../appointment-slots';
+import { needsPaymentFolio } from '../pos/sale-math';
+import {
+  APPOINTMENT_FIELDS,
+  APPOINTMENT_KIND_LABELS,
+  appointmentKindOf,
+  balancePaymentsOf,
+  depositAmountFor,
+  depositCancellation,
+  depositPaid,
+  depositPaymentsOf,
+  hasDeposit,
+  intakeBlockers,
+  isBodyworkOrder,
+  isDepositPaymentMethod,
+  paintOf,
+  type DepositCancellation,
+  type DepositPaymentMethod,
+  type PaintSupply,
+} from '../bodywork-flow';
 
 const toNumber = (v: any): number =>
   typeof v === 'number'
@@ -163,7 +185,7 @@ const onActiveServicesUpdate = (callback: (services: ServiceRecord[]) => void, o
   // The 'in' operator handles up to 10 equalities.
   const q = query(
     collection(db, 'serviceRecords'),
-    where('status', 'in', ['Agendado', 'En Taller', 'Cotizacion']),
+    where('status', 'in', ['Agendado', 'Autorizado', 'En Taller', 'Cotizacion']),
     orderBy('serviceDate', 'desc')
   );
   return onSnapshot(q, (snapshot) => {
@@ -297,8 +319,8 @@ const saveService = async ({ values, base, mode, actor = null }: SaveServiceInpu
     // folioPending: el folio RNR lo asigna el servidor después de crear (assignServiceFolioAction); la marca permite
     // reintentarlo y distingue una orden nueva de una vieja sin folio, que no se toca (D27).
     if (created) Object.assign(docWrite, { id: serviceId, status: merged.status, createdAt: serverTimestamp(), folioPending: true });
-    // Carrocería: bitácora de etapas y fecha compromiso al autorizar; nunca salen del formulario (la promesa no cambia
-    // al volver a guardar).
+    // Carrocería: bitácora de etapas y fecha compromiso al ingresar al taller; nunca salen del formulario (la promesa no
+    // cambia al volver a guardar).
     const extras = bodyworkWriteExtras({ remote: remoteRaw, writes: plan.writes, actor, now: new Date(), options: { closures } });
     Object.assign(docWrite, extras);
     if (extras.bodyworkStage !== undefined && plan.writes.bodyworkStage === undefined && !plan.pulls.includes('bodyworkStage')) {
@@ -394,7 +416,9 @@ export type ServiceOrderErrorCode =
   | 'NOT_DELIVERABLE'
   | 'TOTAL_MISMATCH'
   | 'INVOICED'
-  | 'NOT_DELETABLE';
+  | 'NOT_DELETABLE'
+  | 'ALREADY_DEPOSITED'
+  | 'NOT_READY';
 
 export class ServiceOrderError extends Error {
   constructor(readonly code: ServiceOrderErrorCode, message: string) {
@@ -411,6 +435,9 @@ function requireActor(actor: CashActor | null | undefined): CashActor {
 /** Ids fijos de los movimientos de caja de un cobro: el pago `i` y su comisión de terminal. */
 export const servicePaymentCashId = (serviceId: string, index: number) => `${serviceId}__pay_${index}`;
 export const serviceFeeCashId = (serviceId: string, index: number) => `${serviceId}__fee_${index}`;
+/** Ids fijos del anticipo (D30): uno por orden, así un reintento o un doble clic no lo cobran dos veces. */
+export const serviceDepositCashId = (serviceId: string) => `${serviceId}__deposit`;
+export const serviceDepositFeeCashId = (serviceId: string) => `${serviceId}__deposit_fee`;
 
 /** Insumos de inventario de las partidas, sumados por artículo (los repetidos no se pisan). */
 export function aggregateServiceSupplies(serviceItems: unknown): Record<string, number> {
@@ -462,8 +489,10 @@ function normalizePayments(raw: CompleteServiceInput['payments'], date: string):
 
 /**
  * «Entregar y Cobrar» (SRV-04, FIN-V01). En una transacción relee la orden y aborta si ya está entregada, cancelada o
- * es cotización, o si los pagos no suman su total; si no, la entrega, descuenta el stock una sola vez (y guarda cuánto en
- * `stockDiscounted` para devolverlo igual al cancelar) y registra los cobros y comisiones en caja con ids fijos. Dos
+ * es cotización (en carrocería, si no está «En Taller»), o si los pagos no suman lo que falta por cobrar: el total menos
+ * el anticipo (D30). Si no, la entrega, descuenta el stock una sola vez (y guarda cuánto en `stockDiscounted` para
+ * devolverlo igual al cancelar) y registra los cobros y comisiones en caja con ids fijos. El anticipo y su comisión ya
+ * entraron a caja el día que se cobraron: aquí no se repiten, y `payments` queda con el anticipo más el cobro final. Dos
  * cobros a la vez: el segundo vuelve a leer la orden ya entregada y falla con ALREADY_DELIVERED. Una orden reabierta
  * que ya se cobró o canceló (marcas en la orden o ids de caja ocupados) falla con ALREADY_CHARGED.
  */
@@ -485,6 +514,9 @@ const completeService = async (input: CompleteServiceInput): Promise<CompleteSer
     if (data.status === 'Cotizacion' || !isNonEmptyString(data.status)) {
       throw new ServiceOrderError('NOT_DELIVERABLE', 'Una cotización no se entrega: pásala a «En Taller» y guarda.');
     }
+    if (isBodyworkOrder(data) && data.status !== INTAKE_STATUS) {
+      throw new ServiceOrderError('NOT_DELIVERABLE', 'Una orden de carrocería se entrega desde «En Taller»: registra primero su ingreso.');
+    }
 
     // D25: un movimiento de caja nunca se reescribe. Una orden que ya se cobró o canceló y alguien regresó a un estado
     // abierto (hoy las reglas se lo dejan al Técnico: Corte 15) no se vuelve a cobrar; tx.set sobre `__pay_i` pisaría el
@@ -494,9 +526,22 @@ const completeService = async (input: CompleteServiceInput): Promise<CompleteSer
     if (data.deliveredByUid != null || data.stockDiscounted != null || data.cancellationTimestamp != null) throw alreadyCharged();
 
     const total = round2(Number(data.totalCost) || 0);
+    const deposit = depositPaid(data);
+    const due = round2(total - deposit);
+    if (due < 0) {
+      throw new ServiceOrderError(
+        'TOTAL_MISMATCH',
+        `El anticipo (${formatMXN(deposit)}) es mayor que el total de la orden (${formatMXN(total)}): corrige las piezas antes de entregar.`,
+      );
+    }
     const paid = round2(payments.reduce((sum, p) => sum + p.amount, 0));
-    if (Math.abs(total - paid) > 0.01) {
-      throw new ServiceOrderError('TOTAL_MISMATCH', `La orden suma ${formatMXN(total)} y los pagos ${formatMXN(paid)}. Vuelve a abrir el cobro.`);
+    if (Math.abs(due - paid) > 0.005) {
+      throw new ServiceOrderError(
+        'TOTAL_MISMATCH',
+        deposit > 0
+          ? `Faltan por cobrar ${formatMXN(due)} (total ${formatMXN(total)} menos el anticipo de ${formatMXN(deposit)}) y los pagos suman ${formatMXN(paid)}. Vuelve a abrir el cobro.`
+          : `La orden suma ${formatMXN(total)} y los pagos ${formatMXN(paid)}. Vuelve a abrir el cobro.`,
+      );
     }
 
     const cashWrites: Array<{ id: string; type: 'Entrada' | 'Salida'; amount: number; method: string; fee: boolean }> = [];
@@ -528,11 +573,12 @@ const completeService = async (input: CompleteServiceInput): Promise<CompleteSer
 
     for (const [ref, qty] of stockRefs) tx.update(ref, { stock: increment(-qty) });
 
+    const allPayments = [...depositPaymentsOf(data.payments), ...payments];
     const update: Record<string, unknown> = {
       status: 'Entregado',
-      payments,
+      payments: allPayments,
       deliveryDateTime,
-      cardCommission: paymentsCommission(payments),
+      cardCommission: paymentsCommission(allPayments),
       stockDiscounted,
       deliveredByUid: actor.id,
       deliveredByName: actor.name,
@@ -579,7 +625,9 @@ const completeService = async (input: CompleteServiceInput): Promise<CompleteSer
   });
 
   const folio = displayServiceFolio(written);
-  await logAudit('Pagar', `Entregó y cobró la orden #${folio} por ${formatMXN(written.totalCost)} (${payments.map((p) => p.method).join(', ') || 'sin cobro'}).`, {
+  const deposit = depositPaid(written);
+  const depositText = deposit > 0 ? `; anticipo previo de ${formatMXN(deposit)}, saldo cobrado ${formatMXN(payments.reduce((sum, p) => sum + p.amount, 0))}` : '';
+  await logAudit('Pagar', `Entregó y cobró la orden #${folio} por ${formatMXN(written.totalCost)} (${payments.map((p) => p.method).join(', ') || 'sin cobro'}${depositText}).`, {
     entityType: 'Servicio',
     entityId: serviceId,
     userId: actor.id,
@@ -600,12 +648,17 @@ export interface CancelServiceResult {
   wasDelivered: boolean;
   /** Contra-asientos de caja registrados. */
   reversals: number;
+  /** D31: qué pasó con el anticipo (se devolvió o el taller lo retuvo). */
+  deposit: DepositCancellation;
 }
 
 /**
  * Cancelar una orden (SRV-11, FIN-04): siempre con motivo y autor, en una transacción. Si ya estaba entregada, cada
  * cobro y comisión de caja recibe su contra-asiento (`<id>__rev`, el de Corte 4) con fecha de hoy y el stock que se
- * descontó regresa al inventario; nada se borra. Repetirla no hace nada. Con CFDI vigente no se cancela (BILL-04).
+ * descontó regresa al inventario; nada se borra. Anticipo (D31): si la pintura aún no se pidió, el anticipo y su
+ * comisión reciben su contra-asiento (se devuelve completo); si ya se pidió, no se revierte y queda en
+ * `retainedDeposit`, ingreso del taller el día de la cancelación. Repetirla no hace nada. Con CFDI vigente no se
+ * cancela (BILL-04).
  */
 const cancelService = async (serviceId: string, input: CancelServiceInput): Promise<CancelServiceResult> => {
   if (!db) throw new Error('Database not initialized.');
@@ -625,7 +678,9 @@ const cancelService = async (serviceId: string, input: CancelServiceInput): Prom
     const snap = await tx.get(serviceRef);
     if (!snap.exists()) throw new ServiceOrderError('NOT_FOUND', 'La orden ya no existe.');
     const data = snap.data() as Record<string, unknown>;
-    if (data.status === 'Cancelado') return { alreadyCancelled: true, wasDelivered: false, reversals: 0, data };
+    if (data.status === 'Cancelado') {
+      return { alreadyCancelled: true, wasDelivered: false, reversals: 0, depositReversals: 0, deposit: depositCancellation(null), data };
+    }
     if (hasActiveInvoice(data)) {
       throw new ServiceOrderError('INVOICED', 'La orden tiene un CFDI vigente: cancélalo primero en Facturación.');
     }
@@ -637,25 +692,36 @@ const cancelService = async (serviceId: string, input: CancelServiceInput): Prom
     const publicSnap = await tx.get(publicRef);
 
     const reversals: Array<[DocumentReference, ReturnType<typeof buildReversalData>]> = [];
+    let depositReversals = 0;
     const stockRefs: Array<[DocumentReference, number]> = [];
+    const deposit = depositCancellation(data);
+    const depositIds = [serviceDepositCashId(serviceId), serviceDepositFeeCashId(serviceId)];
+    const ids = new Set<string>();
     if (wasDelivered) {
-      const ids = new Set(linkedIds);
-      const payments = Array.isArray(data.payments) ? data.payments : [];
-      payments.forEach((_, i) => {
+      for (const id of linkedIds) ids.add(id);
+      balancePaymentsOf(data.payments).forEach((_, i) => {
         ids.add(servicePaymentCashId(serviceId, i));
         ids.add(serviceFeeCashId(serviceId, i));
       });
-      for (const id of ids) {
-        const original = await tx.get(doc(db, 'cashDrawerTransactions', id));
-        if (!original.exists()) continue;
-        const tx0: Record<string, unknown> & { id: string } = { ...(original.data() as Record<string, unknown>), id };
-        if (tx0.relatedId !== serviceId || isNonEmptyString(tx0.reversalOf)) continue;
-        const c = classifyCashTx(tx0);
-        if (c.origin === 'legacy_fleet' || !(c.amount > 0)) continue;
-        const revRef = doc(db, 'cashDrawerTransactions', reversalDocId(id));
-        if ((await tx.get(revRef)).exists()) continue;
-        reversals.push([revRef, buildReversalData(tx0, { reason, actor, date: now })]);
-      }
+    }
+    // El anticipo sigue D31 aunque la orden ya se hubiera entregado: se devuelve solo si la pintura no se pidió.
+    for (const id of depositIds) {
+      if (deposit.refund) ids.add(id);
+      else ids.delete(id);
+    }
+    for (const id of ids) {
+      const original = await tx.get(doc(db, 'cashDrawerTransactions', id));
+      if (!original.exists()) continue;
+      const tx0: Record<string, unknown> & { id: string } = { ...(original.data() as Record<string, unknown>), id };
+      if (tx0.relatedId !== serviceId || isNonEmptyString(tx0.reversalOf)) continue;
+      const c = classifyCashTx(tx0);
+      if (c.origin === 'legacy_fleet' || !(c.amount > 0)) continue;
+      const revRef = doc(db, 'cashDrawerTransactions', reversalDocId(id));
+      if ((await tx.get(revRef)).exists()) continue;
+      reversals.push([revRef, buildReversalData(tx0, { reason, actor, date: now })]);
+      if (depositIds.includes(id)) depositReversals += 1;
+    }
+    if (wasDelivered) {
       const discounted = data.stockDiscounted && typeof data.stockDiscounted === 'object'
         ? (data.stockDiscounted as Record<string, number>)
         : aggregateServiceSupplies(data.serviceItems);
@@ -675,25 +741,33 @@ const cancelService = async (serviceId: string, input: CancelServiceInput): Prom
       cancelledByUid: actor.id,
       cancelledByName: actor.name,
       previousStatus: isNonEmptyString(data.status) ? data.status : null,
+      ...(deposit.retained > 0 ? { retainedDeposit: deposit.retained } : {}),
+      ...(deposit.refund ? { depositRefunded: true } : {}),
       updatedAt: serverTimestamp(),
     }));
     if (publicSnap.exists()) tx.set(publicRef, { status: 'Cancelado', updatedAt: serverTimestamp() }, { merge: true });
-    return { alreadyCancelled: false, wasDelivered, reversals: reversals.length, data };
+    return { alreadyCancelled: false, wasDelivered, reversals: reversals.length, depositReversals, deposit, data };
   });
 
-  if (!outcome.alreadyCancelled) {
-    const folio = displayServiceFolio({ ...outcome.data, id: serviceId });
-    const money = outcome.wasDelivered
-      ? ` entregada: ${outcome.reversals} contra-asiento${outcome.reversals === 1 ? '' : 's'} de caja y el stock de insumos de regreso`
+  if (outcome.alreadyCancelled) return { alreadyCancelled: true, wasDelivered: false, reversals: 0, deposit: outcome.deposit };
+
+  const folio = displayServiceFolio({ ...outcome.data, id: serviceId });
+  const plural = (n: number) => `${n} contra-asiento${n === 1 ? '' : 's'} de caja`;
+  const money = outcome.wasDelivered ? ` entregada: ${plural(outcome.reversals)} y el stock de insumos de regreso` : '';
+  const depositText = outcome.deposit.refund
+    ? outcome.depositReversals > 0
+      ? `; anticipo de ${formatMXN(outcome.deposit.deposit)} devuelto con contra-asiento (${plural(outcome.depositReversals)})`
+      : `; anticipo de ${formatMXN(outcome.deposit.deposit)} marcado como devuelto, sin movimiento de caja que revertir`
+    : outcome.deposit.retained > 0
+      ? `; anticipo de ${formatMXN(outcome.deposit.retained)} retenido: la pintura ya se había pedido (D31)`
       : '';
-    await logAudit('Cancelar', `Canceló la orden #${folio}${money}. Motivo: ${reason}`, {
-      entityType: 'Servicio',
-      entityId: serviceId,
-      userId: actor.id,
-      userName: actor.name,
-    });
-  }
-  return { alreadyCancelled: outcome.alreadyCancelled, wasDelivered: outcome.wasDelivered, reversals: outcome.reversals };
+  await logAudit('Cancelar', `Canceló la orden #${folio}${money}${depositText}. Motivo: ${reason}`, {
+    entityType: 'Servicio',
+    entityId: serviceId,
+    userId: actor.id,
+    userName: actor.name,
+  });
+  return { alreadyCancelled: false, wasDelivered: outcome.wasDelivered, reversals: outcome.reversals, deposit: outcome.deposit };
 };
 
 /**
@@ -762,8 +836,8 @@ const promiseResultOf = (data: Record<string, unknown>, changed: boolean): Servi
 });
 
 /**
- * Registra hoy la autorización de una orden de carrocería que no tiene fecha compromiso (D8): la que se autorizó por
- * fuera del editor o antes de este corte. Si ya tiene promesa no la toca: solo se mueve con motivo.
+ * «Registrar ingreso hoy»: fija la fecha compromiso (D8) de una orden de carrocería que ya está «En Taller» y no la
+ * tiene (la que ingresó por fuera del editor). Si ya tiene promesa no la toca: solo se mueve con motivo.
  */
 const fixServicePromise = async (serviceId: string, actorInput: CashActor | null): Promise<ServicePromiseResult> => {
   if (!db) throw new Error('Database not initialized.');
@@ -776,8 +850,8 @@ const fixServicePromise = async (serviceId: string, actorInput: CashActor | null
     const data = snap.data() as Record<string, unknown>;
     assertPromiseEditable(data);
     if (hasPromise(data)) return { data, changed: false };
-    if (!(AUTHORIZED_STATUSES as readonly unknown[]).includes(data.status)) {
-      throw new ServiceOrderError('INVALID', 'La cotización aún no está autorizada: pásala a Agendado o En Taller.');
+    if (data.status !== INTAKE_STATUS) {
+      throw new ServiceOrderError('INVALID', 'Los 7 días hábiles cuentan desde el ingreso: pasa la orden a «En Taller» primero.');
     }
     const publicRef = publicRefOf(data, serviceId);
     const publicSnap = await tx.get(publicRef);
@@ -790,7 +864,7 @@ const fixServicePromise = async (serviceId: string, actorInput: CashActor | null
   if (outcome.changed) {
     await logAudit(
       'Editar',
-      `Registró la autorización de la orden #${displayServiceFolio({ ...outcome.data, id: serviceId })}: fecha compromiso ${formatDayKey(String(outcome.data.promisedDeliveryDate), 'dd/MM/yyyy')}.`,
+      `Registró el ingreso de la orden #${displayServiceFolio({ ...outcome.data, id: serviceId })}: fecha compromiso ${formatDayKey(String(outcome.data.promisedDeliveryDate), 'dd/MM/yyyy')}.`,
       { entityType: 'Servicio', entityId: serviceId, userId: actor.id, userName: actor.name },
     );
   }
@@ -822,7 +896,7 @@ const confirmScheduledAppointment = async (serviceId: string, actorInput: CashAc
   if (outcome.changed) {
     await logAudit(
       'Editar',
-      `Confirmó la cita de la orden #${displayServiceFolio({ ...outcome.data, id: serviceId })}.`,
+      `Confirmó la cita de ${APPOINTMENT_KIND_LABELS[appointmentKindOf(outcome.data)].toLowerCase()} de la orden #${displayServiceFolio({ ...outcome.data, id: serviceId })}.`,
       { entityType: 'Servicio', entityId: serviceId, userId: actor.id, userName: actor.name },
     );
   }
@@ -874,6 +948,311 @@ const rescheduleServicePromise = async (
   return promiseResultOf(data, true);
 };
 
+// ── Antes del ingreso (Corte 21: D30–D32) ─────────────────────────────────────
+
+/** Escribe la copia pública con la lista blanca a partir de la orden ya cambiada; borra lo que la orden quitó. */
+function writePublicCopy(
+  tx: Transaction,
+  publicRef: DocumentReference,
+  publicSnap: DocumentSnapshot,
+  order: Record<string, unknown>,
+  removed: readonly string[] = [],
+): void {
+  if (!publicSnap.exists()) return;
+  const publicData = buildPublicData(order);
+  for (const field of removed) if (publicSnap.get(field) !== undefined) publicData[field] = deleteField();
+  dropStalePublicFields(publicData, publicSnap.data(), order);
+  tx.set(publicRef, cleanObjectForFirestore(publicData), { merge: true });
+}
+
+const withoutFields = (record: Record<string, unknown>, fields: readonly string[]): Record<string, unknown> => {
+  const out = { ...record };
+  for (const f of fields) delete out[f];
+  return out;
+};
+
+export interface ServiceDepositInput {
+  /** Fija por apertura del diálogo (`newServiceRequestId`): un reintento o un doble clic no cobran dos veces. */
+  requestId: string;
+  method: DepositPaymentMethod;
+  folio?: string;
+  /** El anticipo que el cajero vio y cobró: si el total guardado ya da otro, no se registra (TOTAL_MISMATCH). */
+  expectedAmount: number;
+  actor: CashActor | null;
+}
+
+export interface ServiceDepositResult {
+  amount: number;
+  method: string;
+  /** La misma petición ya se había guardado (respuesta perdida o doble clic): no se cobró otra vez. */
+  alreadyRegistered: boolean;
+}
+
+/** Llave de una petición de dinero (anticipo): un id nuevo de Firestore por apertura del diálogo. */
+const newServiceRequestId = (): string => {
+  if (!db) throw new Error('Database not initialized.');
+  return doc(collection(db, 'cashDrawerTransactions')).id;
+};
+
+/**
+ * Anticipo de la orden (D30): el 50 % fijo del total guardado, con `round2`, cobrado en la cita de valoración o cuando
+ * el cliente llega sin cita. En una transacción: se anota en `payments` con `kind: 'deposit'` (más `depositAmount` y
+ * `depositPaidAt`), entra a caja ese día con id fijo `<orden>__deposit` (origin 'service': el corte del día lo cuenta;
+ * la orden se reconoce como ingreso al entregarse) y su comisión de terminal, una sola vez, en `<orden>__deposit_fee`.
+ * La orden pasa a «Autorizado» y la cita de valoración, si la había, queda en `valuationDateTime`.
+ */
+const registerServiceDeposit = async (serviceId: string, input: ServiceDepositInput): Promise<ServiceDepositResult> => {
+  if (!db) throw new Error('Database not initialized.');
+  const actor = requireActor(input.actor);
+  if (!isNonEmptyString(input.requestId)) throw new ServiceOrderError('INVALID', 'Falta la llave del anticipo.');
+  const requestId = input.requestId;
+  if (!isDepositPaymentMethod(input.method)) throw new ServiceOrderError('INVALID', 'Método de pago inválido para el anticipo.');
+  const method = input.method;
+  const folio = isNonEmptyString(input.folio) ? input.folio.trim() : '';
+  if (needsPaymentFolio(method) && !folio) throw new ServiceOrderError('INVALID', `Falta el folio o referencia del anticipo con ${method}.`);
+  const serviceRef = doc(db, 'serviceRecords', serviceId);
+  const nowIso = new Date().toISOString();
+
+  const out = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(serviceRef);
+    if (!snap.exists()) throw new ServiceOrderError('NOT_FOUND', 'La orden ya no existe.');
+    const data = snap.data() as Record<string, unknown>;
+    const prior = depositPaymentsOf(data.payments).find((p) => p.requestId === requestId);
+    if (prior) {
+      return { data, amount: round2(Number(prior.amount) || 0), method: String(prior.method ?? method), alreadyRegistered: true };
+    }
+    if (!isBodyworkOrder(data)) throw new ServiceOrderError('INVALID', 'El anticipo solo aplica a órdenes de carrocería.');
+    if (data.status === 'Cancelado') throw new ServiceOrderError('CANCELLED', 'La orden está cancelada.');
+    if (data.status === 'Entregado') throw new ServiceOrderError('ALREADY_DELIVERED', 'La orden ya se entregó y cobró.');
+    if (hasDeposit(data)) throw new ServiceOrderError('ALREADY_DEPOSITED', 'La orden ya tiene su anticipo registrado.');
+    if (data.status !== 'Cotizacion' && data.status !== 'Agendado') {
+      throw new ServiceOrderError('INVALID', 'El anticipo se registra desde la cotización o la cita de valoración.');
+    }
+    const total = round2(Number(data.totalCost) || 0);
+    if (!(total > 0)) throw new ServiceOrderError('INVALID', 'La orden no tiene total: agrega las piezas y guarda antes de cobrar el anticipo.');
+    const amount = depositAmountFor(total);
+    if (!(Math.abs(amount - round2(Number(input.expectedAmount))) <= 0.005)) {
+      throw new ServiceOrderError(
+        'TOTAL_MISMATCH',
+        `El total de la orden cambió: el anticipo ahora es de ${formatMXN(amount)} (50 % de ${formatMXN(total)}). Revisa la orden y cobra de nuevo.`,
+      );
+    }
+
+    const payRef = doc(db, 'cashDrawerTransactions', serviceDepositCashId(serviceId));
+    const feeRef = doc(db, 'cashDrawerTransactions', serviceDepositFeeCashId(serviceId));
+    if ((await tx.get(payRef)).exists() || (await tx.get(feeRef)).exists()) {
+      throw new ServiceOrderError('ALREADY_DEPOSITED', 'Ya hay un anticipo de esta orden en caja: revisa sus movimientos.');
+    }
+    const publicRef = publicRefOf(data, serviceId);
+    const publicSnap = await tx.get(publicRef);
+
+    const payment: Payment = { kind: 'deposit', method, amount, date: nowIso, requestId, ...(folio ? { folio } : {}) };
+    const update: Record<string, unknown> = {
+      status: 'Autorizado',
+      payments: [...(Array.isArray(data.payments) ? data.payments : []), payment],
+      depositAmount: amount,
+      depositPaidAt: nowIso,
+      depositByUid: actor.id,
+      depositByName: actor.name,
+    };
+    const removed: string[] = [];
+    if (data.status === 'Agendado') {
+      if (appointmentKindOf(data) === 'valuation' && isNonEmptyString(data.appointmentDateTime)) {
+        update.valuationDateTime = data.appointmentDateTime;
+      }
+      removed.push(...APPOINTMENT_FIELDS);
+    }
+    const write: Record<string, unknown> = { ...cleanObjectForFirestore(update), updatedAt: serverTimestamp() };
+    for (const field of removed) write[field] = deleteField();
+    tx.update(serviceRef, write);
+
+    const folioText = displayServiceFolio({ ...data, id: serviceId });
+    const cashBase = {
+      date: nowIso,
+      userId: actor.id,
+      userName: actor.name,
+      relatedType: 'Servicio',
+      relatedId: serviceId,
+      source: 'taller',
+      createdAt: serverTimestamp(),
+    };
+    tx.set(payRef, cleanObjectForFirestore({
+      ...cashBase,
+      type: 'Entrada',
+      amount,
+      concept: `Anticipo de la orden #${folioText}`,
+      paymentMethod: method,
+      folio: folio || null,
+      origin: 'service' satisfies CashOrigin,
+    }));
+    const fee = round2(amount * commissionRate(method));
+    if (fee > 0) {
+      tx.set(feeRef, cleanObjectForFirestore({
+        ...cashBase,
+        type: 'Salida',
+        amount: fee,
+        concept: `Comisión Terminal (${method}) - Anticipo orden #${folioText}`,
+        paymentMethod: method,
+        origin: 'card_fee' satisfies CashOrigin,
+      }));
+    }
+    writePublicCopy(tx, publicRef, publicSnap, withoutFields({ ...data, ...update, id: serviceId }, removed), removed);
+    return { data: { ...data, ...update }, amount, method: method as string, alreadyRegistered: false };
+  });
+
+  const folioText = displayServiceFolio({ ...out.data, id: serviceId });
+  await logAudit(
+    'Pagar',
+    out.alreadyRegistered
+      ? `Reintento del anticipo de la orden #${folioText}: ya estaba registrado por ${formatMXN(out.amount)} (${out.method}); no se cobró otra vez.`
+      : `Registró el anticipo de ${formatMXN(out.amount)} (${out.method}) de la orden #${folioText}: pasa a Autorizado.`,
+    { entityType: 'Servicio', entityId: serviceId, userId: actor.id, userName: actor.name },
+  );
+  return { amount: out.amount, method: out.method, alreadyRegistered: out.alreadyRegistered };
+};
+
+export interface PaintSupplyChange {
+  /** Código o nombre del color revisado en la valoración; '' lo borra. */
+  colorCode?: string;
+  /** true: la pintura se mandó hacer hoy; false: se desmarca (solo en Autorizado). */
+  ordered?: boolean;
+  /** true: la pintura llegó hoy; false: se desmarca (solo en Autorizado). */
+  received?: boolean;
+}
+
+const MAX_COLOR_CODE = 60;
+
+/**
+ * Pintura de la orden (D31, D32): color, pedida y recibida, en una transacción y con bitácora. Pedirla exige el
+ * anticipo: desde ese momento, si la orden se cancela, el anticipo ya no se devuelve. Desmarcar solo en «Autorizado»
+ * (antes de proponer el ingreso).
+ */
+const updatePaintSupply = async (serviceId: string, change: PaintSupplyChange, actorInput: CashActor | null): Promise<PaintSupply> => {
+  if (!db) throw new Error('Database not initialized.');
+  const actor = requireActor(actorInput);
+  const serviceRef = doc(db, 'serviceRecords', serviceId);
+  const nowIso = new Date().toISOString();
+  const out = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(serviceRef);
+    if (!snap.exists()) throw new ServiceOrderError('NOT_FOUND', 'La orden ya no existe.');
+    const data = snap.data() as Record<string, unknown>;
+    if (!isBodyworkOrder(data)) throw new ServiceOrderError('INVALID', 'La pintura se controla solo en órdenes de carrocería.');
+    if (data.status === 'Entregado' || data.status === 'Cancelado') {
+      throw new ServiceOrderError('INVALID', 'La orden ya está cerrada: su pintura no cambia.');
+    }
+    const current = paintOf(data);
+    const next: PaintSupply = { ...current };
+    const notes: string[] = [];
+    if (change.colorCode !== undefined) {
+      const color = change.colorCode.trim().slice(0, MAX_COLOR_CODE);
+      if (color !== (current.colorCode ?? '')) {
+        next.colorCode = color || null;
+        notes.push(color ? `color «${color}»` : 'borró el color');
+      }
+    }
+    const reopening = change.ordered === false || change.received === false;
+    if (reopening && data.status !== 'Autorizado') {
+      throw new ServiceOrderError('INVALID', 'La pintura solo se desmarca en «Autorizado», antes de proponer el ingreso.');
+    }
+    if (change.ordered === true && !current.orderedAt) {
+      if (!hasDeposit(data)) throw new ServiceOrderError('INVALID', 'Registra el anticipo antes de pedir la pintura (D30).');
+      next.orderedAt = nowIso;
+      notes.push('pintura pedida');
+    }
+    if (change.received === true && !current.receivedAt) {
+      if (!next.orderedAt) throw new ServiceOrderError('INVALID', 'Marca primero la pintura como pedida.');
+      next.receivedAt = nowIso;
+      notes.push('pintura recibida');
+    }
+    if (change.received === false && current.receivedAt) {
+      next.receivedAt = null;
+      notes.push('desmarcó la pintura recibida');
+    }
+    if (change.ordered === false && current.orderedAt) {
+      if (next.receivedAt) throw new ServiceOrderError('INVALID', 'Desmarca primero la pintura recibida.');
+      next.orderedAt = null;
+      notes.push('desmarcó la pintura pedida');
+    }
+    if (notes.length === 0) return { data, paint: current, notes };
+    tx.update(serviceRef, { paint: next, updatedAt: serverTimestamp() });
+    return { data, paint: next, notes };
+  });
+  if (out.notes.length > 0) {
+    await logAudit(
+      'Editar',
+      `Pintura de la orden #${displayServiceFolio({ ...out.data, id: serviceId })}: ${out.notes.join(', ')}.`,
+      { entityType: 'Servicio', entityId: serviceId, userId: actor.id, userName: actor.name },
+    );
+  }
+  return out.paint;
+};
+
+/**
+ * «Proponer ingreso» (D32): el taller cita el ingreso del vehículo solo con el anticipo, la pintura y todas las piezas
+ * de reemplazo recibidas. La orden pasa a «Agendado» con cita de ingreso «Sin Confirmar»; el cliente la confirma o la
+ * rechaza en su portal (D33). La fecha compromiso no se fija aquí: cuenta desde que el vehículo ingresa.
+ */
+const proposeIntake = async (serviceId: string, input: { appointmentDateTime: string }, actorInput: CashActor | null): Promise<void> => {
+  if (!db) throw new Error('Database not initialized.');
+  const actor = requireActor(actorInput);
+  const { closedDates } = await loadWorkshopConfig();
+  const check = checkAppointmentInstant(input.appointmentDateTime, { closures: closedDates });
+  if (!check.ok) throw new ServiceOrderError('INVALID', check.reason);
+  const appointmentDateTime = new Date(input.appointmentDateTime).toISOString();
+  const serviceRef = doc(db, 'serviceRecords', serviceId);
+  const data = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(serviceRef);
+    if (!snap.exists()) throw new ServiceOrderError('NOT_FOUND', 'La orden ya no existe.');
+    const current = snap.data() as Record<string, unknown>;
+    const blockers = intakeBlockers(current);
+    if (blockers.length > 0) throw new ServiceOrderError('NOT_READY', blockers.join(' '));
+    const publicRef = publicRefOf(current, serviceId);
+    const publicSnap = await tx.get(publicRef);
+    const update = {
+      status: 'Agendado',
+      appointmentKind: 'intake',
+      appointmentDateTime,
+      appointmentStatus: 'Sin Confirmar',
+      intakeProposedAt: new Date().toISOString(),
+    };
+    tx.update(serviceRef, { ...update, updatedAt: serverTimestamp() });
+    writePublicCopy(tx, publicRef, publicSnap, { ...current, ...update, id: serviceId });
+    return current;
+  });
+  await logAudit(
+    'Editar',
+    `Propuso el ingreso de la orden #${displayServiceFolio({ ...data, id: serviceId })} para el ${check.dayKey} a las ${check.time}; el cliente lo confirma en su portal.`,
+    { entityType: 'Servicio', entityId: serviceId, userId: actor.id, userName: actor.name },
+  );
+};
+
+/** «Retirar propuesta de ingreso»: la orden vuelve a «Autorizado», sin cita; el taller propone otra fecha después. */
+const withdrawIntakeProposal = async (serviceId: string, actorInput: CashActor | null): Promise<void> => {
+  if (!db) throw new Error('Database not initialized.');
+  const actor = requireActor(actorInput);
+  const serviceRef = doc(db, 'serviceRecords', serviceId);
+  const data = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(serviceRef);
+    if (!snap.exists()) throw new ServiceOrderError('NOT_FOUND', 'La orden ya no existe.');
+    const current = snap.data() as Record<string, unknown>;
+    if (!isBodyworkOrder(current) || current.status !== 'Agendado' || !hasDeposit(current)) {
+      throw new ServiceOrderError('INVALID', 'La orden no tiene una cita de ingreso propuesta.');
+    }
+    const publicRef = publicRefOf(current, serviceId);
+    const publicSnap = await tx.get(publicRef);
+    const write: Record<string, unknown> = { status: 'Autorizado', updatedAt: serverTimestamp() };
+    for (const field of APPOINTMENT_FIELDS) write[field] = deleteField();
+    tx.update(serviceRef, write);
+    writePublicCopy(tx, publicRef, publicSnap, withoutFields({ ...current, status: 'Autorizado', id: serviceId }, APPOINTMENT_FIELDS), APPOINTMENT_FIELDS);
+    return current;
+  });
+  await logAudit(
+    'Editar',
+    `Retiró la propuesta de ingreso de la orden #${displayServiceFolio({ ...data, id: serviceId })}: vuelve a Autorizado.`,
+    { entityType: 'Servicio', entityId: serviceId, userId: actor.id, userName: actor.name },
+  );
+};
+
 export const serviceService = {
   onActiveServicesUpdate,
   onHistoricalServicesUpdate,
@@ -887,4 +1266,9 @@ export const serviceService = {
   fixServicePromise,
   rescheduleServicePromise,
   confirmScheduledAppointment,
+  newServiceRequestId,
+  registerServiceDeposit,
+  updatePaintSupply,
+  proposeIntake,
+  withdrawIntakeProposal,
 };

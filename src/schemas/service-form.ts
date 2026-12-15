@@ -1,6 +1,7 @@
 
 import { z } from 'zod';
 import { BODY_PANELS, BODYWORK_STAGES, TREATMENTS, isPromoEligible } from '@/lib/bodywork';
+import { SUPPLY_STATUSES } from '@/lib/bodywork-flow';
 import { PROMO } from '@/lib/constants/business';
 
 const supplySchema = z.object({
@@ -44,6 +45,8 @@ const serviceItemSchema = z.object({
   treatment: z.enum(TREATMENT_IDS).nullable().optional(),
   listPrice: optionalMoney,
   promoApplied: z.boolean().optional(),
+  // Partida de reemplazo (Corte 21): la pieza nueva se pide y se recibe antes de proponer el ingreso (D32).
+  supplyStatus: z.enum(SUPPLY_STATUSES).optional(),
 }).passthrough(); // Allow extra fields
 
 export const PHOTO_CATEGORIES = ['reception', 'service', 'before', 'after'] as const;
@@ -70,7 +73,8 @@ const paymentSchema = z.object({
 export const serviceFormSchema = z.object({
   id: z.string().optional(),
   publicId: z.string().optional(),
-  status: z.enum(["Cotizacion", "Agendado", "En Taller", "Entregado", "Cancelado", "Proveedor Externo"]).default("Cotizacion"),
+  // «Autorizado» (Corte 21, solo carrocería): anticipo pagado, en espera de pintura y piezas.
+  status: z.enum(["Cotizacion", "Agendado", "Autorizado", "En Taller", "Entregado", "Cancelado", "Proveedor Externo"]).default("Cotizacion"),
   serviceDate: z.date(),
   customerName: z.string().min(1, "El nombre del cliente es obligatorio."),
   serviceAdvisorId: z.string().optional().default(""),

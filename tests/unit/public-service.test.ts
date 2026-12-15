@@ -55,11 +55,24 @@ const bodyworkOrder = () => ({
       suppliesUsed: [{ supplyId: 'inv-1', supplyName: 'Pintura', quantity: 1, unitPrice: 800 }],
       technicianCommission: 300,
       notes: 'Nota de partida interna',
+      supplyStatus: 'recibida',
     },
   ],
   totalCost: 2000,
-  payments: [{ method: 'Efectivo', amount: 2000 }],
+  payments: [{ kind: 'deposit', method: 'Tarjeta', amount: 1000, folio: 'AUT-778899', requestId: 'req-1' }, { method: 'Efectivo', amount: 1000 }],
   cardCommission: 0,
+  // Corte 21: el anticipo recibido sí se publica; quién lo cobró, la pintura y lo retenido no.
+  appointmentKind: 'intake',
+  depositAmount: 1000,
+  depositPaidAt: '2026-12-10T19:00:00.000Z',
+  depositByUid: 'u2',
+  depositByName: 'Asesor',
+  valuationDateTime: '2026-12-10T18:00:00.000Z',
+  intakeProposedAt: '2026-12-12T18:00:00.000Z',
+  paint: { colorCode: 'NH-731P', orderedAt: '2026-12-11T18:00:00.000Z', receivedAt: '2026-12-13T18:00:00.000Z' },
+  // Valores verdaderos a propósito: con 0 o false, publicarlos por error pasaría como «sin dato».
+  retainedDeposit: 1500,
+  depositRefunded: true,
   recommendations: 'Lavar a mano la primera semana.',
   vehicleConditions: 'Rayón en puerta derecha',
   customerItems: 'Ninguna',
@@ -104,11 +117,14 @@ describe('toPublicServiceData: lista blanca de la copia pública (Corte 12)', ()
   // decidir si ese dato puede verlo cualquiera con el enlace.
   const BODYWORK_PUBLIC_KEYS = [
     'appointmentDateTime',
+    'appointmentKind',
     'appointmentStatus',
     'bodyworkStage',
     'customerItems',
     'customerName',
     'customerSignatureReception',
+    'depositAmount',
+    'depositPaidAt',
     'folio',
     'fuelLevel',
     'photoReports',
@@ -208,6 +224,37 @@ describe('stalePublicFields: lo que se borra de una copia vieja al reescribirla'
   it('nunca marca como viejo un campo de sistema', () => {
     const existing = Object.fromEntries(PUBLIC_SYSTEM_FIELDS.map((f) => [f, 'x']));
     expect(stalePublicFields(existing, { serviceLine: 'bodywork' })).toEqual([]);
+  });
+});
+
+describe('Corte 21: anticipo y tipo de cita en la copia pública', () => {
+  it('publica el anticipo recibido y el tipo de cita, saneados; nunca los pagos ni la pintura', () => {
+    const data = toPublicServiceData({ ...bodyworkOrder(), depositAmount: '1000.5', appointmentKind: 'otra' });
+    expect(data.depositAmount).toBe(1000.5);
+    expect(data.depositPaidAt).toBe('2026-12-10T19:00:00.000Z');
+    expect(data).not.toHaveProperty('appointmentKind');
+    for (const key of ['payments', 'paint', 'retainedDeposit', 'depositRefunded', 'depositByUid', 'depositByName', 'intakeProposedAt', 'valuationDateTime']) {
+      expect(data).not.toHaveProperty(key);
+    }
+  });
+
+  it('lo retenido o devuelto no se publica aunque venga escrito como texto (lista blanca, no saneado)', () => {
+    const data = toPublicServiceData({ ...bodyworkOrder(), retainedDeposit: '1500', depositRefunded: 'true', depositByName: 'Asesor' });
+    for (const key of ['retainedDeposit', 'depositRefunded', 'depositByName']) expect(data).not.toHaveProperty(key);
+  });
+
+  it('la fecha compromiso llega al navegador solo desde el ingreso (D8), aunque la copia vieja la traiga', () => {
+    const raw = toPublicServiceData(bodyworkOrder());
+    for (const status of ['Cotizacion', 'Agendado', 'Autorizado']) {
+      const view = toPublicServiceView('pub-1', { ...raw, status });
+      expect(view.promisedDeliveryDate).toBeUndefined();
+      expect(view.promiseStartedAt).toBeUndefined();
+      expect(view.promisedBusinessDays).toBeUndefined();
+      expect(view.depositAmount).toBe(1000);
+    }
+    for (const status of ['En Taller', 'Entregado']) {
+      expect(toPublicServiceView('pub-1', { ...raw, status }).promisedDeliveryDate).toBe('2026-12-24');
+    }
   });
 });
 

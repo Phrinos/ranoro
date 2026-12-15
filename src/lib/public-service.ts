@@ -1,6 +1,7 @@
 // src/lib/public-service.ts
 // Copia pública de una orden (`publicServices/{publicId}`): lo único que ve el cliente en /s/[id] sin iniciar sesión
-// (Corte 12: PIVOT-17, SRV-15). Lista blanca: etapa, fecha compromiso, piezas, fotos, folio y lo que el cliente firma.
+// (Corte 12: PIVOT-17, SRV-15). Lista blanca: etapa, fecha compromiso, piezas, fotos, folio, lo que el cliente firma y,
+// desde el Corte 21, el tipo de cita y el anticipo recibido (no los pagos).
 // Nunca su teléfono, pagos, notas internas, datos del taller (`workshopInfo`) ni nada que no esté aquí.
 // Pura (sin Firebase): la usan saveService en el cliente, las acciones del portal y el guardado del Técnico en el
 // servidor, y scripts/limpiar-copias-publicas.ts con Node (por eso las extensiones .ts explícitas).
@@ -31,8 +32,11 @@ export const PUBLIC_ORDER_FIELDS = [
   'deliveryDateTime',
   'appointmentDateTime',
   'appointmentStatus',
+  'appointmentKind',
   'serviceItems',
   'totalCost',
+  'depositAmount',
+  'depositPaidAt',
   'recommendations',
   'vehicleConditions',
   'customerItems',
@@ -70,6 +74,7 @@ const DATE_FIELDS: ReadonlySet<string> = new Set([
   'receptionDateTime',
   'deliveryDateTime',
   'appointmentDateTime',
+  'depositPaidAt',
 ]);
 
 const isRecord = (v: unknown): v is AnyRecord => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -254,8 +259,11 @@ function publicField(field: string, value: unknown): unknown {
       return isDayKey(value) ? value : undefined;
     case 'promisedBusinessDays':
     case 'totalCost':
+    case 'depositAmount':
     case 'mileage':
       return finite(value);
+    case 'appointmentKind':
+      return value === 'valuation' || value === 'intake' ? value : undefined;
     case 'fuelLevel':
       return typeof value === 'number' && Number.isFinite(value) ? String(value) : text(value);
     case 'serviceItems':
@@ -325,8 +333,12 @@ export interface PublicServiceView {
   deliveryDateTime?: string;
   appointmentDateTime?: string;
   appointmentStatus?: string;
+  appointmentKind?: 'valuation' | 'intake';
   serviceItems?: PublicServiceItem[];
   totalCost?: number;
+  /** D30: anticipo recibido (IVA incluido); el saldo al entregar es el total menos este. */
+  depositAmount?: number;
+  depositPaidAt?: string;
   recommendations?: string;
   vehicleConditions?: string;
   customerItems?: string;
@@ -354,8 +366,15 @@ export function isCurrentPublicLink(linkId: string, order: { publicId?: unknown 
  * Lo que llega al navegador desde una copia pública (lectura en el servidor): la misma lista blanca, en JSON plano
  * (fechas ISO). Una copia vieja que aún traiga teléfono, pagos o datos del taller no los manda.
  */
+const PROMISE_VIEW_FIELDS = ['promisedDeliveryDate', 'promisedBusinessDays', 'promiseStartedAt'] as const;
+
 export function toPublicServiceView(id: string, raw: AnyRecord): PublicServiceView {
-  return { ...pickPublic(raw, fieldsFor(raw)), id, ...(text(raw.serviceId) ? { serviceId: text(raw.serviceId) } : {}) } as PublicServiceView;
+  const view = pickPublic(raw, fieldsFor(raw));
+  // D8: la fecha compromiso cuenta desde el ingreso; una copia de antes del Corte 21 que la traiga antes no la muestra.
+  if (raw.status !== 'En Taller' && raw.status !== 'Entregado') {
+    for (const field of PROMISE_VIEW_FIELDS) delete view[field];
+  }
+  return { ...view, id, ...(text(raw.serviceId) ? { serviceId: text(raw.serviceId) } : {}) } as PublicServiceView;
 }
 
 /** Lo del taller que pinta la hoja del portal (y lo único que viaja al navegador): sin correo ni formato del ticket. */

@@ -2,7 +2,7 @@
 // Unified ticket preview + share dialog (replaces ShareServiceDialog).
 "use client";
 
-import React, { useRef, useCallback, useState, useMemo, useEffect } from "react";
+import React, { useRef, useCallback, useState, useMemo } from "react";
 import {
   Dialog,
   DialogContent,
@@ -17,12 +17,10 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Copy,
   ExternalLink,
-  Link2,
   Phone,
   CheckCircle,
   Image as ImageIcon,
   Printer,
-  MessageSquare,
   Share2,
 } from "lucide-react";
 import { Icon } from "@iconify/react";
@@ -34,6 +32,7 @@ import { TicketContent } from "./TicketContent";
 import { WhatsAppSendModal } from "./WhatsAppSendModal";
 import { formatPhoneDisplay, normalizePhone } from "@/lib/constants/business";
 import { publicServiceUrl } from "@/lib/workshop/public-url";
+import { depositShown } from "@/lib/bodywork-flow";
 
 // ─── Props ───────────────────────────────────────────────────────────────────
 
@@ -63,13 +62,6 @@ export function TicketPreviewModal({
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedImage, setCopiedImage] = useState(false);
   const [whatsappOpen, setWhatsappOpen] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
-
-  useEffect(() => {
-    if (typeof navigator !== "undefined") {
-      setIsMobile(/iPhone|iPad|Android/i.test(navigator.userAgent));
-    }
-  }, []);
 
   // ── Derived info ──
   const customerPhone = useMemo(() => {
@@ -103,6 +95,9 @@ export function TicketPreviewModal({
   );
 
   const isDelivered = service?.status === "Entregado";
+  // D30: mismo criterio que TicketContent para el recibo de anticipo.
+  const isDepositReceipt = !!service && !isDelivered && service.status !== "Cancelado" && depositShown(service) > 0;
+  const ticketTitle = isDepositReceipt ? "Recibo de anticipo" : "Ticket de Servicio";
 
   const captureTicketImagePromise = useCallback(async (): Promise<Blob> => {
     if (!ticketRef.current) throw new Error("No ticket ref");
@@ -178,8 +173,6 @@ export function TicketPreviewModal({
     }
   }, [captureImageFile, customerName, toast, handleCopyTicketImage]);
 
-  const handlePrint = useCallback(() => window.print(), []);
-
   const handleOpenAsClient = useCallback(() => {
     if (publicUrl) window.open(publicUrl, "_blank", "noopener,noreferrer");
   }, [publicUrl]);
@@ -190,6 +183,12 @@ export function TicketPreviewModal({
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className={cn("p-0 overflow-hidden", isPublicView ? "max-w-md" : "max-w-3xl")}>
+          {isPublicView && (
+            <DialogHeader className="sr-only">
+              <DialogTitle>{ticketTitle}</DialogTitle>
+              <DialogDescription>Vista del ticket de tu orden.</DialogDescription>
+            </DialogHeader>
+          )}
           <div className={cn("grid grid-cols-1", !isPublicView && "md:grid-cols-[300px_1fr]")}>
 
             {/* ── LEFT PANEL: Actions ───────────────────────────── */}
@@ -198,10 +197,12 @@ export function TicketPreviewModal({
               <DialogHeader className="space-y-1">
                 <DialogTitle className="text-base flex items-center gap-2">
                   <Printer className="h-4 w-4 text-primary" />
-                  Ticket de Servicio
+                  {ticketTitle}
                 </DialogTitle>
                 <DialogDescription className="text-xs leading-relaxed">
-                  Imprime, copia o comparte el ticket del servicio.
+                  {isDepositReceipt
+                    ? "Copia o comparte el recibo del anticipo de la orden."
+                    : "Imprime, copia o comparte el ticket del servicio."}
                 </DialogDescription>
               </DialogHeader>
 

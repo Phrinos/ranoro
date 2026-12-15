@@ -29,12 +29,14 @@ interface ActiveServicesListProps {
 const STATUS_ORDER: Record<string, number> = {
   "En Taller": 1,
   "Agendado": 2,
-  "Entregado": 3,
+  "Autorizado": 3,
+  "Entregado": 4,
 };
 
 function getServiceDate(service: ServiceRecord): Date | null {
   switch (service.status) {
     case "Agendado": return parseAnyDate(service.appointmentDateTime);
+    case "Autorizado": return parseAnyDate(service.depositPaidAt) ?? parseAnyDate(service.serviceDate);
     case "En Taller": return parseAnyDate(service.receptionDateTime);
     case "Entregado": return parseAnyDate(service.deliveryDateTime);
     default: return parseAnyDate(service.serviceDate);
@@ -155,7 +157,7 @@ export function ActiveServicesList({
       <Card>
         <CardHeader>
           <CardTitle>Servicios Activos del Día</CardTitle>
-          <CardDescription>En taller, agendados para hoy y entregados hoy.</CardDescription>
+          <CardDescription>En taller, agendados para hoy, autorizados (esperando pintura y piezas) y entregados hoy.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {listenFailed && (

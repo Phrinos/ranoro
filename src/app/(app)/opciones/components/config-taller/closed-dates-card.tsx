@@ -73,7 +73,7 @@ export const ClosedDatesCard: React.FC = () => {
         </CardTitle>
         <CardDescription>
           Días en que el taller no abre, además de los domingos y los festivos de ley. No cuentan para la fecha compromiso
-          de {PROMISE_BUSINESS_DAYS} días hábiles de las órdenes que se autoricen después; las fechas ya fijadas no cambian.
+          de {PROMISE_BUSINESS_DAYS} días hábiles de las órdenes que ingresen al taller después; las fechas ya fijadas no cambian.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 pt-6">

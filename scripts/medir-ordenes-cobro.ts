@@ -1,6 +1,9 @@
 // Mide (SOLO LECTURA) lo que toca el Corte 6 en las órdenes: estados retirados, folios, total legacy, cobros y CFDI de
 // las entregadas, y movimientos de caja duplicados o sin contra-asiento. Imprime conteos agregados; nunca ids, folios,
 // nombres, teléfonos ni montos de un documento.
+// Desde el Corte 21 (D30, D31) el anticipo de carrocería entra a caja antes de entregar, con ids fijos
+// `<orden>__deposit` y `<orden>__deposit_fee`: en una orden abierta, o cancelada con el anticipo retenido, eso es lo
+// esperado y se cuenta aparte; cualquier otro movimiento sigue siendo anomalía.
 // Uso:
 //   node scripts/medir-ordenes-cobro.ts            → producción (projectId de .firebaserc, llave de .env.local)
 //   con FIRESTORE_EMULATOR_HOST + GCLOUD_PROJECT=demo-* → el emulador
@@ -11,7 +14,7 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 
 const TOLERANCIA = 0.01;
 const FINALES = new Set(['Entregado', 'Cancelado']);
-const EDITABLES = new Set(['Cotizacion', 'Agendado', 'En Taller']);
+const EDITABLES = new Set(['Cotizacion', 'Agendado', 'Autorizado', 'En Taller']);
 
 function abortar(mensaje: string): never {
   console.error(`medir-ordenes-cobro: ${mensaje}`);
@@ -76,12 +79,18 @@ interface Orden {
   status: string;
   total: number;
   folio: string;
+  /** D31: canceló con la pintura ya pedida y el taller retuvo el anticipo. */
+  anticipoRetenido: boolean;
 }
+
+/** Los movimientos del anticipo de la orden (ids fijos de registerServiceDeposit en service.service.ts). */
+const esDeAnticipo = (movimientoId: string, ordenId: string): boolean =>
+  movimientoId === `${ordenId}__deposit` || movimientoId === `${ordenId}__deposit_fee`;
 
 async function ordenes(): Promise<Map<string, Orden>> {
   const snap = await db
     .collection('serviceRecords')
-    .select('status', 'folio', 'folioPending', 'total', 'totalCost', 'payments', 'invoiceId', 'invoiceStatus', 'deliveryDateTime')
+    .select('status', 'folio', 'folioPending', 'total', 'totalCost', 'payments', 'invoiceId', 'invoiceStatus', 'deliveryDateTime', 'retainedDeposit')
     .get();
   const porEstado: Conteo = {}, folios: Conteo = {}, sinFolio: Conteo = {}, legacyTotal: Conteo = {};
   const entregadas: Conteo = {}, cfdi: Conteo = {};
@@ -93,7 +102,7 @@ async function ordenes(): Promise<Map<string, Orden>> {
     const o = d.data();
     const status = texto(o.status) || '∅';
     const total = num(o.totalCost);
-    mapa.set(d.id, { status, total, folio: texto(o.folio) });
+    mapa.set(d.id, { status, total, folio: texto(o.folio), anticipoRetenido: num(o.retainedDeposit) > 0 });
     sumar(porEstado, EDITABLES.has(status) || FINALES.has(status) ? status : `${status} (retirado o desconocido)`);
 
     sumar(folios, formatoDeFolio(o.folio));
@@ -161,19 +170,26 @@ async function caja(mapa: Map<string, Orden>) {
   }
 
   const resultado: Conteo = {};
+  const esperado: Conteo = {};
   for (const [id, fila] of porOrden) {
     const orden = mapa.get(id)!;
-    const vivos = fila.ids.filter((x) => !reversadas.has(x)).length;
+    const anticipo = fila.ids.filter((x) => esDeAnticipo(x, id));
+    const otros = fila.ids.filter((x) => !esDeAnticipo(x, id));
+    const vivos = fila.ids.filter((x) => !reversadas.has(x));
+    const vivosNoEsperados = orden.anticipoRetenido ? vivos.filter((x) => !esDeAnticipo(x, id)) : vivos;
     if (orden.status === 'Entregado' && fila.entradas > orden.total + TOLERANCIA) sumar(resultado, 'Entregado: entradas de caja > total (cobro duplicado probable, FIN-V01)');
     if (orden.status === 'Entregado' && fila.nEntradas > 1 && fila.entradas > orden.total + TOLERANCIA) sumar(resultado, '  …de ellas con más de una entrada');
-    if (orden.status === 'Cancelado' && vivos > 0) sumar(resultado, 'Cancelado con movimientos de caja sin contra-asiento');
-    if (!FINALES.has(orden.status) && fila.ids.length > 0) sumar(resultado, `${orden.status}: con movimientos de caja (cobro antes de entregar; cobrarla duplicaría entradas)`);
+    if (orden.status === 'Cancelado' && vivosNoEsperados.length > 0) sumar(resultado, 'Cancelado con movimientos de caja sin contra-asiento');
+    if (orden.status === 'Cancelado' && orden.anticipoRetenido && vivos.some((x) => esDeAnticipo(x, id))) sumar(esperado, 'Cancelado con el anticipo retenido en caja (D31)');
+    if (!FINALES.has(orden.status) && otros.length > 0) sumar(resultado, `${orden.status}: con movimientos de caja (cobro antes de entregar; cobrarla duplicaría entradas)`);
+    if (!FINALES.has(orden.status) && anticipo.length > 0) sumar(esperado, `${orden.status}: con el anticipo en caja (D30)`);
   }
   let canceladas = 0;
   for (const o of mapa.values()) if (o.status === 'Cancelado') canceladas++;
 
   console.log(`\ncashDrawerTransactions ligados a órdenes: ${[...porOrden.values()].reduce((s, f) => s + f.ids.length, 0)} en ${porOrden.size} órdenes`);
   imprimir('anomalías por orden', resultado);
+  imprimir('esperado desde el Corte 21 (no es anomalía)', esperado);
   console.log(`  órdenes Canceladas en total: ${canceladas} (las que se cancelaron con el código viejo ya no tienen caja: se borró)`);
 }
 

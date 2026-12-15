@@ -1,8 +1,9 @@
 // src/lib/bodywork-order.ts
 // Lo que una orden de carrocería escribe además de lo que cambió en el editor (Corte 9): la bitácora de etapas
-// (`stageLog`, quién y cuándo) y la fecha compromiso al autorizar (D8). Puro: lo usan saveService (cliente), el
-// guardado del Técnico y el cobro, y las pruebas.
+// (`stageLog`, quién y cuándo), la fecha compromiso al ingresar al taller (D8) y el tipo de cita (Corte 21). Puro: lo
+// usan saveService (cliente), el guardado del Técnico y el cobro, y las pruebas.
 import { BODYWORK_STAGES, serviceLineOf, type BodyworkStageId } from './bodywork';
+import { hasDeposit } from './bodywork-flow';
 import type { BusinessDayOptions } from './business-days';
 import { computeServicePromise, shouldFixPromise } from './service-promise';
 
@@ -40,8 +41,9 @@ export function appendStageLog(raw: unknown, stage: BodyworkStageId, actor: Stag
  * transacción) y lo que este guardado escribe (`writes`):
  * - al pasar a «En Taller» sin etapa, la etapa arranca en Recepción;
  * - cada cambio de etapa agrega su entrada a `stageLog`;
- * - si el guardado escribe un estado autorizado (Agendado o En Taller) y la orden aún no tiene promesa, se fija la fecha
- *   compromiso.
+ * - si el guardado lleva la orden a «En Taller» (el vehículo ingresa) y aún no tiene promesa, se fija la fecha
+ *   compromiso (D8): 7 días hábiles desde hoy;
+ * - si el guardado la agenda sin anticipo, la cita es de valoración (la de ingreso solo sale de «Proponer ingreso»).
  * Una orden de mecánica (o de antes del pivote) no recibe nada.
  */
 export function bodyworkWriteExtras(args: {
@@ -67,6 +69,9 @@ export function bodyworkWriteExtras(args: {
 
   if (writes.status !== undefined && shouldFixPromise(merged, writes.status)) {
     Object.assign(extras, computeServicePromise(now, args.options));
+  }
+  if (writes.status === 'Agendado' && writes.status !== remote?.status && !hasDeposit(merged)) {
+    extras.appointmentKind = 'valuation';
   }
   return extras;
 }

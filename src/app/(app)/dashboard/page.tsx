@@ -17,6 +17,8 @@ import { isValid, startOfDay, endOfDay, isWithinInterval } from 'date-fns';
 import { formatCurrency, cn } from '@/lib/utils';
 import Link from 'next/link';
 import { toZonedTime } from 'date-fns-tz';
+import { isActiveOnDay } from '@/lib/services/service-search.service';
+import { mxDayKey } from '@/lib/date-mx';
 import { DashboardCharts } from './components/DashboardCharts';
 
 const TZ = "America/Mexico_City";
@@ -104,19 +106,15 @@ export default function DashboardPage() {
     const profitFromSales = salesToday.reduce((sum, s) => sum + saleMetrics(s, costs).profit, 0);
     const profitFromServices = completedServicesToday.reduce((sum, s) => sum + serviceMetrics(s, costs).profit, 0);
 
-    const repairingServices = activeServices.filter((s) => s.status === "En Taller");
-    const scheduledTodayServices = activeServices.filter((s) => {
-      if (s.status !== "Agendado") return false;
-      const d = parseDate(s.serviceDate || new Date().toDateString());
-      if (!d || !isValid(d)) return false;
-      const dz = toZonedTime(d, TZ);
-      return isWithinInterval(dz, { start: dayStart, end: dayEnd });
-    });
+    // Lo mismo que la lista «Servicios activos del día»: en taller, con cita hoy (CDMX) y autorizadas esperando
+    // pintura y piezas (Corte 21).
+    const todayKey = mxDayKey();
+    const openToday = activeServices.filter((s) => isActiveOnDay(s, todayKey));
 
     return {
       dailyRevenue: revenueFromSales + revenueFromServices,
       dailyProfit: profitFromSales + profitFromServices,
-      activeServices: repairingServices.length + scheduledTodayServices.length,
+      activeServices: openToday.length,
       lowStockAlerts: allInventory.filter((i) => !i.isService && (i.quantity || 0) <= (i.lowStockThreshold || 0)).length,
     };
   }, [activeServices, completedServicesToday, salesToday, allInventory]);
@@ -243,7 +241,7 @@ export default function DashboardPage() {
                 </div>
               </div>
               <div className="mt-4 pt-4 border-t flex items-center justify-between">
-                <span className="text-xs text-muted-foreground">En taller y agendados para hoy</span>
+                <span className="text-xs text-muted-foreground">En taller, agendados para hoy y autorizados</span>
                 <Link href="/servicios" className="text-xs font-semibold text-blue-600 hover:text-blue-800 transition-colors">
                   Ver panel &rarr;
                 </Link>

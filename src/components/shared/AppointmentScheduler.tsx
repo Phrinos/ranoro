@@ -31,9 +31,19 @@ interface AppointmentSchedulerProps {
   closedDates?: readonly string[];
   /** true si la cita quedó registrada: entonces se cierra el diálogo. */
   onConfirm: (scheduledAt: Date) => Promise<boolean>;
+  /** Carrocería: la cita que agenda el cliente es la de valoración (D33). */
+  title?: string;
+  intro?: string;
 }
 
-export function AppointmentScheduler({ open, onOpenChange, closedDates = [], onConfirm }: AppointmentSchedulerProps) {
+export function AppointmentScheduler({
+  open,
+  onOpenChange,
+  closedDates = [],
+  onConfirm,
+  title = "Agendar cita",
+  intro = "Elige el día y la hora en que traerás tu vehículo.",
+}: AppointmentSchedulerProps) {
   // El diálogo se monta al abrirse: «ahora» y el primer día libre se calculan una vez por apertura.
   const [now] = useState(() => new Date());
   const options = useMemo(() => ({ now, closures: closedDates }), [now, closedDates]);
@@ -65,9 +75,9 @@ export function AppointmentScheduler({ open, onOpenChange, closedDates = [], onC
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md p-0">
         <DialogHeader className="p-6 pb-4">
-          <DialogTitle>Agendar cita</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            Elige el día y la hora en que traerás tu vehículo. Horario del taller: {BUSINESS.hours.text}.
+            {intro} Horario del taller: {BUSINESS.hours.text}.
           </DialogDescription>
         </DialogHeader>
         <div className="px-6 space-y-4">

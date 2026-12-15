@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { AppointmentScheduler } from "@/components/shared/AppointmentScheduler";
 import { ServiceSheetContent, type SignatureType } from "@/components/shared/ServiceSheetContent";
 import { getBodyPanel, getTreatment, serviceLineOf } from "@/lib/bodywork";
+import { DEPOSIT_RATE, depositShown } from "@/lib/bodywork-flow";
 import { SIGNATURE_STATEMENTS } from "@/lib/constants/legal-text";
 import type { PublicServiceView, PublicWorkshop } from "@/lib/public-service";
 import { capitalizeWords, cn } from "@/lib/utils";
@@ -27,7 +28,9 @@ const TicketPreviewModal = dynamic(
 
 type Notice = { kind: "success" | "error"; text: string };
 
-/** Lo que pinta el ticket de 80 mm, tomado de la vista pública (sin teléfono ni pagos). */
+const VALUATION_INTRO = `Elige el día y la hora en que traerás tu vehículo: revisamos color y piezas y se deja el anticipo del ${Math.round(DEPOSIT_RATE * 100)} %.`;
+
+/** Lo que pinta el ticket de 80 mm, tomado de la vista pública (sin teléfono ni pagos: el anticipo, por su importe). */
 function ticketServiceOf(view: PublicServiceView): ServiceRecord {
   return {
     id: view.serviceId ?? view.id,
@@ -53,6 +56,8 @@ function ticketServiceOf(view: PublicServiceView): ServiceRecord {
       promoApplied: item.promoApplied === true,
     })),
     totalCost: view.totalCost,
+    depositAmount: view.depositAmount,
+    depositPaidAt: view.depositPaidAt,
   };
 }
 
@@ -183,6 +188,9 @@ export function PublicServicePortal({
   const [isScheduling, setIsScheduling] = useState(false);
   const [isTicketOpen, setIsTicketOpen] = useState(false);
   const isBusy = pendingAction || isRefreshing;
+  const isBodywork = serviceLineOf(service) === "bodywork";
+  // D32: con anticipo, la cita es la de ingreso que propuso el taller (igual que en las acciones del portal).
+  const isIntake = isBodywork && service.status === "Agendado" && depositShown({ ...service }) > 0;
 
   // La firma que falta se pide sola una vez por estado de la orden; si el cliente la cierra, queda el botón.
   const pendingSignature: SignatureType | null =
@@ -231,12 +239,12 @@ export function PublicServicePortal({
 
   return (
     <>
-      <main className="container mx-auto py-4 sm:py-8">
+      <main className="container mx-auto py-4 sm:py-8 print:max-w-none print:p-0">
         {notice && (
           <div
             role={notice.kind === "error" ? "alert" : "status"}
             className={cn(
-              "mb-6 flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm font-medium",
+              "mb-6 flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm font-medium print:hidden",
               notice.kind === "error" ? "border-red-200 bg-red-50 text-red-800" : "border-green-200 bg-green-50 text-green-800",
             )}
           >
@@ -256,9 +264,19 @@ export function PublicServicePortal({
           workshop={workshop}
           isBusy={isBusy}
           onScheduleClick={() => setIsScheduling(true)}
-          onConfirmClick={() => void run(() => confirmAppointmentAction(publicId), "¡Gracias! Tu cita quedó confirmada.")}
+          onConfirmClick={() =>
+            void run(
+              () => confirmAppointmentAction(publicId),
+              isIntake ? "¡Gracias! Confirmaste la fecha de ingreso de tu vehículo." : "¡Gracias! Tu cita quedó confirmada.",
+            )
+          }
           onCancelAppointment={() =>
-            void run(() => cancelAppointmentAction(publicId), "Tu cita se canceló. Tu orden volvió a cotización y puedes agendar otra fecha.")
+            void run(
+              () => cancelAppointmentAction(publicId),
+              isIntake
+                ? "Rechazaste la fecha de ingreso. El taller te propondrá otra."
+                : "Tu cita se canceló. Tu orden volvió a cotización y puedes agendar otra fecha.",
+            )
           }
           onSignClick={setSignatureType}
           onShowTicketClick={service.status === "Entregado" ? () => setIsTicketOpen(true) : undefined}
@@ -280,8 +298,17 @@ export function PublicServicePortal({
           open
           onOpenChange={setIsScheduling}
           closedDates={workshop.closedDates}
+          title={isBodywork ? "Agendar valoración" : undefined}
+          intro={isBodywork ? VALUATION_INTRO : undefined}
           onConfirm={(scheduledAt) =>
-            run(() => scheduleAppointmentAction(publicId, scheduledAt.toISOString()), "Tu cita quedó agendada. Te esperamos.")
+            run(
+              () => scheduleAppointmentAction(publicId, scheduledAt.toISOString()),
+              !isBodywork
+                ? "Tu cita quedó agendada. Te esperamos."
+                : service.status === "Agendado"
+                  ? "Tu cita de valoración cambió de fecha. Te esperamos."
+                  : "Tu cita de valoración quedó agendada. Te esperamos.",
+            )
           }
         />
       )}

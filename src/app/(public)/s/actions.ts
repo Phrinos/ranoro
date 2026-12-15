@@ -4,11 +4,10 @@
 import { FieldValue, type DocumentReference, type DocumentSnapshot, type Transaction } from "firebase-admin/firestore";
 import { getAdminDb, serverTimestamp } from "@/lib/firebaseAdmin";
 import { checkAppointmentInstant } from "@/lib/appointment-slots";
-import { formatDayKey, isDayKey } from "@/lib/date-mx";
+import { APPOINTMENT_FIELDS, APPOINTMENT_KIND_LABELS, appointmentKindOf, hasDeposit, isBodyworkOrder } from "@/lib/bodywork-flow";
 import { isCurrentPublicLink, stalePublicFields, toPublicServiceData } from "@/lib/public-service";
 import { isSafePublicId, orderOfPublicCopy, type OrderReader } from "@/lib/server/public-service";
 import { displayServiceFolio } from "@/lib/service-folio";
-import { computeServicePromise, promiseWithdrawalEntry, shouldFixPromise, type PromiseLogEntry } from "@/lib/service-promise";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { getWorkshopConfig } from "@/lib/workshop/server";
 
@@ -17,7 +16,6 @@ type ActionResult = { success: boolean; error?: string };
 const SIGNATURE_DATA_URL_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 const MAX_SIGNATURE_LENGTH = 500_000;
 const APPOINTMENT_SUBSTATUSES = new Set(["Sin Confirmar", "Confirmada", "Cancelada"]);
-const PROMISE_FIELDS = ["promisedDeliveryDate", "promiseStartedAt", "promisedBusinessDays"] as const;
 
 /** Error con un mensaje que sí se le puede mostrar al cliente; cualquier otro se reporta genérico. */
 class PortalError extends Error {}
@@ -94,9 +92,13 @@ function portalAudit(trx: Transaction, order: PortalOrder, actionType: "Editar" 
 
 const folioOf = (order: PortalOrder) => displayServiceFolio({ ...order.main, id: order.serviceId });
 
+/** Una orden de carrocería con anticipo ya está autorizada: su cita es la de ingreso, que propone el taller (D32). */
+const isIntakeStage = (main: Record<string, unknown>): boolean => isBodyworkOrder(main) && hasDeposit(main);
+
 /**
- * El cliente agenda o mueve su cita (D4: una ronda del horario, en un día hábil y en el futuro). Agendar es su
- * autorización (D8): en carrocería fija la fecha compromiso una sola vez. La cita llega a la Agenda como orden
+ * El cliente agenda o mueve su cita (D4: una ronda del horario, en un día hábil y en el futuro). En carrocería es la
+ * cita de valoración (revisar color y piezas y dejar el anticipo del 50 %); la de ingreso solo la propone el taller
+ * (D32). Agendar no fija la fecha compromiso: cuenta desde el ingreso (D8). La cita llega a la Agenda como orden
  * «Agendado» sin confirmar (D27).
  */
 export async function scheduleAppointmentAction(publicId: string, scheduledDate: string): Promise<ActionResult> {
@@ -110,15 +112,27 @@ export async function scheduleAppointmentAction(publicId: string, scheduledDate:
     await getAdminDb().runTransaction(async (trx) => {
       const order = await readOrder(trx, cleanId);
       const status = String(order.main.status || "");
+      if (isIntakeStage(order.main)) {
+        throw new PortalError(
+          status === "Agendado"
+            ? "La fecha de ingreso la propone el taller: confírmala o recházala aquí y te proponemos otra."
+            : "Tu orden ya está autorizada: el taller te propondrá aquí la fecha de ingreso para que la confirmes.",
+        );
+      }
       if (status !== "Cotizacion" && status !== "Agendado") {
         throw new PortalError("Esta orden ya no admite citas: el vehículo ya está en el taller o la orden se cerró.");
       }
-      const promise = shouldFixPromise(order.main, "Agendado") ? computeServicePromise(new Date(), { closures: closedDates }) : null;
+      const bodywork = isBodyworkOrder(order.main);
       // El subestado de cita es legado: si quedó «Confirmada» de la cita anterior, contradiría la nueva sin confirmar.
       const removed = APPOINTMENT_SUBSTATUSES.has(String(order.main.subStatus ?? "")) ? ["subStatus"] : [];
-      writeOrder(trx, order, { status: "Agendado", appointmentDateTime, appointmentStatus: "Sin Confirmar", ...promise }, removed);
-      const promiseText = promise ? ` Fecha compromiso: ${formatDayKey(promise.promisedDeliveryDate, "dd/MM/yyyy")}.` : "";
-      portalAudit(trx, order, "Editar", `El cliente agendó su cita desde el portal para la orden #${folioOf(order)} (${check.dayKey} ${check.time}).${promiseText}`);
+      writeOrder(
+        trx,
+        order,
+        { status: "Agendado", appointmentDateTime, appointmentStatus: "Sin Confirmar", ...(bodywork ? { appointmentKind: "valuation" } : {}) },
+        removed,
+      );
+      const what = bodywork ? "su cita de valoración" : "su cita";
+      portalAudit(trx, order, "Editar", `El cliente agendó ${what} desde el portal para la orden #${folioOf(order)} (${check.dayKey} ${check.time}).`);
     });
 
     return { success: true };
@@ -136,7 +150,8 @@ export async function confirmAppointmentAction(publicId: string): Promise<Action
         throw new PortalError("Solo se puede confirmar una cita activa.");
       }
       writeOrder(trx, order, { appointmentStatus: "Confirmada" });
-      portalAudit(trx, order, "Editar", `El cliente confirmó desde el portal su cita de la orden #${folioOf(order)}.`);
+      const kind = APPOINTMENT_KIND_LABELS[isIntakeStage(order.main) ? "intake" : appointmentKindOf(order.main)].toLowerCase();
+      portalAudit(trx, order, "Editar", `El cliente confirmó desde el portal su cita de ${kind} de la orden #${folioOf(order)}.`);
     });
     return { success: true };
   } catch (e: unknown) {
@@ -145,9 +160,10 @@ export async function confirmAppointmentAction(publicId: string): Promise<Action
 }
 
 /**
- * El cliente cancela su cita (SRV-19): la orden vuelve a Cotización, sin cita, y puede volver a agendar. Como retira su
- * autorización, la fecha compromiso también se retira (D8 la cuenta desde la autorización; la siguiente la fija de
- * nuevo) y el motivo queda en la bitácora.
+ * El cliente cancela su cita (SRV-19). La de valoración (o una cita de mecánica): la orden vuelve a Cotización, sin
+ * cita, y puede volver a agendar. La de ingreso que propuso el taller (D32): la rechaza y la orden vuelve a
+ * «Autorizado», sin cita, para que el taller proponga otra; el anticipo no se toca. Ninguna de las dos toca una fecha
+ * compromiso: antes del ingreso no la hay (D8).
  */
 export async function cancelAppointmentAction(publicId: string): Promise<ActionResult> {
   try {
@@ -161,23 +177,15 @@ export async function cancelAppointmentAction(publicId: string): Promise<ActionR
             : "La cita ya no se puede cancelar: el vehículo ya está en el taller o la orden se cerró.",
         );
       }
-      const removed: string[] = ["appointmentDateTime", "appointmentStatus", ...PROMISE_FIELDS];
+      const removed: string[] = [...APPOINTMENT_FIELDS];
       if (APPOINTMENT_SUBSTATUSES.has(String(order.main.subStatus ?? ""))) removed.push("subStatus");
-      const update: Record<string, unknown> = { status: "Cotizacion" };
-      const previousDate = order.main.promisedDeliveryDate;
-      if (isDayKey(previousDate)) {
-        const log = Array.isArray(order.main.promiseLog) ? (order.main.promiseLog as PromiseLogEntry[]) : [];
-        const entry = promiseWithdrawalEntry({
-          previousDate,
-          reason: "El cliente canceló su cita desde el portal; la orden volvió a cotización.",
-          actor: null,
-          now: new Date(),
-        });
-        update.promiseLog = [...log, entry];
+      if (isIntakeStage(order.main)) {
+        writeOrder(trx, order, { status: "Autorizado" }, removed);
+        portalAudit(trx, order, "Cancelar", `El cliente rechazó desde el portal la fecha de ingreso de la orden #${folioOf(order)}: vuelve a Autorizado para proponer otra.`);
+        return;
       }
-      writeOrder(trx, order, update, removed);
-      const previous = isDayKey(previousDate) ? ` Se retiró la fecha compromiso del ${formatDayKey(previousDate, "dd/MM/yyyy")}.` : "";
-      portalAudit(trx, order, "Cancelar", `El cliente canceló su cita desde el portal: la orden #${folioOf(order)} volvió a Cotización.${previous}`);
+      writeOrder(trx, order, { status: "Cotizacion" }, removed);
+      portalAudit(trx, order, "Cancelar", `El cliente canceló su cita desde el portal: la orden #${folioOf(order)} volvió a Cotización.`);
     });
     return { success: true };
   } catch (e: unknown) {

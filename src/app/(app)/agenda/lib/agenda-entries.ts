@@ -3,6 +3,7 @@
 // cancelada o en la que el cliente no se presentó no lo ocupa.
 import type { Appointment, ServiceRecord } from '@/types';
 import { APPOINTMENT_SLOTS, APPOINTMENT_SLOT_MINUTES, appointmentParts } from '@/lib/appointment-slots';
+import { APPOINTMENT_KIND_LABELS, appointmentKindOf, type AppointmentKind } from '@/lib/bodywork-flow';
 import { mxDayKeysRange, parseAnyDate, shiftDayKey, shiftMonthKey } from '@/lib/date-mx';
 import { displayServiceFolio } from '@/lib/service-folio';
 import { normalizePlate } from '@/lib/vehicles/plate';
@@ -24,6 +25,8 @@ interface EntryBase {
   /** Ocupa cupo: ni cancelada ni «No se presentó». */
   occupies: boolean;
   unconfirmed: boolean;
+  /** Valoración o ingreso (Corte 21); una cita o una orden sin tipo se lee como de ingreso. */
+  appointmentKind: AppointmentKind;
   plate: string;
   vehicleLabel: string;
   ownerName: string;
@@ -102,6 +105,7 @@ function appointmentEntry(appointment: Appointment): AppointmentEntry | null {
     vehicleKey: vehicleKeyOf(appointment.vehicleId, plate, `apt:${appointment.id}`),
     occupies: occupiesSlot(appointment.status),
     unconfirmed: text(appointment.status) === 'Pendiente',
+    appointmentKind: appointmentKindOf(appointment),
     plate,
     vehicleLabel: car || vehicleIdentifierCar(appointment.vehicleIdentifier),
     ownerName: text(appointment.ownerName),
@@ -131,6 +135,7 @@ function serviceEntry(service: ServiceRecord, instant: Date): ServiceEntry {
     vehicleKey: vehicleKeyOf(service.vehicleId, plate, `svc:${service.id}`),
     occupies: occupiesSlot(appointmentStatus),
     unconfirmed: appointmentStatus === 'Sin Confirmar',
+    appointmentKind: appointmentKindOf(service),
     plate,
     vehicleLabel: car || vehicleIdentifierCar(service.vehicleIdentifier),
     ownerName: text(service.customerName),
@@ -282,6 +287,7 @@ export function entryMatches(entry: AgendaEntry, rawQuery: string): boolean {
     entry.phone,
     entry.notes,
     entry.kind === 'service' ? entry.folio : '',
+    APPOINTMENT_KIND_LABELS[entry.appointmentKind],
     entry.kind === 'appointment' ? text(entry.appointment.vehicleIdentifier) : text(entry.service.vehicleIdentifier),
   ];
   return haystack.some((s) => s.toLowerCase().includes(q));

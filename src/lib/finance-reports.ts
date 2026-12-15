@@ -1,8 +1,9 @@
 // src/lib/finance-reports.ts
 // Los tres reportes de Administración sobre la misma definición (finance-metrics):
 // - Corte del día: el libro de caja por método de pago (base efectivo; incluye cobros, comisiones, compras y abonos).
-// - Movimientos: documentos (órdenes entregadas, ventas, compras) + caja propia (manual y comisiones). Los cobros y
-//   pagos de caja ligados a un documento se listan como detalle y NO suman: cada peso cuenta una vez.
+// - Movimientos: documentos (órdenes entregadas, anticipos retenidos de órdenes canceladas, ventas, compras) + caja
+//   propia (manual y comisiones). Los cobros y pagos de caja ligados a un documento (también el anticipo de una orden,
+//   que cuenta al entregarla) se listan como detalle y NO suman: cada peso cuenta una vez.
 // - Resumen del mes: estado de resultados estimado con la utilidad sin IVA (D25).
 import { round2, splitIva, toNumber } from './money';
 import {
@@ -11,6 +12,8 @@ import {
   isCountedSale,
   isDeliveredService,
   monthlyEquivalent,
+  retainedDepositMetrics,
+  retainedDepositOf,
   monthlyPayroll,
   purchaseAmounts,
   saleMetrics,
@@ -125,6 +128,8 @@ export interface MovementRow {
   cost: number;
   /** Utilidad sin IVA; solo en órdenes y ventas. */
   profit: number | null;
+  /** D31: anticipo que el taller retuvo al cancelar una orden (ingreso del día de la cancelación). */
+  retainedDeposit?: boolean;
   origin?: CashOrigin;
   isReversal?: boolean;
   reversalOf?: string;
@@ -160,6 +165,19 @@ export function buildMovementRows(input: MovementInput, range: DateRange, costs?
       notes: str(s.notes) || undefined,
       amount: m.revenue, isIncome: true, counts: true, line: 'income', lineAmount: m.revenue,
       cost: m.cost, profit: m.profit, raw: s,
+    });
+  }
+
+  for (const s of input.services) {
+    const d = parseAnyDate(s.cancellationTimestamp);
+    if (retainedDepositOf(s) <= 0 || !d || !isInRange(d, range)) continue;
+    const m = retainedDepositMetrics(s);
+    rows.push({
+      key: `ret:${s.id}`, id: s.id, date: d, kind: 'Servicio',
+      description: `Anticipo retenido — Orden #${displayServiceFolio(s)} (cancelada)`,
+      notes: str(s.cancellationReason) || undefined,
+      amount: m.revenue, isIncome: true, counts: true, line: 'income', lineAmount: m.revenue,
+      cost: 0, profit: m.profit, retainedDeposit: true, raw: s,
     });
   }
 
@@ -243,12 +261,15 @@ export interface MonthSummaryInput extends MovementInput {
 export interface MonthSummary {
   serviceRevenue: number;
   serviceCount: number;
+  /** D31: anticipos retenidos de órdenes canceladas con la pintura ya pedida (IVA incluido). */
+  retainedDeposits: number;
+  retainedDepositCount: number;
   saleRevenue: number;
   saleCount: number;
   manualIncome: number;
   /** Ingresos con IVA incluido. */
   totalRevenue: number;
-  /** IVA trasladado de órdenes y ventas. */
+  /** IVA trasladado de órdenes, anticipos retenidos y ventas. */
   ivaTrasladado: number;
   revenueNet: number;
   purchaseCost: number;
@@ -267,17 +288,18 @@ export interface MonthSummary {
 
 export function summarizeMonth(input: MonthSummaryInput, range: DateRange): MonthSummary {
   const rows = buildMovementRows(input, range);
-  let serviceRevenue = 0, serviceCount = 0, saleRevenue = 0, saleCount = 0;
+  let serviceRevenue = 0, serviceCount = 0, saleRevenue = 0, saleCount = 0, retainedDeposits = 0, retainedDepositCount = 0;
   let manualIncome = 0, manualExpenses = 0, cardFees = 0, purchaseCost = 0, purchaseCount = 0;
   for (const r of rows) {
-    if (r.kind === 'Servicio') { serviceRevenue += r.amount; serviceCount++; }
+    if (r.retainedDeposit) { retainedDeposits += r.amount; retainedDepositCount++; }
+    else if (r.kind === 'Servicio') { serviceRevenue += r.amount; serviceCount++; }
     else if (r.kind === 'Venta') { saleRevenue += r.amount; saleCount++; }
     else if (r.kind === 'Compra') { purchaseCost += purchaseAmounts(r.raw).net; purchaseCount++; }
     else if (r.counts && r.origin === 'card_fee') cardFees += r.lineAmount;
     else if (r.counts && r.line === 'income') manualIncome += r.lineAmount;
     else if (r.counts && r.line === 'expense') manualExpenses += r.lineAmount;
   }
-  const docsRevenue = round2(serviceRevenue + saleRevenue);
+  const docsRevenue = round2(serviceRevenue + retainedDeposits + saleRevenue);
   const ivaTrasladado = splitIva(docsRevenue).iva;
   const totalRevenue = round2(docsRevenue + manualIncome);
   const revenueNet = round2(totalRevenue - ivaTrasladado);
@@ -292,6 +314,7 @@ export function summarizeMonth(input: MonthSummaryInput, range: DateRange): Mont
       rows.reduce((sum, r) => (r.counts && r.line === 'expense' && r.origin === 'manual' && isPayrollText(r.description) ? sum + r.lineAmount : sum), 0) > 0);
   return {
     serviceRevenue: round2(serviceRevenue), serviceCount,
+    retainedDeposits: round2(retainedDeposits), retainedDepositCount,
     saleRevenue: round2(saleRevenue), saleCount,
     manualIncome: round2(manualIncome),
     totalRevenue, ivaTrasladado, revenueNet,

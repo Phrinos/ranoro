@@ -8,6 +8,7 @@ import type { Appointment } from "@/types";
 import { Clock, User, Edit, Trash2, CheckCircle, XCircle, AlertCircle, FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatMx } from "@/lib/date-mx";
+import { APPOINTMENT_KIND_LABELS, type AppointmentKind } from "@/lib/bodywork-flow";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import type { AppointmentEntry, ServiceEntry } from "../lib/agenda-entries";
 import { TEMPORAL_VEHICLE_ID } from "../lib/agenda-entries";
@@ -53,6 +54,20 @@ const SERVICE_STATUS_BADGE: Record<string, string> = {
   Confirmada: "bg-emerald-100 text-emerald-700 border-emerald-300",
   Cancelada: "bg-red-100 text-red-700 border-red-300",
 };
+
+const KIND_CLASSES: Record<AppointmentKind, string> = {
+  valuation: "bg-violet-50 text-violet-700 border-violet-200",
+  intake: "bg-sky-50 text-sky-700 border-sky-200",
+};
+
+/** «Valoración» o «Ingreso» (Corte 21): confirmar cuenta igual para las dos. */
+function KindTag({ kind }: { kind: AppointmentKind }) {
+  return (
+    <span className={cn("inline-flex w-fit items-center text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md border", KIND_CLASSES[kind])}>
+      {APPOINTMENT_KIND_LABELS[kind]}
+    </span>
+  );
+}
 
 const ACTIONS_CLASS =
   "flex items-center gap-0.5 shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity";
@@ -168,6 +183,9 @@ export function AppointmentCard({ entry, canManage, busy, onEdit, onConfirm, onC
 
       <div className="mt-1 flex items-end justify-between border-t border-slate-100 pt-2.5 gap-2">
         <div className="flex-1 min-w-0">
+          <div className="mb-1">
+            <KindTag kind={entry.appointmentKind} />
+          </div>
           {appointment.serviceTypeLabels && appointment.serviceTypeLabels.length > 0 && (
             <p className="text-[10px] font-bold text-primary uppercase tracking-wider mb-0.5 truncate">
               {appointment.serviceTypeLabels[0]}
@@ -253,10 +271,13 @@ export function ScheduledServiceCard({ entry, canManage, busy, onConfirm }: Sche
       <OwnerRow name={entry.ownerName} phone={entry.phone} />
 
       <div className="mt-1 flex items-center justify-between border-t border-slate-100 pt-2.5 gap-2">
-        <p className="inline-flex items-center gap-1.5 text-[10px] font-bold text-sky-700 uppercase tracking-wider min-w-0">
-          <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />
-          <span className="truncate">Orden {entry.folio}</span>
-        </p>
+        <div className="flex flex-col gap-1 min-w-0">
+          <KindTag kind={entry.appointmentKind} />
+          <p className="inline-flex items-center gap-1.5 text-[10px] font-bold text-sky-700 uppercase tracking-wider min-w-0">
+            <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span className="truncate">Orden {entry.folio}</span>
+          </p>
+        </div>
         <div className="flex items-center gap-1 shrink-0">
           {canManage && entry.unconfirmed && entry.occupies && (
             <Button variant="ghost" size="icon" className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50" onClick={onConfirm} disabled={busy} title="Confirmar" aria-label={`Confirmar la cita de la orden ${entry.folio}`}>

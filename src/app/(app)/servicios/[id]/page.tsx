@@ -3,12 +3,15 @@
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
+import { ToastAction } from "@/components/ui/toast";
 import { useRouter, useParams, useSearchParams, notFound } from "next/navigation";
 import { serviceService, inventoryService, agendaService, ServiceOrderError } from "@/lib/services";
 import { Loader2, ArrowLeft, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { ServiceEditor } from "../components/editor/service-editor";
-import { CancelServiceDialog } from "../components/dialogs/cancel-service-dialog";
+import { CancelServiceDialog, depositCancellationResult } from "../components/dialogs/cancel-service-dialog";
+import { PreIntakeCard } from "../components/cards/pre-intake-card";
+import type { DepositRequest } from "../components/dialogs/deposit-dialog";
 import { useServicesData } from "../components/hooks/use-services-data";
 import { requestServiceFolio, saveServiceAsTechnician } from "../lib/order-actions";
 import type { ServiceRecord, Vehicle, InventoryItem, InventoryCategory, Supplier } from "@/types";
@@ -53,7 +56,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import type { SaveServiceInput, SaveServiceResult } from "@/lib/services/service.service";
+import type { PaintSupplyChange, SaveServiceInput, SaveServiceResult } from "@/lib/services/service.service";
+import { depositCancellation } from "@/lib/bodywork-flow";
 import type { ItemFormValues as InventoryItemFormValues } from "@/app/(app)/punto-de-venta/components/dialogs/item-dialog";
 import { createInventoryItemFromForm } from "../components/new-inventory-item";
 import { adminService } from "@/lib/services";
@@ -63,6 +67,9 @@ import { newBodyworkItem } from "../lib/bodywork-items";
 import { saveVehicleFromOrder } from "../lib/order-vehicle";
 
 type LooseSetValue = (name: string, value: unknown, options?: { shouldDirty?: boolean }) => void;
+
+/** Lo que el anticipo, la propuesta de ingreso y su retiro mueven en la orden y el formulario muestra. */
+const FLOW_FIELDS = ["status", "appointmentDateTime"] as const;
 
 const ITEM_ERROR_FIELDS = ["name", "itemName", "sellingPrice"] as const;
 // En carrocería el tipo (`name`) es el tratamiento: su error es el de elegir tratamiento.
@@ -101,6 +108,7 @@ function collectErrorMessages(errors: FieldErrors<ServiceFormValues>, bodywork =
 const TAB_FOR_STATUS: Record<string, string> = {
   Cotizacion: "cotizaciones",
   Agendado: "activos",
+  Autorizado: "activos",
   "En Taller": "activos",
 };
 
@@ -169,6 +177,9 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
   const [assignedFolio, setAssignedFolio] = useState<string | null>(null);
   // Carrocería: promesa y bitácoras como quedaron en Firestore (las escribe el guardado, no el formulario).
   const [bodyworkMeta, setBodyworkMeta] = useState<BodyworkOrderMeta>({});
+  // La orden como está en Firestore (null en un borrador sin guardar): anticipo, pintura, propuesta de ingreso y los
+  // estados que ofrece el selector se deciden con ella, nunca con el formulario.
+  const [savedRecord, setSavedRecord] = useState<ServiceRecord | null>(null);
 
   const redirectUrl = useRef<string | null>(null);
   // Campos en conflicto ya avisados: el autoguardado no vuelve a abrir el diálogo cada 30 s por el mismo conflicto.
@@ -246,6 +257,7 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
           : await serviceService.saveService({ ...input, actor: actorRef.current });
         if (typeof result.record.status === "string") setSavedStatus(result.record.status);
         setBodyworkMeta(pickBodyworkMeta(result.record));
+        setSavedRecord(result.record);
         if (result.created) onCreatedRef.current(result.record);
         if (result.plan.locked?.length) {
           toast({
@@ -297,6 +309,7 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
             return;
           }
           setInitialData(data);
+          setSavedRecord(data);
           setBodyworkMeta(pickBodyworkMeta(data));
           setSavedStatus(typeof data.status === "string" ? data.status : undefined);
           // Folio pendiente (falló la llamada al crear) o una orden abierta de antes del consecutivo: se numera al abrirla.
@@ -331,6 +344,7 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
             photoReports: [],
           };
           setInitialData(draft as unknown as ServiceRecord);
+          setSavedRecord(null);
           setBodyworkMeta({});
           setSavedStatus(undefined);
         }
@@ -628,6 +642,7 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
       });
       const record = await withFolio(delivered);
       setSavedStatus("Entregado");
+      setSavedRecord(record);
       setBodyworkMeta(pickBodyworkMeta(record));
       setIsPaymentDialogOpen(false);
       toast({ title: "Servicio Completado" });
@@ -663,11 +678,13 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
       });
       setSavedStatus("Cancelado");
       setIsCancelOpen(false);
+      const delivered = outcome.wasDelivered
+        ? `${outcome.reversals === 1 ? "Se registró 1 contra-asiento" : `Se registraron ${outcome.reversals} contra-asientos`} de caja y los insumos regresaron al inventario.`
+        : null;
+      const deposit = outcome.alreadyCancelled ? null : depositCancellationResult(outcome.deposit);
       toast({
         title: formMode === "quote" ? "Cotización cancelada" : "Orden cancelada",
-        description: outcome.wasDelivered
-          ? `${outcome.reversals === 1 ? "Se registró 1 contra-asiento" : `Se registraron ${outcome.reversals} contra-asientos`} de caja y los insumos regresaron al inventario.`
-          : undefined,
+        description: [delivered, deposit].filter(Boolean).join(" ") || undefined,
       });
       router.push("/servicios?tab=historial");
     } catch (e) {
@@ -691,20 +708,210 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
     }
   };
 
-  // Fecha compromiso (D8): registrar la autorización de una orden que no la tiene y moverla con motivo.
+  // Fecha compromiso (D8): registrar el ingreso de una orden En Taller que no la tiene y moverla con motivo.
   const canManagePromise = abilities.edit && !technicianMode;
 
   const handleFixPromise = async () => {
     if (!initialData?.id || !actor || !canManagePromise) {
-      toast({ title: "Sin permiso", description: "Tu rol no puede registrar la autorización.", variant: "destructive" });
+      toast({ title: "Sin permiso", description: "Tu rol no puede registrar el ingreso.", variant: "destructive" });
       return;
     }
     try {
       const result = await serviceService.fixServicePromise(initialData.id, actor);
       setBodyworkMeta((prev) => ({ ...prev, ...result }));
-      toast({ title: result.changed ? "Autorización registrada" : "La orden ya tenía fecha compromiso" });
+      toast({ title: result.changed ? "Ingreso registrado" : "La orden ya tenía fecha compromiso" });
     } catch (e) {
-      toast({ title: "No se registró la autorización", description: e instanceof Error ? e.message : undefined, variant: "destructive" });
+      toast({ title: "No se registró el ingreso", description: e instanceof Error ? e.message : undefined, variant: "destructive" });
+    }
+  };
+
+  // ── Antes del ingreso (D30–D32): anticipo, pintura y propuesta de ingreso, sobre la orden guardada ──
+  const canManageIntake = abilities.edit && !technicianMode;
+  const hasPendingChanges = autosave.hasUnsavedChanges || savesInFlight > 0;
+
+  /**
+   * Trae al formulario el estado y la cita que movió una acción del servidor (anticipo, propuesta, retiro) y los toma
+   * como base, dentro de la fila: el siguiente guardado no los ve como cambio del usuario ni los regresa. Lo que el
+   * usuario ya cambió y no ha guardado no se toca: el siguiente «Guardar» lo marca como conflicto y él elige.
+   */
+  const syncFlowFields = useCallback(
+    (fresh: ServiceRecord): Promise<void> => {
+      const dirty = methods.formState.dirtyFields as Record<string, unknown>;
+      const fields = FLOW_FIELDS.filter((field) => !dirty[field]);
+      if (fields.length === 0) return Promise.resolve();
+      return saveQueue.acceptRemote(fields, fresh, () => {
+        const serverForm: Record<string, unknown> = { ...hydrateServiceRecord(fresh, usersRef.current) };
+        const defaults: Record<string, unknown> = { ...(methods.formState.defaultValues ?? {}) };
+        const setFormField = methods.setValue as unknown as LooseSetValue;
+        for (const field of fields) {
+          setFormField(field, serverForm[field], { shouldDirty: false });
+          defaults[field] = serverForm[field];
+        }
+        methods.reset(defaults as ServiceFormValues, { keepValues: true, keepErrors: true });
+      });
+    },
+    [saveQueue, methods]
+  );
+
+  /** Relee la orden después de una acción del servidor; null si no se pudo (el aviso lo da quien llama). */
+  const refreshSavedOrder = useCallback(async (orderId: string): Promise<ServiceRecord | null> => {
+    try {
+      const fresh = (await serviceService.getDocById("serviceRecords", orderId)) as ServiceRecord | null;
+      if (!fresh) return null;
+      setSavedRecord(fresh);
+      setBodyworkMeta(pickBodyworkMeta(fresh));
+      if (typeof fresh.status === "string") setSavedStatus(fresh.status);
+      await syncFlowFields(fresh);
+      return fresh;
+    } catch (e) {
+      console.error("No se pudo releer la orden:", e);
+      return null;
+    }
+  }, [syncFlowFields]);
+
+  const notifyStaleOrder = () =>
+    toast({ title: "No se pudo actualizar la orden en pantalla", description: "Recarga la página para ver los cambios." });
+
+  /** «Guardar cambios» desde la tarjeta: el mismo guardado explícito de «Guardar», sin salir de la orden. */
+  const handleSaveInPlace = () => {
+    if (!canSave || !actor) {
+      toast({ title: "Sin permiso", description: "Tu rol no puede guardar esta orden.", variant: "destructive" });
+      return Promise.resolve();
+    }
+    return methods.handleSubmit(async () => {
+      try {
+        const result = await saveExplicit();
+        if (result.plan.conflicts.length) {
+          showConflict(result, "explicit");
+          return;
+        }
+        lastConflictRef.current = "";
+        autosave.markSaved();
+        toast({ title: "Cambios guardados" });
+      } catch (e) {
+        notifySaveError(e, "Error al Guardar");
+      }
+    }, onValidationErrors)();
+  };
+
+  const handleShowReceipt = () => {
+    if (savedRecord) void handleShowShareDialog(savedRecord);
+  };
+
+  // Una orden nueva ya tiene id desde su primer guardado (en /servicios/nuevo no hay serviceId en la ruta).
+  const orderId = savedRecord?.id ?? null;
+
+  const handleRegisterDeposit = async (request: DepositRequest): Promise<boolean> => {
+    if (!orderId || !actor || !abilities.charge) {
+      toast({ title: "Sin permiso", description: "Tu rol no puede cobrar anticipos.", variant: "destructive" });
+      return false;
+    }
+    if (hasPendingChanges) {
+      toast({ title: "Guarda la orden primero", description: "El anticipo se calcula con el total guardado.", variant: "destructive" });
+      return false;
+    }
+    try {
+      const result = await serviceService.registerServiceDeposit(orderId, { ...request, actor });
+      const fresh = await refreshSavedOrder(orderId);
+      toast({
+        title: result.alreadyRegistered ? "El anticipo ya estaba registrado" : "Anticipo registrado",
+        description: result.alreadyRegistered
+          ? `Se había guardado por ${formatCurrency(result.amount)} (${result.method}); no se cobró otra vez.`
+          : `${formatCurrency(result.amount)} (${result.method}). La orden pasa a Autorizado.`,
+        action: fresh ? (
+          <ToastAction altText="Ver el recibo del anticipo" onClick={() => void handleShowShareDialog(fresh)}>
+            Ver recibo
+          </ToastAction>
+        ) : undefined,
+      });
+      if (!fresh) notifyStaleOrder();
+      return true;
+    } catch (e) {
+      if (e instanceof ServiceOrderError && e.code === "ALREADY_DEPOSITED") {
+        await refreshSavedOrder(orderId);
+        toast({ title: "La orden ya tiene anticipo", description: e.message });
+        return true;
+      }
+      if (e instanceof ServiceOrderError) void refreshSavedOrder(orderId);
+      toast({ title: "No se registró el anticipo", description: e instanceof Error ? e.message : undefined, variant: "destructive" });
+      return false;
+    }
+  };
+
+  const handlePaintChange = async (change: PaintSupplyChange): Promise<boolean> => {
+    if (!orderId || !actor || !canManageIntake) {
+      toast({ title: "Sin permiso", description: "Tu rol no puede cambiar la pintura de la orden.", variant: "destructive" });
+      return false;
+    }
+    try {
+      const paint = await serviceService.updatePaintSupply(orderId, change, actor);
+      setSavedRecord((prev) => (prev ? { ...prev, paint } : prev));
+      const title =
+        change.colorCode !== undefined
+          ? "Color guardado"
+          : change.ordered === true
+            ? "Pintura pedida"
+            : change.received === true
+              ? "Pintura recibida"
+              : change.received === false
+                ? "Se desmarcó la pintura recibida"
+                : "Se desmarcó la pintura pedida";
+      toast({ title });
+      return true;
+    } catch (e) {
+      if (e instanceof ServiceOrderError) void refreshSavedOrder(orderId);
+      toast({ title: "No se guardó la pintura", description: e instanceof Error ? e.message : undefined, variant: "destructive" });
+      return false;
+    }
+  };
+
+  const handleProposeIntake = async (scheduledAt: Date): Promise<boolean> => {
+    if (!orderId || !actor || !canManageIntake) {
+      toast({ title: "Sin permiso", description: "Tu rol no puede proponer el ingreso.", variant: "destructive" });
+      return false;
+    }
+    if (hasPendingChanges) {
+      toast({ title: "Guarda la orden primero", description: "La propuesta se revisa con la orden guardada.", variant: "destructive" });
+      return false;
+    }
+    try {
+      await serviceService.proposeIntake(orderId, { appointmentDateTime: scheduledAt.toISOString() }, actor);
+      const fresh = await refreshSavedOrder(orderId);
+      toast({ title: "Ingreso propuesto", description: "El cliente lo confirma o lo rechaza en su portal." });
+      if (!fresh) notifyStaleOrder();
+      return true;
+    } catch (e) {
+      if (e instanceof ServiceOrderError) void refreshSavedOrder(orderId);
+      toast({ title: "No se propuso el ingreso", description: e instanceof Error ? e.message : undefined, variant: "destructive" });
+      return false;
+    }
+  };
+
+  const handleWithdrawIntake = async (): Promise<void> => {
+    if (!orderId || !actor || !canManageIntake) {
+      toast({ title: "Sin permiso", description: "Tu rol no puede retirar la propuesta de ingreso.", variant: "destructive" });
+      return;
+    }
+    // El editor no escucha la orden en vivo: si el cliente ya confirmó o rechazó en su portal, se avisa antes de retirar.
+    const shown = savedRecord;
+    const latest = await refreshSavedOrder(orderId);
+    if (
+      latest &&
+      (latest.status !== shown?.status ||
+        latest.appointmentStatus !== shown?.appointmentStatus ||
+        latest.appointmentDateTime !== shown?.appointmentDateTime)
+    ) {
+      toast({ title: "La orden cambió", description: "El cliente respondió en su portal. Revisa la propuesta antes de retirarla." });
+      return;
+    }
+    try {
+      await serviceService.withdrawIntakeProposal(orderId, actor);
+      const fresh = await refreshSavedOrder(orderId);
+      toast({ title: "Propuesta de ingreso retirada", description: "La orden vuelve a Autorizado." });
+      if (!fresh) notifyStaleOrder();
+    } catch (e) {
+      if (e instanceof ServiceOrderError) void refreshSavedOrder(orderId);
+      toast({ title: "No se retiró la propuesta", description: e instanceof Error ? e.message : undefined, variant: "destructive" });
     }
   };
 
@@ -818,6 +1025,25 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
         onFixPromise={handleFixPromise}
         onReschedulePromise={handleReschedulePromise}
         canChangeServiceLine={!technicianMode && (currentStatus ?? "Cotizacion") === "Cotizacion"}
+        savedRecord={savedRecord}
+        preIntake={
+          savedRecord ? (
+            <PreIntakeCard
+              record={savedRecord}
+              isReadOnly={isReadOnly}
+              canCharge={abilities.charge}
+              canManage={canManageIntake}
+              hasUnsavedChanges={autosave.hasUnsavedChanges}
+              isSaving={savesInFlight > 0}
+              onSaveNow={handleSaveInPlace}
+              onRegisterDeposit={handleRegisterDeposit}
+              onPaintChange={handlePaintChange}
+              onProposeIntake={handleProposeIntake}
+              onWithdrawIntake={handleWithdrawIntake}
+              onShowReceipt={handleShowReceipt}
+            />
+          ) : null
+        }
       />
 
       {/* Modals */}
@@ -851,6 +1077,7 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
         onOpenChange={setIsCancelOpen}
         delivered={isDelivered}
         isQuote={currentStatus === "Cotizacion"}
+        deposit={depositCancellation(savedRecord)}
         onConfirm={handleCancelOrder}
       />
 

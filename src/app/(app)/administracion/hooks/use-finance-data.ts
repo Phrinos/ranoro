@@ -51,6 +51,26 @@ export function useRangeDocs(collectionName: RangeCollection, range: DateRange |
   return { docs: value, meta };
 }
 
+/**
+ * Órdenes de los reportes: las entregadas en el rango (por fecha de entrega) más las canceladas en el rango (por fecha
+ * de cancelación), sin repetir: el anticipo retenido de una cancelación (D31) es ingreso de ese día y esas órdenes no
+ * tienen fecha de entrega.
+ */
+export function useReportServices(range: DateRange | null) {
+  const delivered = useRangeDocs("serviceRecords", range);
+  const key = rangeKey(range);
+  const cancelled = useKeyedSubscription(key ? `serviceRecords:cancelled:${key}` : null, NO_DOCS, (emit) =>
+    financeService.onCancelledServicesInRange(range!, emit),
+  );
+  const docs = useMemo(() => {
+    if (cancelled.value.length === 0) return delivered.docs;
+    const byId = new Map(delivered.docs.map((d) => [d.id, d]));
+    for (const d of cancelled.value) if (!byId.has(d.id)) byId.set(d.id, d);
+    return [...byId.values()];
+  }, [delivered.docs, cancelled.value]);
+  return { docs, meta: combineMeta(delivered.meta, cancelled.meta) };
+}
+
 export function useCashDay(dayKey: string) {
   const range = useMemo(() => mxDayRange(dayKey), [dayKey]);
   const { docs, meta } = useRangeDocs("cashDrawerTransactions", range);

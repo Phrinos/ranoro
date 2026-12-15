@@ -1,7 +1,7 @@
 // Lo que guarda el diálogo de cita. Al editar, lo que el usuario vació se BORRA del documento (`clear`, que el diálogo
 // convierte en deleteField()); al crear simplemente no se escribe. Las citas de vehículo temporal guardan marca,
 // modelo y año en sus propios campos para no perderlos al editar.
-import type { AppointmentStatus } from '@/types';
+import type { AppointmentKind, AppointmentStatus } from '@/types';
 import { appointmentInstant, isAppointmentDay, isAppointmentSlot } from '@/lib/appointment-slots';
 import { isDayKey } from '@/lib/date-mx';
 import { normalizePlate } from '@/lib/vehicles/plate';
@@ -40,6 +40,8 @@ export interface AppointmentFormInput {
   dayKey: string;
   time: string;
   status: AppointmentStatus;
+  /** Valoración o ingreso (Corte 21); sin él no se escribe. */
+  appointmentKind?: AppointmentKind;
   serviceType: string;
   notes: string;
   /** null = ninguna cotización vinculada. */
@@ -100,6 +102,7 @@ export function buildAppointmentWrite(input: AppointmentFormInput): AppointmentW
     appointmentDateTime: instant.toISOString(),
     status: input.status,
   };
+  if (input.appointmentKind) data.appointmentKind = input.appointmentKind;
   const clear: ClearableAppointmentField[] = [];
   for (const field of CLEARABLE_APPOINTMENT_FIELDS) {
     const value = optional[field];

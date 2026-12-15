@@ -293,3 +293,94 @@ describe('aviso de nómina contada dos veces', () => {
     expect(summarizeMonth(input({ users: sueldo, cash: [...caja, nominaCaja, rev] }), monthRange).payrollOverlap).toBe(false);
   });
 });
+
+// ── Corte 21: anticipo de carrocería (D30) y anticipo retenido (D31) ─────────
+describe('anticipo: entra a caja el día que se cobra y la orden cuenta al entregarse (sin doble conteo)', () => {
+  const DEP_DAY = '2026-12-10';
+  const depAt = `${DEP_DAY}T13:00:00-06:00`;
+  const deliveredAt = `${DAY}T17:00:00-06:00`;
+  const orden = {
+    id: 'emu-bw-ent', folio: 'RNR-00100', status: 'Entregado', serviceLine: 'bodywork', totalCost: 4000,
+    deliveryDateTime: deliveredAt, serviceItems: [],
+    payments: [{ kind: 'deposit', method: 'Tarjeta', amount: 2000, date: depAt }, { method: 'Efectivo', amount: 2000, date: deliveredAt }],
+    cardCommission: 81.2,
+  };
+  const cajaOrden: Tx[] = [
+    { id: 'emu-bw-ent__deposit', date: depAt, type: 'Entrada', amount: 2000, origin: 'service', relatedType: 'Servicio', relatedId: 'emu-bw-ent', paymentMethod: 'Tarjeta', concept: 'Anticipo de la orden #RNR-00100' },
+    { id: 'emu-bw-ent__deposit_fee', date: depAt, type: 'Salida', amount: 81.2, origin: 'card_fee', relatedType: 'Servicio', relatedId: 'emu-bw-ent', paymentMethod: 'Tarjeta', concept: 'Comisión Terminal (Tarjeta) - Anticipo orden #RNR-00100' },
+    { id: 'emu-bw-ent__pay_0', date: deliveredAt, type: 'Entrada', amount: 2000, origin: 'service', relatedType: 'Servicio', relatedId: 'emu-bw-ent', paymentMethod: 'Efectivo', concept: 'Pago de servicio #RNR-00100' },
+  ];
+  const input = { services: [orden], sales: [], purchases: [], cash: cajaOrden, fixedExpenses: [], users: [] };
+
+  it('el corte del día del anticipo lo cuenta (tarjeta) con su comisión; el del día de entrega, solo el saldo', () => {
+    const depDay = summarizeCashDay(cajaOrden.filter((t) => mxDayKey(new Date(String(t.date))) === DEP_DAY));
+    expect(depDay.card).toEqual({ income: 2000, expenses: 81.2, net: 1918.8 });
+    expect(depDay.bySource['Cobro de orden']).toEqual({ total: 2000, count: 1 });
+    const delivery = summarizeCashDay(cajaOrden.filter((t) => mxDayKey(new Date(String(t.date))) === DAY));
+    expect(delivery.income).toBe(2000);
+    expect(delivery.cash.income).toBe(2000);
+  });
+
+  it('el Resumen del mes cuenta la orden una vez por su total y la comisión del anticipo una vez', () => {
+    const m = summarizeMonth(input, monthRange);
+    expect(m.serviceRevenue).toBe(4000);
+    expect(m.serviceCount).toBe(1);
+    expect(m.manualIncome).toBe(0);
+    expect(m.cardFees).toBe(81.2);
+    expect(m.totalRevenue).toBe(4000);
+    expect(m.retainedDeposits).toBe(0);
+  });
+
+  it('en Movimientos el anticipo y el saldo son detalle de la orden: no suman otra vez', () => {
+    const rows = buildMovementRows(input, monthRange);
+    const totals = movementTotals(rows);
+    expect(totals.income).toBe(4000);
+    expect(totals.expense).toBe(81.2);
+    expect(rows.filter((r) => r.counts && r.kind === 'Entrada')).toEqual([]);
+  });
+
+  it('el mes del anticipo, sin la entrega, no reconoce ingreso de la orden (solo caja)', () => {
+    const nov = mxMonthRange('2026-11');
+    const sinEntrega = { ...input, services: [{ ...orden, status: 'Autorizado', deliveryDateTime: undefined, payments: [orden.payments[0]] }] };
+    const m = summarizeMonth(sinEntrega, mxMonthRange('2026-12'));
+    expect(m.serviceRevenue).toBe(0);
+    expect(m.cardFees).toBe(81.2);
+    expect(summarizeMonth(sinEntrega, nov).totalRevenue).toBe(0);
+  });
+});
+
+describe('anticipo retenido (D31): ingreso del día de la cancelación, sin IVA en la utilidad y con rótulo', () => {
+  const cancelAt = `${DAY}T16:00:00-06:00`;
+  const retenida = {
+    id: 'emu-bw-ret', folio: 'RNR-00101', status: 'Cancelado', serviceLine: 'bodywork', totalCost: 4000,
+    retainedDeposit: 2000, cancellationTimestamp: cancelAt, cancellationReason: 'El cliente ya no quiso',
+    payments: [{ kind: 'deposit', method: 'Efectivo', amount: 2000, date: `2026-12-10T13:00:00-06:00` }],
+    paint: { orderedAt: '2026-12-11T13:00:00-06:00' }, serviceItems: [],
+  };
+  const devuelta = { ...retenida, id: 'emu-bw-dev', retainedDeposit: undefined, depositRefunded: true, paint: {} };
+  const input = { services: [retenida, devuelta], sales: [], purchases: [], cash: [], fixedExpenses: [], users: [] };
+
+  it('el Resumen lo suma aparte, dentro de los ingresos y con el IVA separado', () => {
+    const m = summarizeMonth(input, monthRange);
+    expect(m.retainedDeposits).toBe(2000);
+    expect(m.retainedDepositCount).toBe(1);
+    expect(m.serviceRevenue).toBe(0);
+    expect(m.serviceCount).toBe(0);
+    expect(m.totalRevenue).toBe(2000);
+    expect(m.ivaTrasladado).toBe(275.86);
+    expect(m.revenueNet).toBe(1724.14);
+  });
+
+  it('Movimientos lo muestra como fila rotulada del día de la cancelación, con utilidad sin IVA', () => {
+    const rows = buildMovementRows(input, range);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: 'Servicio', retainedDeposit: true, amount: 2000, profit: 1724.14, line: 'income' });
+    expect(rows[0].description).toBe('Anticipo retenido — Orden #RNR-00101 (cancelada)');
+    expect(buildMovementRows(input, mxDayRange('2026-12-14'))).toEqual([]);
+  });
+
+  it('una orden no cancelada con retainedDeposit no cuenta (solo Cancelado)', () => {
+    const rara = { ...retenida, status: 'Autorizado' };
+    expect(summarizeMonth({ ...input, services: [rara] }, monthRange).retainedDeposits).toBe(0);
+  });
+});

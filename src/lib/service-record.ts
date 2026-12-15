@@ -4,6 +4,7 @@
 // tests/unit/service-record.test.ts.
 import type { User } from '@/types';
 import type { ServiceFormValues, ServiceItem } from '@/schemas/service-form';
+import { bodyworkTransitionError } from './bodywork-flow';
 
 type AnyRecord = Record<string, unknown>;
 type SupplyItem = NonNullable<ServiceItem['suppliesUsed']>[number];
@@ -355,8 +356,11 @@ export interface ServiceWritePlan {
 
 // ── Estados ───────────────────────────────────────────────────────────────────
 
-/** Estados que se eligen en el editor. D27 retiró «Proveedor Externo»; las órdenes que lo tengan lo conservan. */
-export const EDITABLE_STATUSES = ['Cotizacion', 'Agendado', 'En Taller'] as const;
+/**
+ * Estados que se eligen en el editor. D27 retiró «Proveedor Externo»; las órdenes que lo tengan lo conservan.
+ * «Autorizado» (Corte 21) es solo de carrocería y tiene sus puertas en `bodyworkTransitionError`.
+ */
+export const EDITABLE_STATUSES = ['Cotizacion', 'Agendado', 'Autorizado', 'En Taller'] as const;
 
 /** Solo se llega con «Entregar y Cobrar» (completeService) o «Cancelar orden» (cancelService), nunca guardando (SRV-05). */
 export const isFinalStatus = (status: unknown): boolean => status === 'Entregado' || status === 'Cancelado';
@@ -374,7 +378,9 @@ export class ServiceStateError extends Error {
 /**
  * Estados finales protegidos (muta `plan`). Si la orden ya está entregada o cancelada en el servidor, los trabajos, el
  * total y el estado que traiga el formulario no se escriben y se traen los guardados, aunque el editor se haya abierto
- * antes del cobro (`locked`). Si no, el guardado no puede llevarla a un estado final ni a uno retirado: eso lanza.
+ * antes del cobro (`locked`). Si no, el guardado no puede llevarla a un estado final ni a uno retirado, ni saltarse el
+ * camino de carrocería (anticipo antes de Autorizado y de En Taller; el ingreso solo con «Proponer ingreso»): eso
+ * lanza.
  */
 export function protectFinalState(plan: ServiceWritePlan, remoteRaw: Record<string, unknown> | null): ServiceWritePlan {
   if (remoteRaw && isFinalStatus(remoteRaw.status)) {
@@ -399,6 +405,12 @@ export function protectFinalState(plan: ServiceWritePlan, remoteRaw: Record<stri
           ? 'Para cancelar la orden usa «Cancelar orden»: pide el motivo.'
           : `El estado «${String(next)}» ya no se usa.`
     );
+  }
+  if (next !== undefined) {
+    // La línea puede cambiar en el mismo guardado (solo en cotización); el dinero y el estado son los del servidor.
+    const record = { ...(remoteRaw ?? {}), serviceLine: plan.writes.serviceLine ?? remoteRaw?.serviceLine, status: remoteRaw?.status };
+    const blocked = bodyworkTransitionError(record, next);
+    if (blocked) throw new ServiceStateError(blocked);
   }
   return plan;
 }

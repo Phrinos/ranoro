@@ -32,6 +32,7 @@ import { serviceMetrics } from "@/lib/finance-metrics";
 import { displayServiceFolio } from "@/lib/service-folio";
 import { serviceAbilities } from "@/lib/service-permissions";
 import { BODYWORK_STAGES, serviceLineOf, stageNumber } from "@/lib/bodywork";
+import { BODYWORK_PHASE_LABELS, balancePaymentsOf, bodyworkPhase } from "@/lib/bodywork-flow";
 import { promiseStatus, type PromiseTone } from "@/lib/service-promise";
 import { formatDayKey } from "@/lib/date-mx";
 import { useWorkshopConfig } from "@/lib/workshop/use-workshop-config";
@@ -55,6 +56,8 @@ const PAYMENT_ICON: Record<string, React.ElementType> = {
   Transferencia: Landmark,
   "Transferencia/Contadora": Landmark,
 };
+
+const PRE_INTAKE_STATUSES: ReadonlySet<string> = new Set(["Cotizacion", "Agendado", "Autorizado"]);
 
 const PROMISE_TONE_ICON: Record<PromiseTone, React.ElementType> = {
   "on-track": CalendarClock,
@@ -127,6 +130,8 @@ export function ServiceListCard({
     isBodywork ? service.bodyworkStage : null
   );
   const stage = isBodywork && service.status === "En Taller" ? stageNumber(service.bodyworkStage) : 0;
+  // Carrocería antes del ingreso: en qué paso del camino va (valoración, anticipo, materiales, ingreso propuesto).
+  const phase = PRE_INTAKE_STATUSES.has(String(service.status)) ? bodyworkPhase(service) : null;
 
   const technician = useMemo(
     () => personnel.find((u) => u.id === service.technicianId),
@@ -160,8 +165,9 @@ export function ServiceListCard({
   }, [service, totals.totalCost]);
 
   const isCobrado = service.status === "Entregado";
-  // Por cobrar: el vehículo ya está en el taller y aún no hay cobro (SRV-41); ni cotizaciones ni citas.
-  const isPorCobrar = service.status === "En Taller" && !(service.payments?.length);
+  // Por cobrar: el vehículo ya está en el taller y aún no hay cobro (SRV-41); ni cotizaciones ni citas. El anticipo no
+  // cuenta como cobro: el saldo se cobra al entregar.
+  const isPorCobrar = service.status === "En Taller" && balancePaymentsOf(service.payments).length === 0;
 
   const handleEdit = () => {
     if (onEdit) return onEdit();
@@ -270,6 +276,11 @@ export function ServiceListCard({
               </Badge>
             </div>
             {stage > 0 && <BodyworkStageProgress stage={stage} />}
+            {phase && (
+              <span className="inline-flex w-fit max-w-full rounded-xl border border-border bg-muted/40 px-2 py-0.5 text-[10px] font-semibold leading-tight text-foreground/80">
+                {BODYWORK_PHASE_LABELS[phase]}
+              </span>
+            )}
             {isBodywork && <ServicePromiseChip service={service} />}
 
             {technician || service.technicianName ? (

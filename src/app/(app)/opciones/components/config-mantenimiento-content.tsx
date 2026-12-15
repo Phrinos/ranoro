@@ -15,6 +15,7 @@ import { db } from "@/lib/firebaseClient";
 import { parseDate } from "@/lib/forms";
 import { generateTicketId, cn } from '@/lib/utils';
 import { isBefore, subDays } from 'date-fns';
+import { hasDeposit } from '@/lib/bodywork-flow';
 
 // Firestore limita a 500 operaciones por writeBatch. Este helper trocea los
 // updates en lotes de 450 para que las herramientas de mantenimiento no fallen
@@ -261,6 +262,8 @@ export function ConfigMantenimientoPageContent() {
     const thirtyDaysAgo = subDays(new Date(), 30);
     const canceled = await commitUpdatesInChunks(snap.docs, "serviceRecords", (d) => {
       const s = d.data();
+      // Con anticipo (cita de ingreso, D30) cancelar mueve dinero (D31): eso solo lo hace «Cancelar orden», con motivo.
+      if (hasDeposit(s)) return null;
       const appointmentDate = parseDate(s.appointmentDateTime);
       if (!appointmentDate || !isBefore(appointmentDate, thirtyDaysAgo)) return null;
       return {
@@ -471,7 +474,7 @@ export function ConfigMantenimientoPageContent() {
           <ActionRow
             icon={CalendarX2}
             title="Limpiar Citas Fantasma"
-            description="Cancela automáticamente citas con más de 30 días de antigüedad sin atender."
+            description="Cancela automáticamente citas con más de 30 días de antigüedad sin atender. Las órdenes con anticipo no se tocan: se cancelan desde la orden."
             actionId="chrono_ghosts"
             accentColor="blue"
             loadingAction={loadingAction}

@@ -194,7 +194,7 @@ describe.skipIf(!emulatorTestsEnabled)('órdenes: cobro, cancelación, folio y p
     expect((await getMain(id)).status).toBe('Entregado');
 
     const outcome = await svc.cancelService(id, { reason: 'El cliente no recogió', actor: ACTOR, allowDelivered: true });
-    expect(outcome).toEqual({ alreadyCancelled: false, wasDelivered: true, reversals: 4 });
+    expect(outcome).toEqual({ alreadyCancelled: false, wasDelivered: true, reversals: 4, deposit: { deposit: 0, refund: false, retained: 0 } });
 
     const cash = await cashFor(id);
     const reversals = cash.filter((t) => typeof t.reversalOf === 'string');
@@ -229,7 +229,7 @@ describe.skipIf(!emulatorTestsEnabled)('órdenes: cobro, cancelación, folio y p
     const open = await seedOrder('abierta');
     expect(await svc.cancelService(open, { reason: '  ', actor: ACTOR, allowDelivered: false }).catch(codeOf)).toBe('INVALID');
     const outcome = await svc.cancelService(open, { reason: 'Cotizó en otro lado', actor: ACTOR, allowDelivered: false });
-    expect(outcome).toEqual({ alreadyCancelled: false, wasDelivered: false, reversals: 0 });
+    expect(outcome).toEqual({ alreadyCancelled: false, wasDelivered: false, reversals: 0, deposit: { deposit: 0, refund: false, retained: 0 } });
     expect(await cashFor(open)).toHaveLength(0);
     expect((await getMain(open)).previousStatus).toBe('En Taller');
 

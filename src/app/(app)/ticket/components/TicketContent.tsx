@@ -9,17 +9,44 @@ import React, { useMemo } from 'react';
 import { cn, formatCurrency, formatNumber } from "@/lib/utils";
 import { parseDate } from '@/lib/forms';
 import Image from 'next/image';
-import { splitIva, toNumber } from '@/lib/money';
+import { round2, splitIva, toNumber } from '@/lib/money';
 import { WALK_IN_CUSTOMER, saleCreditState } from '@/lib/pos/sale-math';
 import { displayServiceFolio } from '@/lib/service-folio';
 import { toTicketSettings, type TicketSettings } from '@/lib/workshop/config';
 import { useWorkshopConfig } from '@/lib/workshop/use-workshop-config';
 import { getBodyPanel, getTreatment, serviceLineOf } from '@/lib/bodywork';
 import { PROMO } from '@/lib/constants/business';
-import { formatDayKey } from '@/lib/date-mx';
+import { DEPOSIT_TERMS } from '@/lib/constants/legal-text';
+import { balancePaymentsOf, depositPaymentsOf, depositShown } from '@/lib/bodywork-flow';
+import { formatDayKey, formatMx, parseAnyDate } from '@/lib/date-mx';
 import { hasPromise } from '@/lib/service-promise';
 
 const PROMO_TEXT = `Promo $${PROMO.pricePerPanelMXN.toLocaleString('es-MX')} por pieza${PROMO.ivaIncluded ? ', IVA incluido' : ''}`;
+
+const textOf = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
+/** Un anticipo del ticket (D30): de `payments` con `kind: 'deposit'` o, en la copia pública sin pagos, de `depositAmount`. */
+interface DepositLine {
+  amount: number;
+  label: string;
+  folio: string | null;
+}
+
+function depositLinesOf(service: ServiceRecord): DepositLine[] {
+  const label = (date: unknown, method: unknown) => {
+    const when = parseAnyDate(date);
+    const parts = [when ? formatMx(when, 'dd/MM/yyyy') : null, textOf(method)].filter(Boolean);
+    return parts.length > 0 ? `Anticipo (${parts.join(', ')})` : 'Anticipo';
+  };
+  const fromPayments = depositPaymentsOf(service.payments).map((p) => ({
+    amount: toNumber(p.amount),
+    label: label(p.date, p.method),
+    folio: textOf(p.folio),
+  }));
+  if (fromPayments.some((p) => p.amount > 0)) return fromPayments;
+  const amount = depositShown(service);
+  return amount > 0 ? [{ amount, label: label(service.depositPaidAt, null), folio: null }] : [];
+}
 
 export interface TicketContentProps {
   sale?: SaleReceipt;
@@ -57,12 +84,17 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
       service?.promisedDeliveryDate && hasPromise(service) && service.status !== 'Cancelado' ? formatDayKey(service.promisedDeliveryDate, 'dd/MM/yyyy') : null;
     const hasPromoItems = isBodywork && (service?.serviceItems ?? []).some((item) => item.promoApplied);
     const operationId = sale ? sale.id : displayServiceFolio(service);
+    const depositLines = useMemo(() => (service ? depositLinesOf(service) : []), [service]);
+    const depositTotal = round2(depositLines.reduce((sum, line) => sum + line.amount, 0));
+    // D30: con anticipo y sin entregar, el ticket es el recibo del anticipo; al entregar, el de siempre con el anticipo.
+    const isDepositReceipt = !!service && depositTotal > 0 && service.status !== 'Entregado' && service.status !== 'Cancelado';
 
     const operationDate = useMemo(() => {
       if (sale) return parseDate(sale.saleDate);
+      if (service && isDepositReceipt) return parseDate(service.depositPaidAt) || parseDate(service.serviceDate);
       if (service) return parseDate(service.deliveryDateTime) || parseDate(service.serviceDate);
       return new Date();
-    }, [sale, service]);
+    }, [sale, service, isDepositReceipt]);
 
     const formattedOperationDateTime =
       operationDate && isValid(operationDate)
@@ -92,6 +124,9 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
     const { subTotal, tax, totalAmount } = calculatedTotals;
     const items = sale?.items || [];
     const serviceItems = service?.serviceItems || [];
+    const balance = round2(totalAmount - depositTotal);
+    const listedPayments = depositTotal > 0 ? balancePaymentsOf(operation?.payments) : operation?.payments ?? [];
+    const vehicleLabel = vehicle ? `${vehicle.make} ${vehicle.model} (${vehicle.licensePlate})` : service?.vehicleIdentifier;
 
     const customerNameToDisplay =
       sale?.customerName || service?.customerName || vehicle?.ownerName || WALK_IN_CUSTOMER;
@@ -149,14 +184,18 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
 
         {renderDashedLine()}
 
+        {isDepositReceipt && (
+          <div className="font-bold text-center my-1" style={{ fontSize: `${bodyFontSize}px` }}>
+            RECIBO DE ANTICIPO
+          </div>
+        )}
+
         {/* Document info */}
         <div style={{ fontSize: `${bodyFontSize}px` }}>
           <div>Fecha: {formattedOperationDateTime}</div>
           <div>Impreso el: {formattedPrintDateTime}</div>
           <div>Folio: {operationId}</div>
-          {vehicle && (
-            <div>Vehículo: {vehicle.make} {vehicle.model} ({vehicle.licensePlate})</div>
-          )}
+          {vehicleLabel && <div className="wrap-break-word">Vehículo: {vehicleLabel}</div>}
           <div>Cliente: {customerNameToDisplay}</div>
           {service?.serviceAdvisorName && <div>Asesor: {service.serviceAdvisorName}</div>}
           {technician && <div>Técnico: {technician.name}</div>}
@@ -245,14 +284,37 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
           </div>
         </div>
 
+        {depositTotal > 0 && (
+          <>
+            {renderDashedLine()}
+            <div className="space-y-0 mt-1" style={{ fontSize: `${totalsFontSize}px` }}>
+              {depositLines.map((line, index) => (
+                <div key={`deposit-${index}`}>
+                  <div className="flex justify-between gap-2">
+                    <span className="min-w-0 wrap-break-word">{line.label}</span>
+                    <span className="shrink-0">{formatCurrency(line.amount)}</span>
+                  </div>
+                  {line.folio && <div className="pl-2 wrap-break-word">Folio: {line.folio}</div>}
+                </div>
+              ))}
+              {service?.status !== 'Cancelado' && (
+                <div className="flex justify-between gap-2 font-bold">
+                  <span>{isDepositReceipt ? 'SALDO AL ENTREGAR:' : 'SALDO:'}</span>
+                  <span className="shrink-0">{formatCurrency(balance)}</span>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
         {/* Payments */}
-        {operation?.payments && operation.payments.length > 0 && (
+        {!isDepositReceipt && listedPayments.length > 0 && (
           <>
             {renderDashedLine()}
             <div className="text-center" style={{ fontSize: `${bodyFontSize}px` }}>
-              <p className="font-bold">Forma(s) de Pago:</p>
+              <p className="font-bold">{depositTotal > 0 ? 'Pago del saldo:' : 'Forma(s) de Pago:'}</p>
               <div className="text-center">
-                {operation.payments.map((p, index) => (
+                {listedPayments.map((p, index) => (
                   <p key={index}>
                     {p.method}: {formatCurrency(p.amount)}
                     {p.folio && ` (Folio: ${p.folio})`}
@@ -273,6 +335,15 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
                 {renderLine("Saldo pendiente:", formatCurrency(credit.pending), true)}
               </div>
             )}
+          </>
+        )}
+
+        {isDepositReceipt && (
+          <>
+            {renderDashedLine()}
+            <p className="mt-1 text-center leading-tight" style={{ fontSize: `${bodyFontSize}px` }}>
+              {DEPOSIT_TERMS.short}
+            </p>
           </>
         )}
 

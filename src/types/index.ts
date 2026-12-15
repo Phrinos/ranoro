@@ -3,8 +3,10 @@
 import type { BodyPanelId, BodyworkStageId, ServiceLine, ServiceSubStatus, TreatmentId } from "@/lib/bodywork";
 import type { PromiseLogEntry } from "@/lib/service-promise";
 import type { StageLogEntry } from "@/lib/bodywork-order";
+import type { AppointmentKind, PaintSupply, SupplyStatus } from "@/lib/bodywork-flow";
 
 export type { BodyPanelId, BodyworkStageId, ServiceLine, ServiceSubStatus, TreatmentId, PromiseLogEntry, StageLogEntry };
+export type { AppointmentKind, PaintSupply, SupplyStatus };
 
 // ✅ Roles: tu UI compara contra "Superadministrador" y también tienes data legacy "superadmin"
 export type AppRoleName =
@@ -97,6 +99,8 @@ export type ServiceItem = {
   listPrice?: number | null;
   /** Carrocería: la pieza se cobra con la promoción por pieza (D7). */
   promoApplied?: boolean;
+  /** Carrocería, partida de reemplazo: la pieza nueva está pendiente, pedida o recibida (D32). */
+  supplyStatus?: SupplyStatus;
   [k: string]: any;
 };
 
@@ -107,6 +111,10 @@ export type Payment = {
   amount: number;
   folio?: string;
   paymentMethod?: PaymentMethod;
+  /** 'deposit': anticipo del 50 % (D30), cobrado antes del ingreso; su caja es `<orden>__deposit`. */
+  kind?: 'deposit';
+  /** Llave de la petición que registró el anticipo: un reintento o un doble clic no lo cobran dos veces. */
+  requestId?: string;
   [k: string]: any;
 };
 
@@ -132,12 +140,24 @@ export type ServiceRecord = {
   bodyworkStage?: BodyworkStageId;
   /** Cada cambio de etapa, con quién y cuándo (lo agrega el guardado, nunca el formulario). */
   stageLog?: StageLogEntry[];
-  /** D8: día comprometido en CDMX ('yyyy-MM-dd'); se fija al autorizar y solo cambia con motivo (promiseLog). */
+  /** D8: día comprometido en CDMX ('yyyy-MM-dd'); se fija al ingresar al taller y solo cambia con motivo (promiseLog). */
   promisedDeliveryDate?: string;
-  /** Instante de la autorización desde el que se cuentan los días hábiles (ISO). */
+  /** Instante del ingreso al taller desde el que se cuentan los días hábiles (ISO). */
   promiseStartedAt?: string;
   promisedBusinessDays?: number;
   promiseLog?: PromiseLogEntry[];
+  /** Carrocería: la cita es de valoración o de ingreso; sin dato, ingreso (bodywork-flow, Corte 21). */
+  appointmentKind?: AppointmentKind;
+  /** D30: anticipo cobrado (50 % del total al cobrarlo; no se recalcula si cambia la cotización). */
+  depositAmount?: number;
+  /** Instante del cobro del anticipo (ISO); entra al corte de ese día. */
+  depositPaidAt?: string;
+  /** Cuándo fue la cita de valoración que terminó con el anticipo (ISO). */
+  valuationDateTime?: string;
+  /** Pintura: color revisado en la valoración y cuándo se pidió y se recibió (D31, D32). */
+  paint?: PaintSupply;
+  /** D31: anticipo que no se devolvió al cancelar (ya se había pedido la pintura); ingreso del día de la cancelación. */
+  retainedDeposit?: number;
   [k: string]: any;
 };
 
@@ -162,6 +182,8 @@ export interface Appointment {
   serviceTypeLabels?: string[];  // categorías de servicio a realizar
   relatedQuoteId?: string;       // si viene de una cotización previa
   relatedServiceId?: string;     // si ya se convirtió en servicio
+  /** Valoración o ingreso; sin dato se lee como ingreso (Corte 21). */
+  appointmentKind?: AppointmentKind;
   createdAt?: string;
   updatedAt?: string;
   [k: string]: any;

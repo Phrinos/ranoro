@@ -39,7 +39,7 @@ const formatInstant = (iso: unknown): string => {
 export interface TabBodyworkProps {
   meta: BodyworkOrderMeta;
   isReadOnly?: boolean;
-  /** Asesor o administrador: registra la autorización y mueve la fecha con motivo. El Técnico solo la ve. */
+  /** Asesor o administrador: registra el ingreso y mueve la fecha con motivo. El Técnico solo la ve. */
   canManagePromise: boolean;
   onFixPromise?: () => Promise<void>;
   onReschedulePromise?: (input: { extraBusinessDays: number; reason: string }) => Promise<void>;
@@ -225,8 +225,8 @@ function PromiseCard({
           <CalendarClock className="h-5 w-5 text-primary" aria-hidden /> Fecha compromiso
         </CardTitle>
         <CardDescription>
-          {PROMISE_BUSINESS_DAYS} días hábiles (lunes a sábado, sin festivos de ley ni días de cierre) desde que el cliente
-          autoriza. Queda fija; solo se mueve con motivo.
+          {PROMISE_BUSINESS_DAYS} días hábiles (lunes a sábado, sin festivos de ley ni días de cierre) desde que el vehículo
+          ingresa al taller. Queda fija; solo se mueve con motivo.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -241,7 +241,7 @@ function PromiseCard({
               )}
               {meta.promiseStartedAt && (
                 <p className="text-xs text-muted-foreground">
-                  Autorizada el {formatInstant(meta.promiseStartedAt)}
+                  Ingresó el {formatInstant(meta.promiseStartedAt)}
                   {meta.promisedBusinessDays ? ` · ${meta.promisedBusinessDays} días hábiles` : ""}
                 </p>
               )}
@@ -252,22 +252,22 @@ function PromiseCard({
               </Button>
             )}
           </>
-        ) : status === "Cotizacion" || !status ? (
-          <p className="text-sm text-muted-foreground">
-            Se fija cuando el cliente autoriza la cotización: al guardar la orden como «Agendado» o «En Taller».
-          </p>
         ) : closed ? (
           <p className="text-sm text-muted-foreground">Esta orden no tiene fecha compromiso.</p>
+        ) : status !== "En Taller" ? (
+          <p className="text-sm text-muted-foreground">
+            Se fija cuando el vehículo ingresa al taller: al guardar la orden como «En Taller».
+          </p>
         ) : (
           <div className="space-y-2">
             <p className="text-sm">
-              Esta orden se autorizó sin registrar la fecha compromiso.
-              {fixPreview && <> Si registras la autorización hoy, quedaría el <strong>{formatDayKey(fixPreview, LONG_DAY)}</strong>.</>}
+              Esta orden ingresó sin registrar la fecha compromiso.
+              {fixPreview && <> Si registras el ingreso hoy, quedaría el <strong>{formatDayKey(fixPreview, LONG_DAY)}</strong>.</>}
             </p>
             {canManage && onFixPromise && (
               <Button type="button" onClick={() => void handleFix()} disabled={busy}>
                 {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Registrar autorización hoy
+                Registrar ingreso hoy
               </Button>
             )}
           </div>

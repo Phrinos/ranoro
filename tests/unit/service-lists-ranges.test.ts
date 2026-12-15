@@ -103,6 +103,8 @@ describe('lista del día (SRV-30)', () => {
   it('en taller siempre; agendada y entregada solo si son de ese día; cotización nunca', () => {
     const day = '2026-12-15';
     expect(isActiveOnDay(svc({ status: 'En Taller' }), day)).toBe(true);
+    // Autorizada (anticipo pagado, Corte 21): abierta sin fecha, esperando pintura y piezas.
+    expect(isActiveOnDay(svc({ status: 'Autorizado' }), day)).toBe(true);
     expect(isActiveOnDay(svc({ status: 'Agendado', appointmentDateTime: '2026-12-16T05:30:00.000Z' }), day)).toBe(true);
     expect(isActiveOnDay(svc({ status: 'Agendado', appointmentDateTime: '2026-12-16T06:00:00.000Z' }), day)).toBe(false);
     expect(isActiveOnDay(svc({ status: 'Agendado' }), day)).toBe(false);

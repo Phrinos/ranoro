@@ -8,6 +8,8 @@ import {
   moneyChannel,
   paymentsCommission,
   purchaseAmounts,
+  retainedDepositMetrics,
+  retainedDepositOf,
   saleCost,
   saleMetrics,
   serviceMetrics,
@@ -276,5 +278,45 @@ describe('monthlyPayroll', () => {
   });
   it('sin usuarios = 0', () => {
     expect(monthlyPayroll([], end)).toBe(0);
+  });
+});
+
+describe('anticipo retenido (D31): acotado a lo que de verdad se cobró como anticipo', () => {
+  const retenida = {
+    status: 'Cancelado',
+    retainedDeposit: 2000,
+    paint: { orderedAt: '2026-12-11T13:00:00-06:00' },
+    payments: [
+      { kind: 'deposit', method: 'Tarjeta', amount: 2000 },
+      { method: 'Efectivo', amount: 7000 },
+    ],
+  };
+
+  it('cuenta el anticipo retenido de una cancelada con la pintura pedida', () => {
+    expect(retainedDepositOf(retenida)).toBe(2000);
+    expect(retainedDepositOf({ ...retenida, retainedDeposit: 1500 })).toBe(1500);
+  });
+
+  it('un retainedDeposit escrito a mano no pasa del anticipo pagado ni existe sin pago de anticipo', () => {
+    expect(retainedDepositOf({ ...retenida, retainedDeposit: 999999 })).toBe(2000);
+    expect(retainedDepositOf({ ...retenida, payments: [{ method: 'Efectivo', amount: 7000 }] })).toBe(0);
+    expect(retainedDepositOf({ ...retenida, payments: undefined })).toBe(0);
+    expect(retainedDepositOf({ ...retenida, retainedDeposit: -50 })).toBe(0);
+  });
+
+  it('sin pintura pedida, con el anticipo devuelto o sin cancelar, no hay retenido', () => {
+    expect(retainedDepositOf({ ...retenida, paint: {} })).toBe(0);
+    expect(retainedDepositOf({ ...retenida, paint: { orderedAt: '  ' } })).toBe(0);
+    expect(retainedDepositOf({ ...retenida, paint: undefined })).toBe(0);
+    expect(retainedDepositOf({ ...retenida, depositRefunded: true })).toBe(0);
+    expect(retainedDepositOf({ ...retenida, status: 'Autorizado' })).toBe(0);
+    expect(retainedDepositOf({ ...retenida, status: 'Entregado' })).toBe(0);
+  });
+
+  it('las métricas usan el retenido acotado y solo la comisión del anticipo', () => {
+    const forged = retainedDepositMetrics({ ...retenida, retainedDeposit: 999999 });
+    expect(forged.revenue).toBe(2000);
+    expect(forged.commission).toBe(81.2);
+    expect(retainedDepositMetrics({ ...retenida, paint: {} })).toMatchObject({ revenue: 0, commission: 0 });
   });
 });

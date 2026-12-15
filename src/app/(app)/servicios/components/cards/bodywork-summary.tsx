@@ -80,7 +80,7 @@ export function BodyworkHeaderSummary({ meta }: { meta: BodyworkOrderMeta }) {
               )}
             </>
           ) : (
-            <p className="text-xs text-muted-foreground">Se fija al autorizar la cotización.</p>
+            <p className="text-xs text-muted-foreground">Se fija al ingresar el vehículo al taller.</p>
           )}
         </div>
       </div>

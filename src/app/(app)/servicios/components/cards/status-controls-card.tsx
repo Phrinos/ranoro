@@ -18,20 +18,17 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { AutosaveIndicator } from "./autosave-indicator";
 import { BODYWORK_STAGES, MECHANICAL_SUBSTATUSES, serviceLineOf, stageNumber } from "@/lib/bodywork";
+import { bodyworkTransitionError, selectableStatuses } from "@/lib/bodywork-flow";
+import { EDITABLE_STATUSES } from "@/lib/service-record";
 import { useWorkshopConfig } from "@/lib/workshop/use-workshop-config";
 import type { AutosaveStatus } from "@/hooks/useAutosave";
 
 // Entregado y Cancelado solo se alcanzan con «Entregar y Cobrar» y «Cancelar orden» (SRV-05); D27 retiró «Proveedor
 // Externo». Las etiquetas siguen para mostrar el estado de una orden que ya lo tiene.
-const STATUS_OPTIONS: { value: ServiceFormValues["status"]; label: string }[] = [
-  { value: "Cotizacion", label: "Cotización" },
-  { value: "Agendado", label: "Agendado" },
-  { value: "En Taller", label: "En Taller" },
-];
-
 const STATUS_LABELS: Record<string, string> = {
   Cotizacion: "Cotización",
   Agendado: "Agendado",
+  Autorizado: "Autorizado",
   "En Taller": "En Taller",
   Entregado: "Entregado",
   Cancelado: "Cancelado",
@@ -49,7 +46,14 @@ interface StatusControlsCardProps {
   autosaveStatus?: AutosaveStatus;
   lastSavedAt?: Date | null;
   hasUnsavedChanges?: boolean;
+  /**
+   * La orden como está en Firestore (null en un borrador): en carrocería decide qué estados se ofrecen, igual que el
+   * guardado (`bodyworkTransitionError`).
+   */
+  savedRecord?: Record<string, unknown> | null;
 }
+
+type EditableStatus = (typeof EDITABLE_STATUSES)[number];
 
 export function StatusControlsCard({
   onSave,
@@ -60,26 +64,43 @@ export function StatusControlsCard({
   autosaveStatus = "idle",
   lastSavedAt = null,
   hasUnsavedChanges = false,
+  savedRecord = null,
 }: StatusControlsCardProps) {
   const { control, watch, setValue } = useFormContext<ServiceFormValues>();
   const status = watch("status");
   const isLocked = status === "Entregado" || status === "Cancelado";
-  const isBodywork = serviceLineOf({ serviceLine: watch("serviceLine") }) === "bodywork";
+  const serviceLine = watch("serviceLine");
+  const isBodywork = serviceLineOf({ serviceLine }) === "bodywork";
   const { config } = useWorkshopConfig();
   const showMechanical = config.features.mecanica && !isBodywork;
+
+  // Igual que el guardado: el estado y el dinero son los de Firestore; la línea, la del formulario (solo cambia en cotización).
+  const reference = { ...(savedRecord ?? { status: "Cotizacion" }), serviceLine };
+  const statusOptions = isBodywork
+    ? (() => {
+        const allowed = new Set<string>(selectableStatuses(reference, EDITABLE_STATUSES));
+        return EDITABLE_STATUSES.map((value) => ({
+          value,
+          reason: allowed.has(value) ? null : bodyworkTransitionError(reference, value),
+        }));
+      })()
+    : EDITABLE_STATUSES.filter((value) => value !== "Autorizado").map((value) => ({ value, reason: null as string | null }));
 
   // Appointment datetime picker state
   const [apptDialogOpen, setApptDialogOpen] = useState(false);
   const [apptDate, setApptDate] = useState<Date | undefined>(undefined);
   const [apptTimeStr, setApptTimeStr] = useState("09:00");
   const [calOpen, setCalOpen] = useState(false);
+  const [statusBeforeAppt, setStatusBeforeAppt] = useState<ServiceFormValues["status"]>("Cotizacion");
 
-  const handleStatusChange = (newStatus: ServiceFormValues["status"]) => {
+  const handleStatusChange = (newStatus: EditableStatus) => {
+    const previous = status;
     setValue("status", newStatus, { shouldValidate: true, shouldDirty: true });
     if (newStatus === "En Taller") {
       (setValue as any)("receptionDateTime", new Date().toISOString(), { shouldDirty: true });
     }
     if (newStatus === "Agendado") {
+      setStatusBeforeAppt(previous);
       setApptDialogOpen(true);
     }
   };
@@ -107,17 +128,20 @@ export function StatusControlsCard({
               </Label>
               <Select
                 key={`status-${field.value}`}
-                onValueChange={(v) => handleStatusChange(v as ServiceFormValues["status"])}
+                onValueChange={(v) => handleStatusChange(v as EditableStatus)}
                 value={field.value}
                 disabled={isLocked || isReadOnly || !canChangeStatus}
               >
                 <SelectTrigger className="font-bold bg-card h-10">
                   <SelectValue>{STATUS_LABELS[field.value] ?? field.value}</SelectValue>
                 </SelectTrigger>
-                <SelectContent>
-                  {STATUS_OPTIONS.map((s) => (
-                    <SelectItem key={s.value} value={s.value}>
-                      {s.label}
+                <SelectContent className="max-w-[320px]">
+                  {statusOptions.map((s) => (
+                    <SelectItem key={s.value} value={s.value} disabled={s.reason !== null}>
+                      <span className="flex flex-col">
+                        <span>{STATUS_LABELS[s.value]}</span>
+                        {s.reason && <span className="text-[11px] font-normal leading-snug text-muted-foreground whitespace-normal">{s.reason}</span>}
+                      </span>
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -192,7 +216,7 @@ export function StatusControlsCard({
 
         {/* Autosave indicator + Save/Cancel buttons */}
         {!isReadOnly && (
-          <div className="flex items-center gap-3 ml-auto">
+          <div className="flex flex-wrap items-center justify-end gap-3 ml-auto max-w-full">
             <AutosaveIndicator
               status={autosaveStatus}
               lastSavedAt={lastSavedAt}
@@ -231,9 +255,11 @@ export function StatusControlsCard({
       <Dialog open={apptDialogOpen} onOpenChange={setApptDialogOpen}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Seleccionar Fecha y Hora de Cita</DialogTitle>
+            <DialogTitle>{isBodywork ? "Cita de valoración" : "Seleccionar Fecha y Hora de Cita"}</DialogTitle>
             <DialogDescription>
-              Elige el día y la hora exacta para agendar este servicio.
+              {isBodywork
+                ? "Elige el día y la hora en que el cliente trae el vehículo a valorar. El ingreso se propone después, con el anticipo y los materiales listos."
+                : "Elige el día y la hora exacta para agendar este servicio."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 pt-2">
@@ -278,7 +304,7 @@ export function StatusControlsCard({
                 className="flex-1"
                 onClick={() => {
                   setApptDialogOpen(false);
-                  setValue("status", "Cotizacion", { shouldDirty: true });
+                  setValue("status", statusBeforeAppt, { shouldDirty: true });
                 }}
               >
                 Cancelar
