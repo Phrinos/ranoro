@@ -1,188 +1,138 @@
 // src/app/(app)/administracion/components/resumen-mensual-tab.tsx
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { formatCurrency, capitalizeWords } from "@/lib/utils";
-import { format, startOfMonth, endOfMonth, isWithinInterval, isValid, parseISO } from "date-fns";
-import { es } from "date-fns/locale";
-import type { ServiceRecord, SaleReceipt, CashDrawerTransaction, User } from "@/types";
-import type { AdminPurchase, FixedExpense } from "../hooks/use-admin-data";
+import { AlertTriangle } from "lucide-react";
+import { formatCurrency, cn } from "@/lib/utils";
+import { monthOptions, mxMonthRange } from "@/lib/date-mx";
+import { summarizeMonth } from "@/lib/finance-reports";
+import { combineMeta, useFixedExpenses, useRangeDocs, useUsers } from "../hooks/use-finance-data";
+import { DataStatus } from "./data-status";
 
-interface Props {
-  services: ServiceRecord[];
-  sales: SaleReceipt[];
-  cashTransactions: CashDrawerTransaction[];
-  purchases: AdminPurchase[];
-  fixedExpenses: FixedExpense[];
-  users: User[];
+interface Line {
+  label: string;
+  value: number;
+  note?: string;
+  tone: "income" | "expense" | "muted" | "total";
 }
 
-function parseAnyDate(v: any): Date | null {
-  if (!v) return null;
-  if (v?.toDate) return v.toDate();
-  const d = typeof v === "string" ? parseISO(v) : new Date(v);
-  return isValid(d) ? d : null;
-}
+export function ResumenMensualTab() {
+  const options = useMemo(() => monthOptions(12), []);
+  const [month, setMonth] = useState(options[0].value);
+  const range = useMemo(() => mxMonthRange(month), [month]);
 
-function generateMonthOptions() {
-  const opts: { value: string; label: string }[] = [];
-  const now = new Date();
-  for (let i = 0; i < 12; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    opts.push({ value: format(d, "yyyy-MM"), label: capitalizeWords(format(d, "MMMM yyyy", { locale: es })) });
-  }
-  return opts;
-}
+  const services = useRangeDocs("serviceRecords", range);
+  const sales = useRangeDocs("sales", range);
+  const purchases = useRangeDocs("purchases", range);
+  const cash = useRangeDocs("cashDrawerTransactions", range);
+  const { users, meta: usersMeta } = useUsers();
+  const { expenses, meta: expensesMeta } = useFixedExpenses();
+  const meta = combineMeta(services.meta, sales.meta, purchases.meta, cash.meta, usersMeta, expensesMeta);
 
-export function ResumenMensualTab({ services, sales, cashTransactions, purchases, fixedExpenses, users }: Props) {
-  const monthOptions = useMemo(generateMonthOptions, []);
-  const [selectedMonth, setSelectedMonth] = useState(monthOptions[0]?.value ?? "");
+  const k = useMemo(
+    () =>
+      summarizeMonth(
+        { services: services.docs, sales: sales.docs, purchases: purchases.docs, cash: cash.docs, fixedExpenses: expenses, users },
+        range,
+      ),
+    [services.docs, sales.docs, purchases.docs, cash.docs, expenses, users, range],
+  );
 
-  const kpis = useMemo(() => {
-    if (!selectedMonth) return null;
-    const [year, month] = selectedMonth.split("-").map(Number);
-    const start = startOfMonth(new Date(year, month - 1));
-    const end = endOfMonth(start);
-    const interval = { start, end };
-
-    const inInterval = (v: any) => { const d = parseAnyDate(v); return d && isValid(d) && isWithinInterval(d, interval); };
-
-    // Services delivered
-    const deliveredServices = services.filter((s) => s.status === "Entregado" && inInterval((s as any).deliveryDateTime ?? (s as any).completedAt ?? (s as any).createdAt));
-    const serviceRevenue = deliveredServices.reduce((s, sv) => s + (Number((sv as any).totalCost ?? (sv as any).total ?? 0)), 0);
-
-    // POS sales
-    const completedSales = sales.filter((s) => s.status === "Completado" && inInterval((s as any).saleDate));
-    const saleRevenue = completedSales.reduce((s, sv) => s + (sv.totalAmount ?? 0), 0);
-
-    // Cash entries / exits (excluir ingresos de Servicio/Venta y compras ya sumados arriba para no duplicar al 200%)
-    const txInMonth = cashTransactions.filter((t) => inInterval(t.date));
-    const manualIncome = txInMonth
-      .filter((t) => (t.type === "Entrada" || t.type === "in") && t.relatedType !== "Servicio" && t.relatedType !== "Venta")
-      .reduce((s, t) => s + Number(t.amount ?? 0), 0);
-    const manualExpenses = txInMonth
-      .filter((t) => (t.type === "Salida" || t.type === "out") && t.relatedType !== "Compra")
-      .reduce((s, t) => s + Number(t.amount ?? 0), 0);
-
-    // Purchases
-    const monthPurchases = purchases.filter((p) => inInterval(p.invoiceDate));
-    const purchaseCost = monthPurchases.reduce((s, p) => {
-      const t = (p.invoiceTotal && p.invoiceTotal > 0)
-        ? p.invoiceTotal
-        : ((p as any).items ?? []).reduce((si: number, it: any) =>
-            si + (Number(it.purchasePrice) || 0) * (Number(it.quantity) || 1), 0);
-      return s + t;
-    }, 0);
-
-    // Fixed expenses (active, monthly estimate)
-    // isActive undefined → treat as active (resilient to legacy docs without the field)
-    const fixedTotal = fixedExpenses
-      .filter((e) => (e as any).isActive !== false && (e as any).active !== false)
-      .reduce((s, e) => {
-        const rawAmount = (e as any).amount ?? (e as any).monto ?? (e as any).monthlyAmount ?? (e as any).cost ?? 0;
-        const amount = Number(rawAmount) || 0;
-        const freq = (e as any).frequency ?? (e as any).frecuencia ?? "mensual";
-        const m = freq === "quincenal" ? 2 : freq === "semanal" ? 4.33 : 1;
-        return s + amount * m;
-      }, 0);
-
-    // Payroll — sum of monthlySalary for all non-archived users
-    const totalPayroll = users
-      .filter((u) => !u.isArchived)
-      .reduce((s, u) => s + (Number(u.monthlySalary) || 0), 0);
-
-    const totalRevenue = serviceRevenue + saleRevenue + manualIncome;
-    const totalExpenses = manualExpenses + purchaseCost + fixedTotal + totalPayroll;
-    const netProfit = totalRevenue - totalExpenses;
-
-    return {
-      serviceRevenue,
-      saleRevenue,
-      manualIncome,
-      manualExpenses,
-      purchaseCost,
-      fixedTotal,
-      totalPayroll,
-      totalRevenue,
-      totalExpenses,
-      netProfit,
-      serviceCount: deliveredServices.length,
-      saleCount: completedSales.length,
-      purchaseCount: monthPurchases.length,
-      staffCount: users.filter((u) => !u.isArchived).length,
-    };
-  }, [selectedMonth, services, sales, cashTransactions, purchases, fixedExpenses, users]);
-
-  if (!kpis) return <div className="text-muted-foreground text-center py-12">Selecciona un mes.</div>;
-
-  const rows = [
-    { label: "Ingresos por Servicios", value: kpis.serviceRevenue, note: `${kpis.serviceCount} servicios entregados`, color: "text-emerald-600" },
-    { label: "Ingresos por Ventas PDV", value: kpis.saleRevenue, note: `${kpis.saleCount} ventas completadas`, color: "text-emerald-600" },
-    { label: "Ingresos Manuales", value: kpis.manualIncome, color: "text-emerald-600" },
-    { label: "Compras / Insumos", value: -kpis.purchaseCost, note: `${kpis.purchaseCount} compras`, color: "text-red-600", isExpense: true },
-    { label: "Sueldos / Nómina", value: -kpis.totalPayroll, note: `${kpis.staffCount} empleados activos`, color: "text-red-600", isExpense: true },
-    { label: "Gastos Fijos (estimado)", value: -kpis.fixedTotal, color: "text-amber-600", isExpense: true },
-    { label: "Salidas Manuales", value: -kpis.manualExpenses, color: "text-red-600", isExpense: true },
+  const lines: Line[] = [
+    { label: "Ingresos por servicios (con IVA)", value: k.serviceRevenue, note: `${k.serviceCount} órdenes entregadas`, tone: "income" },
+    { label: "Ingresos por ventas PDV (con IVA)", value: k.saleRevenue, note: `${k.saleCount} ventas`, tone: "income" },
+    { label: "Ingresos manuales", value: k.manualIncome, note: "Entradas de caja que no vienen de una orden o venta", tone: "income" },
+    { label: "Total cobrado", value: k.totalRevenue, tone: "total" },
+    { label: "IVA trasladado (16%)", value: -k.ivaTrasladado, note: "Se cobra por cuenta del SAT: no es ingreso del taller", tone: "muted" },
+    { label: "Ingresos sin IVA", value: k.revenueNet, tone: "total" },
+    { label: "Compras / insumos", value: -k.purchaseCost, note: `${k.purchaseCount} compras · se resta su IVA solo si la compra lo trae desglosado`, tone: "expense" },
+    { label: "Comisiones de tarjeta", value: -k.cardFees, tone: "expense" },
+    { label: "Sueldos / nómina", value: -k.payroll, note: `${k.staffCount} personas con sueldo · sueldos vigentes hoy`, tone: "expense" },
+    { label: "Gastos fijos (equivalente mensual)", value: -k.fixedTotal, note: "Gastos fijos activos hoy", tone: "expense" },
+    { label: "Salidas manuales", value: -k.manualExpenses, tone: "expense" },
   ];
+
+  const margin = k.revenueNet > 0 ? ((k.netProfit / k.revenueNet) * 100).toFixed(1) : "0";
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h3 className="text-lg font-bold">Resumen Financiero</h3>
-          <p className="text-sm text-muted-foreground">Estado de resultados estimado del mes.</p>
+          <p className="text-sm text-muted-foreground">Estado de resultados estimado del mes, sin IVA.</p>
         </div>
-        <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-          <SelectTrigger className="w-[200px] bg-white border-slate-200"><SelectValue /></SelectTrigger>
-          <SelectContent>{monthOptions.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
+        <Select value={month} onValueChange={setMonth}>
+          <SelectTrigger className="w-[200px] bg-white border-slate-200" aria-label="Mes"><SelectValue /></SelectTrigger>
+          <SelectContent>{options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
         </Select>
       </div>
 
-      {/* Summary cards */}
+      <DataStatus meta={meta} what="los datos del mes" />
+
+      {k.payrollOverlap && (
+        <div role="status" className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            Hay sueldos registrados en Personal y además nómina en Gastos Fijos o en salidas de caja («Pago de nómina»): la nómina
+            puede estar contándose dos veces.
+          </p>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {[
-          { label: "Total Ingresos", value: kpis.totalRevenue, color: "text-emerald-600", bg: "bg-emerald-50 border-emerald-200" },
-          { label: "Total Egresos", value: kpis.totalExpenses, color: "text-red-600", bg: "bg-red-50 border-red-200" },
-          { label: "Utilidad Neta", value: kpis.netProfit, color: kpis.netProfit >= 0 ? "text-emerald-600" : "text-red-600", bg: kpis.netProfit >= 0 ? "bg-emerald-50 border-emerald-200" : "bg-red-50 border-red-200" },
+          { label: "Ingresos sin IVA", value: k.revenueNet, color: "text-emerald-600", bg: "bg-emerald-50 border-emerald-200" },
+          { label: "Total egresos", value: k.totalExpenses, color: "text-red-600", bg: "bg-red-50 border-red-200" },
+          {
+            label: "Utilidad neta (sin IVA)",
+            value: k.netProfit,
+            color: k.netProfit >= 0 ? "text-emerald-600" : "text-red-600",
+            bg: k.netProfit >= 0 ? "bg-emerald-50 border-emerald-200" : "bg-red-50 border-red-200",
+          },
         ].map(({ label, value, color, bg }) => (
           <Card key={label} className={`border ${bg}`}>
             <CardContent className="p-5">
-              <p className={`text-2xl font-black ${color}`}>{formatCurrency(value)}</p>
+              <p className={`text-2xl font-black ${color}`}>{meta.loaded ? formatCurrency(value) : "—"}</p>
               <p className="text-xs text-muted-foreground uppercase tracking-wide mt-0.5">{label}</p>
-              {label === "Utilidad Neta" && (
-                <p className="text-xs text-muted-foreground mt-1">Margen: {kpis.totalRevenue > 0 ? ((kpis.netProfit / kpis.totalRevenue) * 100).toFixed(1) : 0}%</p>
-              )}
+              {label === "Utilidad neta (sin IVA)" && <p className="text-xs text-muted-foreground mt-1">Margen sobre ingresos sin IVA: {margin}%</p>}
             </CardContent>
           </Card>
         ))}
       </div>
 
-      {/* Detailed breakdown */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Desglose Detallado</CardTitle>
-          <CardDescription>Comparativa de todas las fuentes de ingreso y egreso del mes.</CardDescription>
+          <CardTitle className="text-base">Desglose</CardTitle>
+          <CardDescription>
+            Cada peso cuenta una vez: los cobros de órdenes y ventas ya van en sus líneas; el IVA trasladado se resta antes de la utilidad.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="space-y-2">
-            {rows.map(({ label, value, note, color }) => (
-              <div key={label} className="flex items-center justify-between gap-2 py-2 border-b last:border-0">
+            {lines.map(({ label, value, note, tone }) => (
+              <div key={label} className={cn("flex items-center justify-between gap-2 py-2 border-b last:border-0", tone === "total" && "bg-muted/30 px-2 rounded")}>
                 <div>
-                  <p className="text-sm font-medium">{label}</p>
+                  <p className={cn("text-sm", tone === "total" ? "font-bold" : "font-medium")}>{label}</p>
                   {note && <p className="text-[11px] text-muted-foreground">{note}</p>}
                 </div>
-                <p className={`font-bold text-sm ${color}`}>{formatCurrency(Math.abs(value))}</p>
+                <p
+                  className={cn(
+                    "font-bold text-sm tabular-nums",
+                    tone === "income" && "text-emerald-600",
+                    tone === "expense" && "text-red-600",
+                    tone === "muted" && "text-muted-foreground",
+                  )}
+                >
+                  {value < 0 ? "-" : ""}
+                  {formatCurrency(Math.abs(value))}
+                </p>
               </div>
             ))}
-            {/* Net line */}
             <div className="flex items-center justify-between gap-2 pt-3 border-t-2 border-foreground/10">
-              <p className="font-black text-base">Resultado del Mes</p>
-              <p className={`font-black text-xl ${kpis.netProfit >= 0 ? "text-emerald-600" : "text-red-600"}`}>
-                {formatCurrency(kpis.netProfit)}
-              </p>
+              <p className="font-black text-base">Utilidad neta del mes (sin IVA)</p>
+              <p className={cn("font-black text-xl tabular-nums", k.netProfit >= 0 ? "text-emerald-600" : "text-red-600")}>{formatCurrency(k.netProfit)}</p>
             </div>
           </div>
         </CardContent>

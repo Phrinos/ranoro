@@ -3,7 +3,8 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
-import { calculateSaleProfit, calcEffectiveProfit } from '@/lib/money-helpers';
+import { inventoryCostMap } from '@/lib/money-helpers';
+import { saleMetrics, serviceMetrics } from '@/lib/finance-metrics';
 import type { User, ServiceRecord, SaleReceipt, InventoryItem, Driver, Vehicle, PaymentMethod } from '@/types';
 import { Loader2, Wrench, DollarSign, AlertTriangle, Receipt, Truck, RefreshCw, TrendingUp, Activity, PackageOpen } from 'lucide-react'; 
 import { useToast } from '@/hooks/use-toast';
@@ -84,8 +85,10 @@ export default function DashboardPage() {
       return sum + value;
     }, 0);
 
-    const profitFromSales = salesToday.reduce((sum, s) => sum + calculateSaleProfit(s, allInventory), 0);
-    const profitFromServices = completedServicesToday.reduce((sum, s) => sum + calcEffectiveProfit(s, allInventory), 0);
+    // Utilidad sin IVA (D25): la misma definición que Administración y el cron del tablero.
+    const costs = inventoryCostMap(allInventory);
+    const profitFromSales = salesToday.reduce((sum, s) => sum + saleMetrics(s, costs).profit, 0);
+    const profitFromServices = completedServicesToday.reduce((sum, s) => sum + serviceMetrics(s, costs).profit, 0);
 
     const repairingServices = activeServices.filter((s) => s.status === "En Taller");
     const scheduledTodayServices = activeServices.filter((s) => {
@@ -213,7 +216,7 @@ export default function DashboardPage() {
                 </div>
               </div>
               <div className="mt-4 pt-4 border-t flex items-center justify-between">
-                <span className="text-xs text-muted-foreground">Utilidad estimada</span>
+                <span className="text-xs text-muted-foreground">Utilidad estimada (sin IVA)</span>
                 {isLoading ? (
                   <Skeleton className="h-4 w-16" />
                 ) : (

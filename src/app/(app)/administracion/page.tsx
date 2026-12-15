@@ -5,9 +5,7 @@ import { RequirePermission } from "@/components/auth/RequirePermission";
 import React, { useState } from "react";
 import { withSuspense } from "@/lib/withSuspense";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
-import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useAdminData } from "./hooks/use-admin-data";
 import { CorteDiarioTab } from "./components/corte-diario-tab";
 import { MovimientosTab } from "./components/movimientos-tab";
 import { ResumenMensualTab } from "./components/resumen-mensual-tab";
@@ -26,13 +24,9 @@ function AdminPageInner() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const initialTab = (searchParams.get("tab") as TabValue) || "corte";
+  const requestedTab = searchParams.get("tab");
+  const initialTab: TabValue = TABS.find((t) => t.value === requestedTab)?.value ?? "corte";
   const [activeTab, setActiveTab] = useState<TabValue>(initialTab);
-
-  const {
-    services, sales, cashTransactions, users,
-    fixedExpenses, purchases, dailyCuts, inventoryItems, isLoading,
-  } = useAdminData();
 
   const handleTabChange = (tab: TabValue) => {
     setActiveTab(tab);
@@ -41,21 +35,13 @@ function AdminPageInner() {
     router.replace(`${pathname}?${params.toString()}`, { scroll: false });
   };
 
-  if (isLoading) {
-    return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="mb-6 pl-4 border-l-[3px] border-primary">
         <h1 className="text-2xl font-black tracking-tight">Administración</h1>
         <p className="text-muted-foreground text-sm mt-0.5">
-          Finanzas del taller: corte de caja, movimientos, reportes y facturación.
+          Finanzas del taller: corte de caja, movimientos, resumen del mes y gastos fijos.
         </p>
       </div>
 
@@ -79,32 +65,10 @@ function AdminPageInner() {
 
       {/* Tab Content */}
       <div>
-        {activeTab === "corte" && (
-          <CorteDiarioTab cashTransactions={cashTransactions} dailyCuts={dailyCuts} />
-        )}
-        {activeTab === "movimientos" && (
-          <MovimientosTab
-            services={services}
-            sales={sales}
-            cashTransactions={cashTransactions}
-            users={users}
-            purchases={purchases}
-            inventoryItems={inventoryItems}
-          />
-        )}
-        {activeTab === "resumen" && (
-          <ResumenMensualTab
-            services={services}
-            sales={sales}
-            cashTransactions={cashTransactions}
-            purchases={purchases}
-            fixedExpenses={fixedExpenses}
-            users={users}
-          />
-        )}
-        {activeTab === "gastos" && (
-          <GastosFijosTab fixedExpenses={fixedExpenses} />
-        )}
+        {activeTab === "corte" && <CorteDiarioTab />}
+        {activeTab === "movimientos" && <MovimientosTab />}
+        {activeTab === "resumen" && <ResumenMensualTab />}
+        {activeTab === "gastos" && <GastosFijosTab />}
       </div>
     </div>
   );

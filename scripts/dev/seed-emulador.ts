@@ -297,6 +297,29 @@ poner('cashDrawerTransactions', 'emu-cash-gasto-1', {
   date: iso(0, '14:00'), type: 'Salida', amount: 150, concept: 'Compra de limpiadores (sintético)',
   userId: asesor.uid, userName: asesor.name, relatedType: 'Gasto', paymentMethod: 'Efectivo', ...meta,
 });
+// Orden entregada hoy cobrada mitad Efectivo, mitad Tarjeta: los 3 movimientos de caja que escribe completeService.
+const mitadMixto = Math.round(((aceite.sellingPrice * aceite.quantity) / 2) * 100) / 100;
+servicio('emu-svc-entregado-mixto', 'EMU-0006', vehiculos[5], 'Entregado', 'Completado', { serviceDate: iso(0, '09:15'), createdAt: iso(0, '09:15'), receptionDateTime: iso(0, '09:15'), deliveryDateTime: iso(0, '12:30') }, [aceite], {
+  payments: [
+    { id: 'emu-pay-svc-mixto-1', date: iso(0, '12:30'), method: 'Efectivo', amount: mitadMixto, folio: 'EMU-P-0002' },
+    { id: 'emu-pay-svc-mixto-2', date: iso(0, '12:30'), method: 'Tarjeta', amount: mitadMixto, folio: 'EMU-P-0003' },
+  ],
+  paymentMethod: 'Efectivo',
+  cardCommission: Math.round(mitadMixto * COMISION_TARJETA * 100) / 100,
+});
+poner('cashDrawerTransactions', 'emu-cash-svc-mixto-efectivo', {
+  date: iso(0, '12:30'), type: 'Entrada', amount: mitadMixto, concept: 'Pago de servicio #EMU-0006',
+  userId: asesor.uid, userName: asesor.name, relatedType: 'Servicio', relatedId: 'emu-svc-entregado-mixto', paymentMethod: 'Efectivo', ...meta,
+});
+poner('cashDrawerTransactions', 'emu-cash-svc-mixto-tarjeta', {
+  date: iso(0, '12:30'), type: 'Entrada', amount: mitadMixto, concept: 'Pago de servicio #EMU-0006',
+  userId: asesor.uid, userName: asesor.name, relatedType: 'Servicio', relatedId: 'emu-svc-entregado-mixto', paymentMethod: 'Tarjeta', ...meta,
+});
+poner('cashDrawerTransactions', 'emu-cash-svc-mixto-comision', {
+  date: iso(0, '12:30'), type: 'Salida', amount: Math.round(mitadMixto * COMISION_TARJETA * 100) / 100,
+  concept: 'Comisión Terminal (Tarjeta) - Servicio #EMU-0006',
+  userId: asesor.uid, userName: asesor.name, relatedType: 'Servicio', relatedId: 'emu-svc-entregado-mixto', paymentMethod: 'Tarjeta', ...meta,
+});
 poner('cashDrawerState', 'initialBalance', { balance: 1000, date: iso(-1, '08:00'), setByUserId: AUTHOR_UID, setByUserName: AUTHOR_NAME, ...meta });
 
 await lote.commit();

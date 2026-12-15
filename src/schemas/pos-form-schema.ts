@@ -1,6 +1,7 @@
 // src/schemas/pos-form-schema.ts
 import * as z from 'zod';
 import { PAYMENT_METHODS } from '@/types';
+import { isOfferedPaymentMethod } from '@/lib/finance-metrics';
 
 const saleItemSchema = z.object({
   inventoryItemId: z.string().min(1, 'Seleccione un artículo.'),
@@ -13,7 +14,7 @@ const saleItemSchema = z.object({
 });
 
 const paymentSchema = z.object({
-    method: z.enum(PAYMENT_METHODS),
+    method: z.enum(PAYMENT_METHODS).refine(isOfferedPaymentMethod, 'Ese plazo ya no se ofrece: solo 3 y 6 MSI.'),
     amount: z.coerce.number().min(0.01, "El monto debe ser mayor a cero.").optional(),
     folio: z.string().optional(),
 });

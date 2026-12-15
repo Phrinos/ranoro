@@ -5,12 +5,13 @@ import React, { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { addDoc, collection, serverTimestamp } from "firebase/firestore";
-import { db } from "@/lib/firebaseClient";
-import { AUTH_USER_LOCALSTORAGE_KEY } from "@/lib/constants/app";
 import { useToast } from "@/hooks/use-toast";
+import { usePermissions } from "@/hooks/usePermissions";
+import { useAuthContext } from "@/lib/contexts/auth-context";
+import { cashService, MANUAL_PAYMENT_METHODS } from "@/lib/services/cash.service";
+import { formatMXN } from "@/lib/money";
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
+  Dialog, DialogContent, DialogTitle, DialogFooter, DialogDescription,
 } from "@/components/ui/dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
@@ -19,8 +20,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { TrendingUp, TrendingDown } from "lucide-react";
 import { cn } from "@/lib/utils";
-
-const PAYMENT_METHODS = ["Efectivo", "Tarjeta", "Transferencia"] as const;
 
 const CONCEPTS_INCOME = [
   "Venta ocasional",
@@ -40,13 +39,14 @@ const CONCEPTS_EXPENSE = [
 
 const schema = z.object({
   type: z.enum(["Entrada", "Salida"]),
-  amount: z.coerce.number().positive("El monto debe ser mayor a $0"),
+  amount: z.coerce.number<string | number>().positive("El monto debe ser mayor a $0"),
   concept: z.string().min(1, "Selecciona un concepto"),
-  paymentMethod: z.enum(["Efectivo", "Tarjeta", "Transferencia"]),
+  paymentMethod: z.enum(MANUAL_PAYMENT_METHODS),
   notes: z.string().optional(),
 });
 
-type FormValues = z.infer<typeof schema>;
+type FormInput = z.input<typeof schema>;
+type FormValues = z.output<typeof schema>;
 
 interface Props {
   open: boolean;
@@ -56,13 +56,15 @@ interface Props {
 
 export function ManualCashDialog({ open, defaultType = "Entrada", onOpenChange }: Props) {
   const { toast } = useToast();
+  const { currentUser } = useAuthContext();
+  const permissions = usePermissions();
   const [isSaving, setIsSaving] = useState(false);
 
-  const form = useForm<FormValues>({
-    resolver: zodResolver(schema) as any,
+  const form = useForm<FormInput, unknown, FormValues>({
+    resolver: zodResolver(schema),
     defaultValues: {
       type: defaultType,
-      amount: undefined as any,
+      amount: "",
       concept: "",
       paymentMethod: "Efectivo",
       notes: "",
@@ -83,7 +85,7 @@ export function ManualCashDialog({ open, defaultType = "Entrada", onOpenChange }
     if (open) {
       form.reset({
         type: defaultType,
-        amount: undefined as any,
+        amount: "",
         concept: "",
         paymentMethod: "Efectivo",
         notes: "",
@@ -92,35 +94,28 @@ export function ManualCashDialog({ open, defaultType = "Entrada", onOpenChange }
   }, [open, defaultType, form]);
 
   const handleSubmit = async (data: FormValues) => {
+    if (!permissions.has("finances:manage_manual_entries")) {
+      toast({ title: "Sin permiso", description: "No puedes registrar movimientos manuales de caja.", variant: "destructive" });
+      return;
+    }
+    if (!currentUser) {
+      toast({ title: "Sesión no disponible", description: "Vuelve a iniciar sesión.", variant: "destructive" });
+      return;
+    }
     setIsSaving(true);
     try {
-      const userStr = typeof window !== "undefined" ? localStorage.getItem(AUTH_USER_LOCALSTORAGE_KEY) : null;
-      const user = userStr ? JSON.parse(userStr) : null;
-
-      await addDoc(collection(db, "cashDrawerTransactions"), {
-        type: data.type,
-        amount: data.amount,
-        concept: data.concept,
-        paymentMethod: data.paymentMethod,
-        notes: data.notes ?? "",
-        date: new Date().toISOString(),
-        createdAt: serverTimestamp(),
-        userId: user?.id ?? "system",
-        userName: user?.name ?? "Sistema",
-        // No relatedType → no se confunde con flotilla ni compras
-        relatedType: "Manual",
-        relatedId: null,
-        source: "taller",
-      });
-
+      await cashService.addManualTransaction(
+        { type: data.type, amount: data.amount, concept: data.concept, paymentMethod: data.paymentMethod, notes: data.notes },
+        { id: currentUser.id, name: currentUser.name },
+      );
       toast({
-        title: data.type === "Entrada" ? "✅ Ingreso registrado" : "✅ Salida registrada",
-        description: `${data.concept} — $${data.amount.toFixed(2)}`,
+        title: data.type === "Entrada" ? "Ingreso registrado" : "Salida registrada",
+        description: `${data.concept} — ${formatMXN(data.amount)}`,
       });
       onOpenChange(false);
     } catch (e) {
       console.error(e);
-      toast({ title: "Error al registrar movimiento", variant: "destructive" });
+      toast({ title: "No se registró el movimiento", description: e instanceof Error ? e.message : undefined, variant: "destructive" });
     } finally {
       setIsSaving(false);
     }
@@ -228,7 +223,7 @@ export function ManualCashDialog({ open, defaultType = "Entrada", onOpenChange }
                     <SelectTrigger><SelectValue /></SelectTrigger>
                   </FormControl>
                   <SelectContent>
-                    {PAYMENT_METHODS.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+                    {MANUAL_PAYMENT_METHODS.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </FormItem>

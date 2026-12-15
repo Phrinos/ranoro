@@ -202,9 +202,9 @@ const registerPurchase = async (data: PurchaseFormValues): Promise<void> => {
 };
 
 /**
- * Elimina una compra y restaura el inventario.
+ * Elimina una compra y restaura el inventario. `reason` (Administración › Movimientos) va en su único registro de auditoría.
  */
-const deletePurchase = async (purchaseId: string, currentUser: User | null): Promise<void> => {
+const deletePurchase = async (purchaseId: string, currentUser: User | null, reason?: string): Promise<void> => {
   if (!db) throw new Error("Database not initialized.");
 
   const purchaseRef = doc(db, 'purchases', purchaseId);
@@ -255,7 +255,8 @@ const deletePurchase = async (purchaseId: string, currentUser: User | null): Pro
 
   await batch.commit();
 
-  await adminService.logAudit('Eliminar', `Eliminó la compra #${data.invoiceId || purchaseId} de ${data.supplierName} por ${formatCurrency(data.invoiceTotal || 0)}. El inventario fue restaurado.`, {
+  const why = reason?.trim();
+  await adminService.logAudit('Eliminar', `Eliminó la compra #${data.invoiceId || purchaseId} de ${data.supplierName} por ${formatCurrency(data.invoiceTotal || 0)}. El inventario fue restaurado.${why ? ` Motivo: ${why}` : ''}`, {
     entityType: 'Compra',
     entityId: purchaseId,
     userId: currentUser?.id || 'system',

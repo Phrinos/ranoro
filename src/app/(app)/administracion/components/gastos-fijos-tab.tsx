@@ -1,8 +1,8 @@
 // src/app/(app)/administracion/components/gastos-fijos-tab.tsx
 "use client";
 
-import React, { useState, useCallback } from "react";
-import { Card, CardContent } from "@/components/ui/card";
+import React, { useState } from "react";
+import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
@@ -10,15 +10,11 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PlusCircle, Edit, Trash2 } from "lucide-react";
 import { formatCurrency, cn } from "@/lib/utils";
-import { db } from "@/lib/firebaseClient";
-import { addDoc, updateDoc, deleteDoc, doc, collection } from "firebase/firestore";
 import { useToast } from "@/hooks/use-toast";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -27,20 +23,26 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import type { FixedExpense } from "../hooks/use-admin-data";
+import { monthlyEquivalent, type ExpenseFrequency } from "@/lib/finance-metrics";
+import { round2 } from "@/lib/money";
+import { financeService, type FinanceActor, type FixedExpense } from "@/lib/services/finance.service";
+import { useAuthContext } from "@/lib/contexts/auth-context";
+import { useFixedExpenses } from "../hooks/use-finance-data";
+import { DataStatus } from "./data-status";
 
 const schema = z.object({
-  name: z.string().min(1, "Nombre requerido"),
-  amount: z.coerce.number().min(0, "Monto requerido"),
+  name: z.string().trim().min(1, "Nombre requerido"),
+  amount: z.coerce.number<string | number>().min(0, "Monto inválido"),
   category: z.string().min(1, "Categoría requerida"),
   frequency: z.enum(["mensual", "quincenal", "semanal"]),
   isActive: z.boolean(),
   notes: z.string().optional(),
 });
-type FormValues = z.infer<typeof schema>;
+type FormInput = z.input<typeof schema>;
+type FormValues = z.output<typeof schema>;
 
 const CATEGORIES = ["Servicios Básicos", "Renta", "Nómina", "Seguros", "Mantenimiento", "Marketing", "Impuestos", "Otro"];
-const FREQ_LABELS: Record<string, string> = { mensual: "Mensual", quincenal: "Quincenal", semanal: "Semanal" };
+const FREQ_LABELS: Record<ExpenseFrequency, string> = { mensual: "Mensual", quincenal: "Quincenal", semanal: "Semanal" };
 
 function ExpenseDialog({
   open, onOpenChange, expense, onSave,
@@ -48,10 +50,11 @@ function ExpenseDialog({
   open: boolean;
   onOpenChange: (v: boolean) => void;
   expense: FixedExpense | null;
+  /** Lanza si no se guardó: el diálogo sigue abierto (FIN-14). */
   onSave: (v: FormValues, id?: string) => Promise<void>;
 }) {
-  const form = useForm<FormValues>({
-    resolver: zodResolver(schema) as any,
+  const form = useForm<FormInput, unknown, FormValues>({
+    resolver: zodResolver(schema),
     defaultValues: { name: "", amount: 0, category: "", frequency: "mensual", isActive: true, notes: "" },
   });
 
@@ -62,9 +65,18 @@ function ExpenseDialog({
       category: expense?.category ?? "",
       frequency: expense?.frequency ?? "mensual",
       isActive: expense?.isActive ?? true,
-      notes: expense?.notes ?? (expense as any)?.notas ?? "",
+      notes: expense?.notes ?? "",
     });
   }, [open, expense, form]);
+
+  const submit = async (values: FormValues) => {
+    try {
+      await onSave(values, expense?.id);
+      onOpenChange(false);
+    } catch {
+      // onSave ya avisó con un toast; el formulario conserva lo capturado.
+    }
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -75,7 +87,7 @@ function ExpenseDialog({
         </div>
         <div className="p-6">
           <Form {...form}>
-            <form onSubmit={form.handleSubmit((v) => onSave(v, expense?.id).then(() => onOpenChange(false)))} className="space-y-4">
+            <form onSubmit={form.handleSubmit(submit)} className="space-y-4">
               <FormField control={form.control} name="name" render={({ field }) => (
                 <FormItem><FormLabel>Nombre *</FormLabel>
                   <FormControl><Input placeholder="Ej: Renta, Internet…" className="bg-white" {...field} /></FormControl>
@@ -111,8 +123,8 @@ function ExpenseDialog({
               )} />
               <FormField control={form.control} name="isActive" render={({ field }) => (
                 <div className="flex items-center gap-3 p-3 rounded-xl border bg-muted/30">
-                  <Label>Activo en resumen mensual</Label>
-                  <Switch checked={field.value} onCheckedChange={field.onChange} />
+                  <Label htmlFor="expense-active">Activo en resumen mensual</Label>
+                  <Switch id="expense-active" checked={field.value} onCheckedChange={field.onChange} />
                 </div>
               )} />
               <DialogFooter>
@@ -129,57 +141,72 @@ function ExpenseDialog({
   );
 }
 
-interface Props { fixedExpenses: FixedExpense[] }
-
-export function GastosFijosTab({ fixedExpenses }: Props) {
+export function GastosFijosTab() {
   const { toast } = useToast();
+  const { currentUser } = useAuthContext();
+  const { expenses, meta } = useFixedExpenses();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editExpense, setEditExpense] = useState<FixedExpense | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FixedExpense | null>(null);
 
-  const totalMensual = fixedExpenses
-    .filter((e) => (e as any).isActive !== false && (e as any).active !== false)
-    .reduce((s, e) => {
-      const rawAmount = (e as any).amount ?? (e as any).monto ?? (e as any).monthlyAmount ?? (e as any).cost ?? 0;
-      const amount = Number(rawAmount) || 0;
-      const freq = (e as any).frequency ?? (e as any).frecuencia ?? "mensual";
-      const m = freq === "quincenal" ? 2 : freq === "semanal" ? 4.33 : 1;
-      return s + amount * m;
-    }, 0);
+  // Las reglas solo dejan escribir fixedMonthlyExpenses al Superadministrador: la UI y el servicio exigen lo mismo.
+  const canEdit = currentUser?.role === "Superadministrador";
+  const actor: FinanceActor | null = currentUser ? { id: currentUser.id, name: currentUser.name, role: currentUser.role } : null;
+  const totalMensual = round2(expenses.reduce((s, e) => s + monthlyEquivalent(e), 0));
 
-  const handleSave = useCallback(async (values: FormValues, id?: string) => {
+  const fail = (title: string, e: unknown) => {
+    console.error(e);
+    toast({ title, description: e instanceof Error ? e.message : undefined, variant: "destructive" });
+  };
+
+  const handleSave = async (values: FormValues, id?: string) => {
     try {
-      if (id) { await updateDoc(doc(db, "fixedMonthlyExpenses", id), values); toast({ title: "Gasto actualizado" }); }
-      else { await addDoc(collection(db, "fixedMonthlyExpenses"), values); toast({ title: "Gasto creado" }); }
-    } catch { toast({ title: "Error al guardar", variant: "destructive" }); }
-  }, [toast]);
-
-  const handleDelete = useCallback(async (e: FixedExpense) => {
-    try { await deleteDoc(doc(db, "fixedMonthlyExpenses", e.id)); toast({ title: "Eliminado" }); setDeleteTarget(null); }
-    catch { toast({ title: "Error al eliminar", variant: "destructive" }); }
-  }, [toast]);
-
-  const handleToggleActive = useCallback(async (e: FixedExpense) => {
-    const currentState = (e as any).isActive !== false && (e as any).active !== false;
-    try { 
-      await updateDoc(doc(db, "fixedMonthlyExpenses", e.id), { isActive: !currentState }); 
-      toast({ title: currentState ? "Gasto desactivado" : "Gasto activado" }); 
+      await financeService.saveFixedExpense(values, actor, id);
+      toast({ title: id ? "Gasto actualizado" : "Gasto creado" });
+    } catch (e) {
+      fail("No se guardó el gasto", e);
+      throw e;
     }
-    catch { toast({ title: "Error al cambiar estado", variant: "destructive" }); }
-  }, [toast]);
+  };
+
+  const handleDelete = async (e: FixedExpense) => {
+    try {
+      await financeService.deleteFixedExpense(e, actor);
+      toast({ title: "Gasto eliminado" });
+      setDeleteTarget(null);
+    } catch (err) {
+      fail("No se eliminó el gasto", err);
+    }
+  };
+
+  const handleToggleActive = async (e: FixedExpense) => {
+    try {
+      await financeService.setFixedExpenseActive(e, !e.isActive, actor);
+      toast({ title: e.isActive ? "Gasto desactivado" : "Gasto activado" });
+    } catch (err) {
+      fail("No se cambió el estado", err);
+    }
+  };
 
   return (
     <>
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
             <h3 className="text-lg font-bold">Gastos Fijos</h3>
-            <p className="text-sm text-muted-foreground">Total mensual estimado: <span className="font-bold text-foreground">{formatCurrency(totalMensual)}</span></p>
+            <p className="text-sm text-muted-foreground">
+              Total mensual estimado: <span className="font-bold text-foreground">{formatCurrency(totalMensual)}</span>
+            </p>
+            {!canEdit && <p className="text-xs text-muted-foreground mt-0.5">Solo el Superadministrador puede cambiar los gastos fijos.</p>}
           </div>
-          <Button onClick={() => { setEditExpense(null); setDialogOpen(true); }}>
-            <PlusCircle className="mr-2 h-4 w-4" /> Nuevo Gasto
-          </Button>
+          {canEdit && (
+            <Button onClick={() => { setEditExpense(null); setDialogOpen(true); }}>
+              <PlusCircle className="mr-2 h-4 w-4" /> Nuevo Gasto
+            </Button>
+          )}
         </div>
+
+        <DataStatus meta={meta} what="los gastos fijos" />
 
         <Card className="overflow-hidden">
           <Table>
@@ -192,62 +219,59 @@ export function GastosFijosTab({ fixedExpenses }: Props) {
                 <TableHead className="text-xs text-right">Equiv. Mensual</TableHead>
                 <TableHead className="text-xs">Notas</TableHead>
                 <TableHead className="text-xs text-center">Estado</TableHead>
-                <TableHead className="text-xs" />
+                {canEdit && <TableHead className="text-xs"><span className="sr-only">Acciones</span></TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {fixedExpenses.length > 0 ? fixedExpenses.map((e) => {
-                const rawAmount = (e as any).amount ?? (e as any).monto ?? (e as any).monthlyAmount ?? (e as any).cost ?? 0;
-                const amount = Number(rawAmount) || 0;
-                const freq = (e as any).frequency ?? (e as any).frecuencia ?? "mensual";
-                const m = freq === "quincenal" ? 2 : freq === "semanal" ? 4.33 : 1;
-                const isActive = (e as any).isActive !== false && (e as any).active !== false;
-                const notes = (e as any).notes || (e as any).notas || "";
-
-                return (
-                  <TableRow key={e.id} className={cn("transition-all", !isActive && "opacity-50")}>
-                    <TableCell>
-                      <p className="font-semibold text-sm">{e.name}</p>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className="text-[10px] bg-muted/30">{e.category}</Badge>
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{FREQ_LABELS[freq] || "Mensual"}</TableCell>
-                    <TableCell className="text-right font-bold text-sm text-primary">{formatCurrency(amount)}</TableCell>
-                    <TableCell className="text-right text-sm text-muted-foreground">
-                      {freq !== "mensual" ? <span className="font-semibold">≈ {formatCurrency(amount * m)}</span> : <span>&mdash;</span>}
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground max-w-[160px] truncate" title={notes}>
-                      {notes || <span className="text-muted-foreground/50">—</span>}
-                    </TableCell>
-                    <TableCell className="text-center">
-                      <div className="flex items-center justify-center gap-2">
-                        <Switch
-                          checked={isActive}
-                          onCheckedChange={() => handleToggleActive(e)}
-                          id={`switch-${e.id}`}
-                        />
-                        <span className={cn("text-[10px] font-semibold", isActive ? "text-emerald-600" : "text-muted-foreground")}>
-                          {isActive ? "Activo" : "Inactivo"}
-                        </span>
-                      </div>
-                    </TableCell>
+              {expenses.length > 0 ? expenses.map((e) => (
+                <TableRow key={e.id} className={cn("transition-all", !e.isActive && "opacity-50")}>
+                  <TableCell><p className="font-semibold text-sm">{e.name}</p></TableCell>
+                  <TableCell><Badge variant="outline" className="text-[10px] bg-muted/30">{e.category}</Badge></TableCell>
+                  <TableCell className="text-sm text-muted-foreground">{FREQ_LABELS[e.frequency]}</TableCell>
+                  <TableCell className="text-right font-bold text-sm text-primary">{formatCurrency(e.amount)}</TableCell>
+                  <TableCell className="text-right text-sm text-muted-foreground">
+                    {e.frequency !== "mensual" ? <span className="font-semibold">≈ {formatCurrency(monthlyEquivalent({ ...e, isActive: true }))}</span> : <span>&mdash;</span>}
+                  </TableCell>
+                  <TableCell className="text-xs text-muted-foreground max-w-[160px] truncate" title={e.notes}>
+                    {e.notes || <span className="text-muted-foreground/50">—</span>}
+                  </TableCell>
+                  <TableCell className="text-center">
+                    <div className="flex items-center justify-center gap-2">
+                      <Switch
+                        checked={e.isActive}
+                        onCheckedChange={() => handleToggleActive(e)}
+                        disabled={!canEdit}
+                        id={`switch-${e.id}`}
+                        aria-label={e.isActive ? `Desactivar ${e.name}` : `Activar ${e.name}`}
+                      />
+                      <span className={cn("text-[10px] font-semibold", e.isActive ? "text-emerald-600" : "text-muted-foreground")}>
+                        {e.isActive ? "Activo" : "Inactivo"}
+                      </span>
+                    </div>
+                  </TableCell>
+                  {canEdit && (
                     <TableCell>
                       <div className="flex gap-0.5 justify-end">
-                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => { setEditExpense(e); setDialogOpen(true); }}>
+                        <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Editar ${e.name}`} onClick={() => { setEditExpense(e); setDialogOpen(true); }}>
                           <Edit className="h-3.5 w-3.5" />
                         </Button>
-                        <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:bg-destructive hover:text-destructive-foreground" onClick={() => setDeleteTarget(e)}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 text-destructive hover:bg-destructive hover:text-destructive-foreground"
+                          aria-label={`Eliminar ${e.name}`}
+                          onClick={() => setDeleteTarget(e)}
+                        >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </div>
                     </TableCell>
-                  </TableRow>
-                );
-              }) : (
+                  )}
+                </TableRow>
+              )) : (
                 <TableRow>
-                  <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
-                    Sin gastos fijos registrados.
+                  <TableCell colSpan={canEdit ? 8 : 7} className="h-24 text-center text-muted-foreground">
+                    {meta.loaded ? "Sin gastos fijos registrados." : "Cargando…"}
                   </TableCell>
                 </TableRow>
               )}
@@ -261,27 +285,19 @@ export function GastosFijosTab({ fixedExpenses }: Props) {
           <AlertDialogHeader>
             <AlertDialogTitle>Eliminar Gasto Fijo</AlertDialogTitle>
             <AlertDialogDescription>
-              ¿Eliminar &quot;{deleteTarget?.name}&quot;? Esta acción no se puede deshacer.
+              ¿Eliminar &quot;{deleteTarget?.name}&quot;? Deja de contar en el resumen; queda registro en la bitácora.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive hover:bg-destructive/90"
-              onClick={() => deleteTarget && handleDelete(deleteTarget)}
-            >
+            <AlertDialogAction className="bg-destructive hover:bg-destructive/90" onClick={() => deleteTarget && handleDelete(deleteTarget)}>
               Eliminar
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
-      <ExpenseDialog
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        expense={editExpense}
-        onSave={handleSave}
-      />
+      {canEdit && <ExpenseDialog open={dialogOpen} onOpenChange={setDialogOpen} expense={editExpense} onSave={handleSave} />}
     </>
   );
 }

@@ -1,42 +1,15 @@
 // src/lib/services/export.service.ts
 import { toast } from '@/hooks/use-toast';
+import { buildCsv } from '@/lib/csv';
+import { mxDayKey } from '@/lib/date-mx';
+
+export { sanitizeCsvCell } from '@/lib/csv';
 
 interface ExportToCsvOptions {
   data: any[];
   headers: { key: string; label: string }[];
   fileName: string;
 }
-
-/**
- * Neutraliza inyección de fórmulas en Excel/Sheets (CSV injection) y escapa comillas.
- */
-export function sanitizeCsvCell(raw: string): string {
-  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  const escaped = neutralized.replace(/"/g, '""');
-  return `"${escaped}"`;
-}
-
-const getNestedValue = (obj: any, path: string): string => {
-  const value = path.split('.').reduce((acc, part) => (acc && acc[part] !== undefined) ? acc[part] : '', obj);
-
-  if (value instanceof Date) {
-    return sanitizeCsvCell(value.toLocaleString('es-MX'));
-  }
-
-  if (typeof value === 'object' && value !== null) {
-    if (Array.isArray(value)) {
-      const itemDescriptions = value.map(item => {
-        if (item?.name) return String(item.name);
-        if (item?.supplyName) return String(item.supplyName);
-        return JSON.stringify(item);
-      }).join('; ');
-      return sanitizeCsvCell(itemDescriptions);
-    }
-    return sanitizeCsvCell(JSON.stringify(value));
-  }
-
-  return sanitizeCsvCell(String(value ?? ''));
-};
 
 export function exportToCsv({ data, headers, fileName }: ExportToCsvOptions): void {
   if (data.length === 0) {
@@ -48,21 +21,13 @@ export function exportToCsv({ data, headers, fileName }: ExportToCsvOptions): vo
     return;
   }
 
-  const headerLabels = headers.map(h => sanitizeCsvCell(h.label)).join(',');
-  const csvRows = [headerLabels];
-
-  data.forEach(item => {
-    const row = headers.map(header => getNestedValue(item, header.key)).join(',');
-    csvRows.push(row);
-  });
-
-  const csvString = csvRows.join('\n');
+  const csvString = buildCsv(data, headers);
   const blob = new Blob([`\uFEFF${csvString}`], { type: 'text/csv;charset=utf-8;' });
 
   const link = document.createElement("a");
   const url = URL.createObjectURL(blob);
   link.setAttribute("href", url);
-  link.setAttribute("download", `${fileName}_${new Date().toISOString().split("T")[0]}.csv`);
+  link.setAttribute("download", `${fileName}_${mxDayKey()}.csv`);
   link.style.visibility = "hidden";
   document.body.appendChild(link);
   link.click();

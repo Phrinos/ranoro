@@ -1,35 +1,23 @@
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import * as logger from 'firebase-functions/logger';
-import { subMonths, getDaysInMonth, isValid } from 'date-fns';
-import { toZonedTime, formatInTimeZone } from 'date-fns-tz';
+import { getDaysInMonth, isValid } from 'date-fns';
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { es } from 'date-fns/locale';
+import { round2, toNumber } from './shared/money';
+import {
+  serviceMetrics,
+  saleMetrics,
+  isDeliveredService,
+  isCountedSale,
+  monthlyEquivalent,
+  monthlyPayroll,
+} from './shared/finance-metrics';
 
 const TZ = 'America/Mexico_City';
 
-function getCardCommissionRate(method: string | undefined): number {
-  if (method === 'Tarjeta 24 MSI') return 0.3364;
-  if (method === 'Tarjeta 18 MSI') return 0.2668;
-  if (method === 'Tarjeta 12 MSI') return 0.1972;
-  if (method === 'Tarjeta 9 MSI') return 0.17052;
-  if (method === 'Tarjeta 6 MSI') return 0.12992;
-  if (method === 'Tarjeta 3 MSI' || method === 'Tarjeta MSI') return 0.09512;
-  if (method === 'Tarjeta') return 0.0406;
-  return 0;
-}
-
-function calcPaymentsCommission(total: number, payments?: any[], fallbackMethod?: string): number {
-  let commission = 0;
-  if (Array.isArray(payments) && payments.length > 0) {
-    for (const p of payments) {
-      commission += (Number(p?.amount) || 0) * getCardCommissionRate(p?.method);
-    }
-  } else if (fallbackMethod) {
-    commission += total * getCardCommissionRate(fallbackMethod);
-  }
-  return Math.round(commission * 100) / 100;
-}
+type Row = Record<string, unknown> & { id: string };
 
 const parseDate = (dateVal: any): Date | null => {
   if (!dateVal) return null;
@@ -45,8 +33,35 @@ const parseDate = (dateVal: any): Date | null => {
       return isNaN(d.getTime()) ? null : d;
     }
   }
+  // Un 'yyyy-MM-dd' suelto es un día de CDMX; new Date() lo tomaría como medianoche UTC (el día anterior en CDMX).
+  if (typeof dateVal === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateVal)) return fromZonedTime(`${dateVal}T00:00:00`, TZ);
   const d = new Date(dateVal);
   return isNaN(d.getTime()) ? null : d;
+};
+
+
+/**
+ * Dos consultas (ISO string y Timestamp) porque el campo puede estar guardado de ambas formas; se unen por id.
+ * La de texto abre un día antes: un ISO con otro desfase o un 'yyyy-MM-dd' ordena distinto que el instante real.
+ * El mes exacto lo decide después monthOf() en hora de CDMX.
+ */
+async function fetchByDate(collection: string, field: string, start: Date): Promise<Row[]> {
+  const db = getFirestore();
+  const stringStart = new Date(start.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const [asString, asTimestamp] = await Promise.all([
+    db.collection(collection).where(field, '>=', stringStart).get(),
+    db.collection(collection).where(field, '>=', Timestamp.fromDate(start)).get(),
+  ]);
+  const byId = new Map<string, Row>();
+  for (const snap of [asString, asTimestamp]) {
+    for (const d of snap.docs) byId.set(d.id, { id: d.id, ...d.data() });
+  }
+  return [...byId.values()];
+}
+
+const shiftMonthKey = (monthKey: string, delta: number): string => {
+  const [y, m] = monthKey.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1 + delta, 1)).toISOString().slice(0, 7);
 };
 
 async function executeDashboardGeneration() {
@@ -54,160 +69,106 @@ async function executeDashboardGeneration() {
     const db = getFirestore();
     const now = new Date();
 
-    
-    // We want data for the last 3 months
-    const threeMonthsAgo = subMonths(now, 3);
-    const threeMonthsAgoISO = threeMonthsAgo.toISOString();
+    // Los meses salen de la llave del mes en curso en CDMX, no de restar meses a la hora UTC del servidor.
+    const nowKey = formatInTimeZone(now, TZ, 'yyyy-MM');
+    const monthKeys = [2, 1, 0].map((i) => shiftMonthKey(nowKey, -i));
+    const windowStart = fromZonedTime(`${monthKeys[0]}-01T00:00:00`, TZ);
 
-    const [servicesSnap, salesSnap, inventorySnap, fixedExpSnap, personnelSnap] = await Promise.all([
-      db.collection('serviceRecords').where('updatedAt', '>=', threeMonthsAgo).get(),
-      db.collection('sales').where('saleDate', '>=', threeMonthsAgoISO).get(),
-      db.collection('inventoryItems').get(), // inventory is small enough for backend
+    const [services, sales, inventorySnap, fixedExpSnap, usersSnap] = await Promise.all([
+      fetchByDate('serviceRecords', 'deliveryDateTime', windowStart),
+      fetchByDate('sales', 'saleDate', windowStart),
+      db.collection('inventoryItems').get(),
       db.collection('fixedMonthlyExpenses').get(),
-      db.collection('users').get()
+      db.collection('users').get(),
     ]);
 
-    const services = servicesSnap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
-    const sales = salesSnap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
-    const inventory = inventorySnap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
-    const fixedExpenses = fixedExpSnap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
-    const personnel = personnelSnap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
-
-    const inventoryMap = new Map(inventory.map((i: any) => [i.id, i]));
-
-    // --- FINANCIAL DATA ---
-    const nowMx = toZonedTime(now, TZ);
-    const dataByMonth: { [key: string]: any } = {};
-    for (let i = 2; i >= 0; i--) {
-        const date = subMonths(now, i);
-        const monthKey = formatInTimeZone(date, TZ, 'yyyy-MM');
-        const monthName = formatInTimeZone(date, TZ, 'MMM yy', { locale: es });
-        dataByMonth[monthKey] = { name: monthName, ingresos: 0, costoInsumos: 0, comisiones: 0, gananciaBruta: 0, gastosFijos: 0, utilidadNeta: 0 };
+    const fixedExpenses = fixedExpSnap.docs.map((d) => d.data());
+    const users = usersSnap.docs.map((d) => d.data());
+    const costs = new Map<string, number>();
+    for (const d of inventorySnap.docs) {
+      const data = d.data();
+      costs.set(d.id, toNumber(data.costPrice ?? data.unitPrice));
     }
 
-    services.forEach((s: any) => {
-        if (s.status !== 'Entregado') return;
-        const completionDate = parseDate(s.deliveryDateTime) ?? parseDate(s.serviceDate) ?? parseDate(s.receptionDateTime);
-        
-        if (completionDate && isValid(completionDate)) {
-            const monthKey = formatInTimeZone(completionDate, TZ, 'yyyy-MM');
-            if (dataByMonth[monthKey]) {
-                const grossRevenue = (Array.isArray(s.payments) && s.payments.length > 0)
-                        ? s.payments.reduce((sum: number, p: any) => sum + (Number(p.amount) || 0), 0)
-                        : Number(s.totalCost) || 0;
-                
-                const costOfGoods = s.serviceItems?.reduce((totalCost: number, item: any) => {
-                    const itemSuppliesCost = item.suppliesUsed?.reduce((supplySum: number, supply: any) => {
-                        return supplySum + ((supply.unitPrice || 0) * (supply.quantity || 0));
-                    }, 0) || 0;
-                    return totalCost + itemSuppliesCost;
-                }, 0) || 0;
+    // --- FINANCIAL DATA ---
+    const dataByMonth: Record<string, Record<string, number | string>> = {};
+    for (const monthKey of monthKeys) {
+        const monthName = formatInTimeZone(fromZonedTime(`${monthKey}-15T12:00:00`, TZ), TZ, 'MMM yy', { locale: es });
+        dataByMonth[monthKey] = { name: monthName, ingresos: 0, ivaTrasladado: 0, costoInsumos: 0, comisiones: 0, gananciaBruta: 0, gastosFijos: 0, utilidadNeta: 0 };
+    }
 
-                const commission = calcPaymentsCommission(grossRevenue, s.payments, s.paymentMethod);
+    const addMetrics = (monthKey: string, m: { revenue: number; iva: number; cost: number; commission: number; profit: number }) => {
+        const row = dataByMonth[monthKey];
+        row.ingresos = (row.ingresos as number) + m.revenue;
+        row.ivaTrasladado = (row.ivaTrasladado as number) + m.iva;
+        row.costoInsumos = (row.costoInsumos as number) + m.cost;
+        row.comisiones = (row.comisiones as number) + m.commission;
+        row.gananciaBruta = (row.gananciaBruta as number) + m.profit;
+    };
 
-                dataByMonth[monthKey].ingresos += grossRevenue;
-                dataByMonth[monthKey].costoInsumos += costOfGoods;
-                dataByMonth[monthKey].comisiones += commission;
-            }
-        }
-    });
+    const monthOf = (value: unknown): string | null => {
+        const d = parseDate(value);
+        return d && isValid(d) ? formatInTimeZone(d, TZ, 'yyyy-MM') : null;
+    };
 
-    sales.forEach((s: any) => {
-        if (s.status === 'Cancelado' || !s.saleDate) return;
-        const saleDate = parseDate(s.saleDate);
-        if (saleDate && isValid(saleDate)) {
-            const monthKey = formatInTimeZone(saleDate, TZ, 'yyyy-MM');
-            if (dataByMonth[monthKey]) {
-                const income = Number(s.totalAmount) || 0;
-                // Preferir el costo denormalizado de la venta; si no existe, recalcular
-                // desde inventoryItems usando costPrice (campo canónico; unitPrice es legacy).
-                const costOfGoods = Number(s.totalCost) > 0
-                  ? Number(s.totalCost)
-                  : (s.items?.reduce((sum: number, item: any) => {
-                      const invItem = inventoryMap.get(item.inventoryItemId);
-                      const itemUnitCost = (invItem as any)?.costPrice ?? (invItem as any)?.unitPrice ?? 0;
-                      return sum + (itemUnitCost * item.quantity);
-                    }, 0) ?? 0);
+    for (const s of services) {
+        if (!isDeliveredService(s)) continue;
+        const monthKey = monthOf(s.deliveryDateTime);
+        if (monthKey && dataByMonth[monthKey]) addMetrics(monthKey, serviceMetrics(s, costs));
+    }
+    for (const s of sales) {
+        if (!isCountedSale(s)) continue;
+        const monthKey = monthOf(s.saleDate);
+        if (monthKey && dataByMonth[monthKey]) addMetrics(monthKey, saleMetrics(s, costs));
+    }
 
-                const commission = calcPaymentsCommission(income, s.payments, s.paymentMethod);
-                
-                dataByMonth[monthKey].ingresos += income;
-                dataByMonth[monthKey].costoInsumos += costOfGoods;
-                dataByMonth[monthKey].comisiones += commission;
-            }
-        }
-    });
+    const dayOfMonth = Number(formatInTimeZone(now, TZ, 'd'));
+    const fixedTotal = round2(fixedExpenses.reduce((sum, e) => sum + monthlyEquivalent(e), 0));
 
-    const totalMonthlyFixedSalaries = personnel.filter((p: any) => !p.isArchived).reduce((sum: any, p: any) => sum + (Number(p.monthlySalary) || 0), 0);
-    const totalOtherFixedExpenses = fixedExpenses
-      .filter((exp: any) => exp.isActive !== false && exp.active !== false)
-      .reduce((sum: number, exp: any) => {
-        const rawAmount = exp.amount ?? exp.monto ?? exp.monthlyAmount ?? exp.cost ?? 0;
-        const freq = exp.frequency ?? exp.frecuencia ?? 'mensual';
-        const mult = freq === 'quincenal' ? 2 : freq === 'semanal' ? 4.33 : 1;
-        return sum + (Number(rawAmount) || 0) * mult;
-      }, 0);
-    const totalMonthlyFixedExpenses = totalMonthlyFixedSalaries + totalOtherFixedExpenses;
+    for (const monthKey of monthKeys) {
+        const row = dataByMonth[monthKey];
+        const periodEnd = fromZonedTime(`${shiftMonthKey(monthKey, 1)}-01T00:00:00`, TZ);
+        const monthlyFixed = fixedTotal + monthlyPayroll(users, periodEnd);
 
-    Object.keys(dataByMonth).forEach(monthKey => {
-        const monthData = dataByMonth[monthKey];
-        monthData.gananciaBruta = monthData.ingresos - monthData.costoInsumos - monthData.comisiones;
-        
-        const [year, month] = monthKey.split('-').map(Number);
-        const monthStartDate = new Date(year, month - 1, 1);
-        
-        if (year > nowMx.getFullYear() || (year === nowMx.getFullYear() && month - 1 > nowMx.getMonth())) {
-            monthData.gastosFijos = 0;
-        } else if (year === nowMx.getFullYear() && month - 1 === nowMx.getMonth()) {
-            const daysInMonth = getDaysInMonth(monthStartDate);
-            const dayOfMonth = nowMx.getDate();
-            const expenseFactor = dayOfMonth / daysInMonth;
-            monthData.gastosFijos = totalMonthlyFixedExpenses * expenseFactor;
+        if (monthKey > nowKey) {
+            row.gastosFijos = 0;
+        } else if (monthKey === nowKey) {
+            const [year, month] = monthKey.split('-').map(Number);
+            row.gastosFijos = monthlyFixed * (dayOfMonth / getDaysInMonth(new Date(year, month - 1, 1)));
         } else {
-            monthData.gastosFijos = totalMonthlyFixedExpenses;
+            row.gastosFijos = monthlyFixed;
         }
-        
-        monthData.utilidadNeta = monthData.gananciaBruta - monthData.gastosFijos;
-    });
+
+        for (const k of ['ingresos', 'ivaTrasladado', 'costoInsumos', 'comisiones', 'gananciaBruta', 'gastosFijos']) {
+            row[k] = round2(row[k] as number);
+        }
+        row.utilidadNeta = round2((row.gananciaBruta as number) - (row.gastosFijos as number));
+    }
 
     const financialData = Object.values(dataByMonth);
 
     // --- OPERATIONAL DATA ---
-    const opDataByMonth: { [key: string]: any } = {};
-    const serviceTypeCounts: { [key: string]: number } = {};
+    const opDataByMonth: Record<string, Record<string, number | string>> = {};
+    const serviceTypeCounts: Record<string, number> = {};
 
-    for (let i = 2; i >= 0; i--) {
-        const date = subMonths(now, i);
-        const monthKey = formatInTimeZone(date, TZ, 'yyyy-MM');
-        const monthName = formatInTimeZone(date, TZ, 'MMM yy', { locale: es });
-        opDataByMonth[monthKey] = { name: monthName };
+    for (const monthKey of monthKeys) {
+        opDataByMonth[monthKey] = { name: dataByMonth[monthKey].name };
     }
 
-    services.forEach((s: any) => {
-        if (s.status !== 'Entregado') return;
-        const opDate = parseDate(s.deliveryDateTime) ?? parseDate(s.serviceDate);
-        if (opDate && isValid(opDate)) {
-            const monthKey = formatInTimeZone(opDate, TZ, 'yyyy-MM');
-            if (opDataByMonth[monthKey]) {
-                const type = s.serviceType || 'Servicio General';
-                opDataByMonth[monthKey][type] = (opDataByMonth[monthKey][type] || 0) + 1;
-                serviceTypeCounts[type] = (serviceTypeCounts[type] || 0) + 1;
-            }
-        }
-    });
+    const count = (monthKey: string | null, type: string) => {
+        if (!monthKey || !opDataByMonth[monthKey]) return;
+        opDataByMonth[monthKey][type] = ((opDataByMonth[monthKey][type] as number) || 0) + 1;
+        serviceTypeCounts[type] = (serviceTypeCounts[type] || 0) + 1;
+    };
 
-    sales.forEach((s: any) => {
-        if (s.status === 'Cancelado' || !s.saleDate) return;
-        const opDate = parseDate(s.saleDate);
-        if (opDate && isValid(opDate)) {
-            const monthKey = formatInTimeZone(opDate, TZ, 'yyyy-MM');
-            if (opDataByMonth[monthKey]) {
-                const type = 'Ventas POS';
-                opDataByMonth[monthKey][type] = (opDataByMonth[monthKey][type] || 0) + 1;
-                serviceTypeCounts[type] = (serviceTypeCounts[type] || 0) + 1;
-            }
-        }
-    });
+    for (const s of services) {
+        if (!isDeliveredService(s)) continue;
+        count(monthOf(s.deliveryDateTime), String(s.serviceType || 'Servicio General'));
+    }
+    for (const s of sales) {
+        if (!isCountedSale(s) || !s.saleDate) continue;
+        count(monthOf(s.saleDate), 'Ventas POS');
+    }
 
     const allServiceTypes = Object.keys(serviceTypeCounts);
     Object.values(opDataByMonth).forEach(monthData => {

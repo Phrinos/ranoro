@@ -14,8 +14,13 @@ import {
 } from 'lucide-react';
 import { formatCurrency, cn } from '@/lib/utils';
 import { PAYMENT_METHODS } from '@/types';
+import { isOfferedPaymentMethod } from '@/lib/finance-metrics';
 import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
+
+// D25 (y 6070fc842): el taller solo ofrece 3 y 6 MSI. Los plazos largos siguen en PAYMENT_METHODS hasta que el corte
+// dueño de src/types los quite; sin tasa de comisión, una venta a 12 MSI se registraría sin su comisión.
+const POS_PAYMENT_METHODS = PAYMENT_METHODS.filter(isOfferedPaymentMethod);
 
 // ── Pastel palette (same system across the app) ──────────────────────────────
 const ITEM_PALETTES = [
@@ -280,7 +285,7 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog }: PosFormProps) {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {PAYMENT_METHODS.map(m => (
+                        {POS_PAYMENT_METHODS.map(m => (
                           <SelectItem key={m} value={m}>{m}</SelectItem>
                         ))}
                       </SelectContent>

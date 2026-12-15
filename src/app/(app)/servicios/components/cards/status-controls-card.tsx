@@ -56,7 +56,8 @@ export function StatusControlsCard({
   lastSavedAt = null,
   hasUnsavedChanges = false,
 }: StatusControlsCardProps) {
-  const { control, watch, setValue } = useFormContext<ServiceFormValues>();
+  // `deliveryDateTime` no está en el esquema (es passthrough): se tipa aquí para no ampliar el contrato del formulario.
+  const { control, watch, setValue } = useFormContext<ServiceFormValues & { deliveryDateTime?: string }>();
   const status = watch("status");
   const isFinal = status === "Entregado" || status === "Cancelado";
 
@@ -73,6 +74,10 @@ export function StatusControlsCard({
     }
     if (newStatus === "Agendado") {
       setApptDialogOpen(true);
+    }
+    if (newStatus === "Entregado") {
+      // Caja y reportes cuentan la orden por su fecha de entrega: sin ella no aparece en ningún corte.
+      setValue("deliveryDateTime", new Date().toISOString(), { shouldDirty: true });
     }
   };
 

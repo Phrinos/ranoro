@@ -24,6 +24,7 @@ import { adminService } from './admin.service';
 import { nanoid } from 'nanoid';
 import { getCardCommissionRate } from '../money-helpers';
 import { generateTicketId } from '../utils';
+import { deliveryDatePatch } from '../service-delivery-date';
 
 const toNumber = (v: any): number =>
   typeof v === 'number'
@@ -54,6 +55,8 @@ const buildVehicleIdentifier = (v: any | null | undefined) => {
 // --- DENORMALIZATION: Central function to enrich service data ---
 async function denormalizeService(base: any): Promise<any> {
   const serviceData = { ...base };
+  // Caja y reportes cuentan la orden por su fecha de entrega: una «Entregado» sin ella no existe para el dinero.
+  Object.assign(serviceData, deliveryDatePatch(serviceData));
 
   // 1. Vehicle Denormalization
   let vehicle = serviceData.vehicle || null;

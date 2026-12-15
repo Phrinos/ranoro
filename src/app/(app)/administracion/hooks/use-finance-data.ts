@@ -1,0 +1,92 @@
+// src/app/(app)/administracion/hooks/use-finance-data.ts
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { mxDayRange, type DateRange } from "@/lib/date-mx";
+import {
+  financeService,
+  type DailyCut,
+  type DocWithId,
+  type FixedExpense,
+  type LiveMeta,
+  type RangeCollection,
+} from "@/lib/services/finance.service";
+import { LIVE_META_LOADING } from "@/lib/services/range-query";
+
+// Cada hook guarda sus datos junto con la llave de la suscripción: al cambiar de día o de rango no se pintan los datos
+// del rango anterior como si fueran del nuevo.
+interface Keyed<T> {
+  key: string;
+  value: T;
+  meta: LiveMeta;
+}
+
+function useKeyedSubscription<T>(
+  key: string | null,
+  empty: T,
+  subscribe: (emit: (value: T, meta: LiveMeta) => void) => () => void,
+): { value: T; meta: LiveMeta } {
+  const [state, setState] = useState<Keyed<T> | null>(null);
+  useEffect(() => {
+    if (!key) return;
+    return subscribe((value, meta) => setState({ key, value, meta }));
+    // `subscribe` se reconstruye en cada render; la llave describe por completo la suscripción.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  if (!key || !state || state.key !== key) return { value: empty, meta: LIVE_META_LOADING };
+  return { value: state.value, meta: state.meta };
+}
+
+const NO_DOCS: DocWithId[] = [];
+const NO_CUTS: DailyCut[] = [];
+const NO_EXPENSES: FixedExpense[] = [];
+
+const rangeKey = (range: DateRange | null) => (range ? `${range.start.toISOString()}/${range.end.toISOString()}` : null);
+
+export function useRangeDocs(collectionName: RangeCollection, range: DateRange | null) {
+  const key = rangeKey(range);
+  const { value, meta } = useKeyedSubscription(key ? `${collectionName}:${key}` : null, NO_DOCS, (emit) =>
+    financeService.onRange(collectionName, range!, emit),
+  );
+  return { docs: value, meta };
+}
+
+export function useCashDay(dayKey: string) {
+  const range = useMemo(() => mxDayRange(dayKey), [dayKey]);
+  const { docs, meta } = useRangeDocs("cashDrawerTransactions", range);
+  return { txs: docs, meta };
+}
+
+export function useDailyCut(dayKey: string) {
+  const { value, meta } = useKeyedSubscription<DailyCut | null>(`cut:${dayKey}`, null, (emit) => financeService.onDailyCut(dayKey, emit));
+  return { cut: value, meta };
+}
+
+export function useDailyCutsInMonth(monthKey: string) {
+  const { value, meta } = useKeyedSubscription(`cuts:${monthKey}`, NO_CUTS, (emit) => financeService.onDailyCutsInMonth(monthKey, emit));
+  return { cuts: value, meta };
+}
+
+export function useUsers() {
+  const { value, meta } = useKeyedSubscription("users", NO_DOCS, (emit) => financeService.onUsers(emit));
+  return { users: value, meta };
+}
+
+export function useInventoryDocs() {
+  const { value, meta } = useKeyedSubscription("inventory", NO_DOCS, (emit) => financeService.onInventory(emit));
+  return { items: value, meta };
+}
+
+export function useFixedExpenses() {
+  const { value, meta } = useKeyedSubscription("fixed", NO_EXPENSES, (emit) => financeService.onFixedExpenses(emit));
+  return { expenses: value, meta };
+}
+
+/** Une el estado de varias suscripciones: carga mientras falte alguna; el primer error manda. */
+export function combineMeta(...metas: LiveMeta[]): LiveMeta {
+  return {
+    loaded: metas.every((m) => m.loaded),
+    fromCache: metas.some((m) => m.fromCache),
+    error: metas.find((m) => m.error)?.error ?? null,
+  };
+}

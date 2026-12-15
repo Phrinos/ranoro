@@ -1,20 +1,14 @@
 // src/app/(app)/dashboard/components/DashboardCharts.tsx
 "use client";
 
-import React, { useMemo } from 'react';
+import React from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { 
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, 
   ResponsiveContainer, PieChart, Pie, Cell
 } from 'recharts';
 import type { TooltipProps } from "recharts";
-import type { ServiceRecord, SaleReceipt, InventoryItem, MonthlyFixedExpense, User as Personnel } from '@/types';
-import { format, subMonths, isValid, getDaysInMonth } from 'date-fns';
-import { es } from 'date-fns/locale';
-import { formatCurrency, formatNumber } from '@/lib/utils';
-import { parseDate } from '@/lib/forms';
-
-
+import { formatCurrency } from '@/lib/utils';
 
 const COLORS = ['#8884d8', '#82ca9d', '#ffc658', '#ff8042', '#00C49F', '#FFBB28', '#FF8042', '#0088FE'];
 
@@ -45,13 +39,14 @@ const FinancialChart = React.memo(({ data }: { data: any[] }) => (
           <YAxis tickFormatter={(value) => new Intl.NumberFormat('es-MX', { notation: 'compact', compactDisplay: 'short', style: 'currency', currency: 'MXN' }).format(value)} width={80} tick={{ fontSize: 12 }} />
           <Tooltip formatter={(value: any) => formatCurrency(Number(value ?? 0))} />
           <Legend />
-          <Line type="monotone" dataKey="ingresos" stroke="#3b82f6" strokeWidth={2} name="Ingresos Totales" />
-          <Line type="monotone" dataKey="costoInsumos" stroke="#f97316" strokeWidth={2} name="Costo de Insumos" />
-          <Line type="monotone" dataKey="gananciaBruta" stroke="#84cc16" strokeWidth={2} name="Ganancia Bruta" />
-          <Line type="monotone" dataKey="gastosFijos" stroke="#ef4444" strokeWidth={2} name="Gastos Fijos" />
-          <Line type="monotone" dataKey="utilidadNeta" stroke="#16a34a" strokeWidth={3} name="Utilidad Neta" />
+          <Line type="monotone" dataKey="ingresos" stroke="#3b82f6" strokeWidth={2} name="Ingresos (con IVA)" />
+          <Line type="monotone" dataKey="costoInsumos" stroke="#f97316" strokeWidth={2} name="Costo de insumos" />
+          <Line type="monotone" dataKey="gananciaBruta" stroke="#84cc16" strokeWidth={2} name="Ganancia bruta (sin IVA)" />
+          <Line type="monotone" dataKey="gastosFijos" stroke="#ef4444" strokeWidth={2} name="Gastos fijos y nómina" />
+          <Line type="monotone" dataKey="utilidadNeta" stroke="#16a34a" strokeWidth={3} name="Utilidad neta (sin IVA)" />
         </LineChart>
       </ResponsiveContainer>
+      <p className="mt-2 text-xs text-muted-foreground">Ganancia y utilidad sin el IVA trasladado (16 %).</p>
     </CardContent>
   </Card>
 ));
@@ -123,7 +118,7 @@ const ServiceDistributionChart = React.memo(({ data }: { data: any[] }) => {
     <Card>
       <CardHeader>
         <CardTitle>Distribución de Tipos de Servicio</CardTitle>
-        <CardDescription>Servicios más comunes en el período seleccionado.</CardDescription>
+        <CardDescription>Servicios más comunes en los últimos 3 meses.</CardDescription>
       </CardHeader>
       <CardContent>
         <ResponsiveContainer width="100%" height={320}>

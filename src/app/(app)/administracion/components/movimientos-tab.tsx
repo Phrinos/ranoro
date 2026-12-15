@@ -1,46 +1,56 @@
 // src/app/(app)/administracion/components/movimientos-tab.tsx
 "use client";
 
-/**
- * Movimientos Tab — wraps DetallesReporteContent and adds
- * manual cash entry / exit buttons for the taller.
- *
- * Data is already filtered (no flotilla) at the useAdminData hook level.
- */
-
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { TrendingUp, TrendingDown } from "lucide-react";
-import type { ServiceRecord, SaleReceipt, CashDrawerTransaction, User, InventoryItem } from "@/types";
-import type { AdminPurchase } from "../hooks/use-admin-data";
+import { usePermissions } from "@/hooks/usePermissions";
+import {
+  dayKeyFromPickerDate, mxDayKeysRange, mxMonthKey, pickerDateFromDayKey, shiftDayKey, shiftMonthKey,
+} from "@/lib/date-mx";
+import { buildMovementRows } from "@/lib/finance-reports";
+import { inventoryCostsFrom } from "@/lib/services/finance.service";
+import { combineMeta, useInventoryDocs, useRangeDocs } from "../hooks/use-finance-data";
 import { ManualCashDialog } from "./dialogs/manual-cash-dialog";
-import dynamic from "next/dynamic";
-import { Loader2 } from "lucide-react";
+import { DetallesReporteContent, type PickerRange } from "./detalles-reporte-content";
 
-const DetallesReporteContent = dynamic(
-  () => import("@/app/(app)/administracion/components/detalles-reporte-content"),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="flex h-32 items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
-    ),
-  }
-);
-
-interface Props {
-  services: ServiceRecord[];
-  sales: SaleReceipt[];
-  cashTransactions: CashDrawerTransaction[];
-  users: User[];
-  purchases: AdminPurchase[];
-  inventoryItems: InventoryItem[];
+function currentMonthPickerRange(): PickerRange {
+  const month = mxMonthKey();
+  return {
+    from: pickerDateFromDayKey(`${month}-01`),
+    to: pickerDateFromDayKey(shiftDayKey(`${shiftMonthKey(month, 1)}-01`, -1)),
+  };
 }
 
-export function MovimientosTab({ services, sales, cashTransactions, users, purchases, inventoryItems }: Props) {
+export function MovimientosTab() {
+  const permissions = usePermissions();
+  const canManage = permissions.has("finances:manage_manual_entries");
   const [cashDialogOpen, setCashDialogOpen] = useState(false);
   const [cashDialogType, setCashDialogType] = useState<"Entrada" | "Salida">("Entrada");
+  const [picker, setPicker] = useState<PickerRange | undefined>(currentMonthPickerRange);
+
+  // El selector pinta días de calendario; el rango se arma con esos días en hora de CDMX (FIN-11).
+  const range = useMemo(() => {
+    if (!picker?.from) return null;
+    const fromKey = dayKeyFromPickerDate(picker.from);
+    return mxDayKeysRange(fromKey, picker.to ? dayKeyFromPickerDate(picker.to) : fromKey);
+  }, [picker]);
+
+  const services = useRangeDocs("serviceRecords", range);
+  const sales = useRangeDocs("sales", range);
+  const purchases = useRangeDocs("purchases", range);
+  const cash = useRangeDocs("cashDrawerTransactions", range);
+  const inventory = useInventoryDocs();
+  const meta = combineMeta(services.meta, sales.meta, purchases.meta, cash.meta, inventory.meta);
+
+  const costs = useMemo(() => inventoryCostsFrom(inventory.items), [inventory.items]);
+  const rows = useMemo(
+    () =>
+      range
+        ? buildMovementRows({ services: services.docs, sales: sales.docs, purchases: purchases.docs, cash: cash.docs }, range, costs)
+        : [],
+    [range, services.docs, sales.docs, purchases.docs, cash.docs, costs],
+  );
 
   const openDialog = (type: "Entrada" | "Salida") => {
     setCashDialogType(type);
@@ -49,44 +59,32 @@ export function MovimientosTab({ services, sales, cashTransactions, users, purch
 
   return (
     <div className="space-y-4">
-      {/* ── Quick action buttons ─────────────────────────────────────── */}
-      <div className="flex gap-2 justify-end">
-        <Button
-          variant="outline"
-          size="sm"
-          className="border-emerald-300 text-emerald-700 hover:bg-emerald-50 hover:border-emerald-400 gap-1.5"
-          onClick={() => openDialog("Entrada")}
-        >
-          <TrendingUp className="h-4 w-4" />
-          Registrar Ingreso
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          className="border-red-300 text-red-700 hover:bg-red-50 hover:border-red-400 gap-1.5"
-          onClick={() => openDialog("Salida")}
-        >
-          <TrendingDown className="h-4 w-4" />
-          Registrar Salida
-        </Button>
-      </div>
+      {canManage && (
+        <div className="flex gap-2 justify-end">
+          <Button
+            variant="outline"
+            size="sm"
+            className="border-emerald-300 text-emerald-700 hover:bg-emerald-50 hover:border-emerald-400 gap-1.5"
+            onClick={() => openDialog("Entrada")}
+          >
+            <TrendingUp className="h-4 w-4" />
+            Registrar Ingreso
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="border-red-300 text-red-700 hover:bg-red-50 hover:border-red-400 gap-1.5"
+            onClick={() => openDialog("Salida")}
+          >
+            <TrendingDown className="h-4 w-4" />
+            Registrar Salida
+          </Button>
+        </div>
+      )}
 
-      {/* ── Main table ───────────────────────────────────────────────── */}
-      <DetallesReporteContent
-        services={services}
-        sales={sales}
-        cashTransactions={cashTransactions}
-        users={users}
-        purchases={purchases as any}
-        inventoryItems={inventoryItems}
-      />
+      <DetallesReporteContent rows={rows} meta={meta} dateRange={picker} onDateRangeChange={setPicker} costs={costs} />
 
-      {/* ── Manual cash dialog ────────────────────────────────────────── */}
-      <ManualCashDialog
-        open={cashDialogOpen}
-        defaultType={cashDialogType}
-        onOpenChange={setCashDialogOpen}
-      />
+      {canManage && <ManualCashDialog open={cashDialogOpen} defaultType={cashDialogType} onOpenChange={setCashDialogOpen} />}
     </div>
   );
 }

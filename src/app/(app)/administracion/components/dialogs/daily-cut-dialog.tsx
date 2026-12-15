@@ -7,106 +7,79 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { formatCurrency, cn } from "@/lib/utils";
-import { db } from "@/lib/firebaseClient";
-import { doc, runTransaction, serverTimestamp } from "firebase/firestore";
 import { useToast } from "@/hooks/use-toast";
+import { usePermissions } from "@/hooks/usePermissions";
 import { Scissors, CheckCircle2 } from "lucide-react";
-import { format } from "date-fns";
-import { es } from "date-fns/locale";
-import type { CashDrawerTransaction, User } from "@/types";
-
-interface CutBreakdown {
-  income: number;
-  expenses: number;
-  net: number;
-  cash: { income: number; expenses: number; net: number };
-  card: { income: number; expenses: number; net: number };
-  transfer: { income: number; expenses: number; net: number };
-  bySource: Record<string, { total: number; count: number }>;
-  count: number;
-}
+import { formatDayKey } from "@/lib/date-mx";
+import type { CashDaySummary } from "@/lib/finance-reports";
+import { financeService, FinanceError } from "@/lib/services/finance.service";
+import type { User } from "@/types";
 
 interface Props {
   open: boolean;
   onOpenChange: (v: boolean) => void;
-  date: string;
-  breakdown: CutBreakdown;
+  dayKey: string;
+  /** Lo que se ve en pantalla; al guardar se recalcula con los datos del servidor. */
+  preview: CashDaySummary;
   currentUser: User | null;
-  onSaved: () => void;
 }
 
-export function DailyCutDialog({ open, onOpenChange, date, breakdown, currentUser, onSaved }: Props) {
+const METHOD_LABELS = { cash: "Efectivo", card: "Tarjeta", transfer: "Transferencia" } as const;
+
+export function DailyCutDialog({ open, onOpenChange, dayKey, preview, currentUser }: Props) {
   const { toast } = useToast();
+  const permissions = usePermissions();
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
 
   const handleSave = async () => {
-    if (!currentUser) return toast({ title: "No autenticado", variant: "destructive" });
+    if (!currentUser) {
+      toast({ title: "No hay sesión activa", variant: "destructive" });
+      return;
+    }
+    if (!permissions.has("finances:view")) {
+      toast({ title: "Sin permiso", description: "No puedes cerrar el corte de caja.", variant: "destructive" });
+      return;
+    }
     setSaving(true);
     try {
-      // ID determinista por fecha + transacción: el corte del día es idempotente
-      // (un doble-click no crea dos cortes).
-      await runTransaction(db, async (tx) => {
-        const ref = doc(db, "dailyCuts", date);
-        const snap = await tx.get(ref);
-        if (snap.exists()) {
-          throw new Error("DUPLICATE_CUT");
-        }
-        tx.set(ref, {
-          date,
-          income: breakdown.income,
-          expenses: breakdown.expenses,
-          netBalance: breakdown.net,
-          breakdown: {
-            cash: breakdown.cash,
-            card: breakdown.card,
-            transfer: breakdown.transfer,
-          },
-          bySource: breakdown.bySource,
-          transactionCount: breakdown.count,
-          closedBy: currentUser.id,
-          closedByName: currentUser.name,
-          notes: notes.trim() || null,
-          closedAt: serverTimestamp(),
-        });
+      const saved = await financeService.closeDailyCut(dayKey, { id: currentUser.id, name: currentUser.name, role: currentUser.role }, notes);
+      const changed = saved.income !== preview.income || saved.expenses !== preview.expenses || saved.count !== preview.count;
+      toast({
+        title: "Corte cerrado",
+        description: changed
+          ? `Se guardó con los datos del servidor: neto ${formatCurrency(saved.net)} (${saved.count} movimientos).`
+          : `Corte del ${formatDayKey(dayKey, "dd 'de' MMMM yyyy")}: neto ${formatCurrency(saved.net)}.`,
       });
-      toast({ title: "✅ Corte guardado", description: `Corte del ${format(new Date(date + "T12:00:00"), "dd 'de' MMMM yyyy", { locale: es })} cerrado correctamente.` });
-      onSaved();
-      onOpenChange(false);
       setNotes("");
-    } catch (e: any) {
-      if (e?.message === "DUPLICATE_CUT") {
-        toast({ title: "El corte de este día ya fue cerrado", variant: "destructive" });
-      } else {
-        toast({ title: "Error al guardar corte", variant: "destructive" });
-      }
+      onOpenChange(false);
+    } catch (e) {
+      const description = e instanceof FinanceError
+        ? e.message
+        : "No se pudo leer el libro de caja del servidor (revisa la conexión). El corte no se guardó.";
+      console.error("[corte] cerrar:", e);
+      toast({ title: "El corte no se cerró", description, variant: "destructive" });
     } finally {
       setSaving(false);
     }
   };
 
-  const formattedDate = (() => {
-    try { return format(new Date(date + "T12:00:00"), "EEEE dd 'de' MMMM yyyy", { locale: es }); }
-    catch { return date; }
-  })();
-
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(v) => !saving && onOpenChange(v)}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Scissors className="h-5 w-5 text-primary" /> Cerrar Corte del Día
+            <Scissors className="h-5 w-5 text-primary" /> Cerrar corte del día
           </DialogTitle>
-          <DialogDescription className="capitalize">{formattedDate}</DialogDescription>
+          <DialogDescription className="first-letter:uppercase">{formatDayKey(dayKey, "EEEE dd 'de' MMMM yyyy")}</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
-          {/* Summary */}
           <div className="grid grid-cols-3 gap-2">
             {[
-              { label: "Ingresos", value: breakdown.income, color: "text-emerald-600" },
-              { label: "Egresos", value: breakdown.expenses, color: "text-red-600" },
-              { label: "Neto", value: breakdown.net, color: breakdown.net >= 0 ? "text-emerald-600" : "text-red-600" },
+              { label: "Ingresos", value: preview.income, color: "text-emerald-600" },
+              { label: "Egresos", value: preview.expenses, color: "text-red-600" },
+              { label: "Neto", value: preview.net, color: preview.net >= 0 ? "text-emerald-600" : "text-red-600" },
             ].map(({ label, value, color }) => (
               <div key={label} className="bg-muted/50 rounded-xl p-3 text-center border">
                 <p className={cn("text-lg font-black", color)}>{formatCurrency(value)}</p>
@@ -115,34 +88,28 @@ export function DailyCutDialog({ open, onOpenChange, date, breakdown, currentUse
             ))}
           </div>
 
-          {/* By method */}
           <div className="space-y-1 text-sm border rounded-xl p-3">
-            <p className="font-semibold text-xs text-muted-foreground uppercase tracking-wide mb-2">Por Método de Pago</p>
+            <p className="font-semibold text-xs text-muted-foreground uppercase tracking-wide mb-2">Por método de pago</p>
             {(["cash", "card", "transfer"] as const).map((method) => {
-              const labels = { cash: "Efectivo", card: "Tarjeta", transfer: "Transferencia" };
-              const b = breakdown[method];
+              const b = preview[method];
               return (
                 <div key={method} className="flex justify-between items-center py-1 border-b last:border-0">
-                  <span className="text-muted-foreground">{labels[method]}</span>
-                  <span className={cn("font-bold", b.net >= 0 ? "text-emerald-600" : "text-red-600")}>
-                    {formatCurrency(b.net)}
-                  </span>
+                  <span className="text-muted-foreground">{METHOD_LABELS[method]}</span>
+                  <span className={cn("font-bold", b.net >= 0 ? "text-emerald-600" : "text-red-600")}>{formatCurrency(b.net)}</span>
                 </div>
               );
             })}
           </div>
 
-          {/* Transactions count */}
           <p className="text-sm text-muted-foreground text-center">
-            {breakdown.count} transacciones registradas
+            {preview.count} movimientos. Al cerrar se vuelven a leer del servidor.
           </p>
 
-          {/* Notes */}
           <div>
-            <Label htmlFor="cut-notes" className="text-sm">Notas del Corte (opcional)</Label>
+            <Label htmlFor="cut-notes" className="text-sm">Notas del corte (opcional)</Label>
             <Textarea
               id="cut-notes"
-              placeholder="Observaciones, diferencias, notas..."
+              placeholder="Observaciones, diferencias, notas…"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               rows={2}
@@ -155,7 +122,7 @@ export function DailyCutDialog({ open, onOpenChange, date, breakdown, currentUse
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancelar</Button>
           <Button onClick={handleSave} disabled={saving} className="bg-emerald-600 hover:bg-emerald-700 text-white">
             <CheckCircle2 className="mr-2 h-4 w-4" />
-            {saving ? "Guardando…" : "Cerrar Corte"}
+            {saving ? "Guardando…" : "Cerrar corte"}
           </Button>
         </DialogFooter>
       </DialogContent>
