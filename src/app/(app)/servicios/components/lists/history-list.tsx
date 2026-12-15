@@ -35,24 +35,45 @@ import { displayServiceFolio } from "@/lib/service-folio";
 import { serviceAbilities } from "@/lib/service-permissions";
 import { usePermissions } from "@/hooks/usePermissions";
 import { exportToCsv } from "@/lib/services/export.service";
+import {
+  HISTORY_SEARCH_MAX_RESULTS,
+  MIN_HISTORY_SEARCH_LENGTH,
+  historyPresetRange,
+  historyQueryBounds,
+  searchServicesByFolioOrPlate,
+  type HistoryPreset,
+} from "@/lib/services/service-search.service";
+import { formatMx, parseAnyDate } from "@/lib/date-mx";
 import { HistorySummary } from "../shared/history-summary";
 import type { ServiceRecord, Vehicle, User } from "@/types";
 import { useTableManager } from "@/hooks/useTableManager";
 import { ServiceListCard } from "../cards/service-list-card";
-import {
-  format as formatFns,
-  startOfMonth,
-  endOfMonth,
-  startOfWeek,
-  subMonths,
-  startOfDay,
-  endOfDay,
-  addDays,
-} from "date-fns";
-import { es } from "date-fns/locale";
 import { serviceService } from "@/lib/services";
 
-const MIN_SEARCH_LENGTH = 2;
+const PAGE_SIZE = 25;
+const SEARCH_DEBOUNCE_MS = 400;
+const HISTORY_STATUSES = new Set(["Entregado", "Cancelado"]);
+const NO_SERVICES: ServiceRecord[] = [];
+const SEARCH_KEYS = [
+  "id",
+  "folio",
+  "vehicleIdentifier",
+  "customerName",
+  "serviceItems.name",
+  "technicianName",
+  "serviceAdvisorName",
+];
+
+type DateField = "serviceDate" | "deliveryDateTime";
+
+const PRESETS: { id: HistoryPreset; label: string }[] = [
+  { id: "today", label: "Hoy" },
+  { id: "week", label: "Esta semana" },
+  { id: "month", label: "Este mes" },
+  { id: "lastMonth", label: "Mes pasado" },
+];
+
+const historyKey = (field: DateField, startIso: string, endIso: string) => `${field}|${startIso}|${endIso}`;
 
 /** Entregada sin cobrar completo: lo pagado sin contar Crédito no llega al total (SRV-23). */
 function isUncollected(s: ServiceRecord): boolean {
@@ -77,12 +98,26 @@ const QUICK_FILTERS: {
   { id: "cancelados", label: "Cancelados", icon: XCircle },
 ];
 
-/** Build current-week range: Monday to Saturday */
-function getCurrentWeekRange() {
-  const now = new Date();
-  const monday = startOfWeek(now, { weekStartsOn: 1 });
-  const saturday = addDays(monday, 5); // Mon + 5 = Sat
-  return { from: startOfDay(monday), to: endOfDay(saturday) };
+function passesQuickFilters(s: ServiceRecord, filters: ReadonlySet<QuickFilter>): boolean {
+  for (const f of filters) {
+    if (f === "sin-tecnico" && (s.technicianId || s.technicianName)) return false;
+    if (f === "sin-cobrar" && !isUncollected(s)) return false;
+    if (f === "sin-insumos") {
+      const hasIns = s.serviceItems?.some(
+        (i) => Array.isArray(i.suppliesUsed) && i.suppliesUsed.length > 0
+      );
+      if (hasIns) return false;
+    }
+    if (f === "cancelados" && s.status !== "Cancelado") return false;
+  }
+  return true;
+}
+
+interface HistorySearchState {
+  term: string;
+  services: ServiceRecord[];
+  truncated: boolean;
+  failed: boolean;
 }
 
 interface HistoryListProps {
@@ -104,73 +139,123 @@ export function HistoryList({
   const { toast } = useToast();
   const showProfit = serviceAbilities(usePermissions(), currentUser?.role).viewProfits;
   const [activeQuickFilters, setActiveQuickFilters] = useState<Set<QuickFilter>>(new Set());
-  const [remoteServices, setRemoteServices] = useState<ServiceRecord[]>([]);
-  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  const [remote, setRemote] = useState<{ key: string; services: ServiceRecord[] } | null>(null);
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const [listenAttempt, setListenAttempt] = useState(0);
+  const [historySearch, setHistorySearch] = useState<HistorySearchState | null>(null);
   // Por fecha de entrega: así cuadra con Finanzas y con el día real del cobro (SRV-22).
-  const [dateField, setDateField] = useState<'serviceDate' | 'deliveryDateTime'>('deliveryDateTime');
+  const [dateField, setDateField] = useState<DateField>("deliveryDateTime");
 
-  // Default: Monday to Saturday of current week
-  const initialRange = useMemo(() => getCurrentWeekRange(), []);
+  const initialRange = useMemo(() => historyPresetRange("week"), []);
 
   const tm = useTableManager<ServiceRecord>({
-    initialData: remoteServices,
-    searchKeys: [
-      "id",
-      "folio",
-      "vehicleIdentifier",
-      "customerName",
-      "serviceItems.name",
-      "technicianName",
-      "serviceAdvisorName",
-    ],
-    // No dateFilterKey — Firestore query already handles date filtering server-side
+    initialData: remote?.services ?? NO_SERVICES,
+    searchKeys: SEARCH_KEYS,
+    // Sin dateFilterKey: el rango ya lo aplica la consulta de Firestore.
     initialSortOption: "folio_desc",
-    itemsPerPage: 25,
+    itemsPerPage: PAGE_SIZE,
     initialDateRange: initialRange,
-    minSearchLength: MIN_SEARCH_LENGTH,
+    minSearchLength: MIN_HISTORY_SEARCH_LENGTH,
   });
 
-  // Fetch historical services from Firestore whenever date range or dateField changes
-  useEffect(() => {
-    const range = tm.dateRange;
-    if (!range?.from) return;
-    setIsLoadingHistory(true);
-    const startIso = startOfDay(range.from).toISOString();
-    const endIso = range.to
-      ? endOfDay(range.to).toISOString()
-      : endOfDay(range.from).toISOString();
+  // SRV-30: el día que pinta el selector es un día de CDMX, sin importar la zona del navegador.
+  const bounds = historyQueryBounds(tm.dateRange);
+  const startIso = bounds?.startIso ?? null;
+  const endIso = bounds?.endIso ?? null;
+  const queryKey = startIso && endIso ? historyKey(dateField, startIso, endIso) : null;
 
-    const unsub = serviceService.onHistoricalServicesUpdate(startIso, endIso, (data) => {
-      setRemoteServices(data);
-      setIsLoadingHistory(false);
-    }, dateField);
-    return () => unsub();
-  }, [tm.dateRange, dateField]);
+  useEffect(() => {
+    if (!startIso || !endIso) return;
+    const key = historyKey(dateField, startIso, endIso);
+    return serviceService.onHistoricalServicesUpdate(
+      startIso,
+      endIso,
+      (data) => {
+        setRemote({ key, services: data });
+        setFailedKey((k) => (k === key ? null : k));
+      },
+      dateField,
+      // SRV-29: lo ya cargado de este rango se queda; lo de otro rango no se presenta como si fuera de este.
+      () => {
+        setFailedKey(key);
+        setRemote((r) => (r && r.key !== key ? null : r));
+      }
+    );
+  }, [startIso, endIso, dateField, listenAttempt]);
+
+  const listenFailed = queryKey !== null && failedKey === queryKey;
+  const hasRangeData = queryKey !== null && remote?.key === queryKey;
+  const isLoadingHistory = queryKey !== null && !hasRangeData && !listenFailed;
+
+  const retryHistory = useCallback(() => {
+    setFailedKey(null);
+    setListenAttempt((n) => n + 1);
+  }, []);
+
+  // SRV-36: folio y placa se buscan en toda la historia; sin consulta por tecla (debounce) y sin pisar con una
+  // respuesta vieja (cancelled).
+  const searchTerm = tm.searchTerm.trim();
+  const searchActive = searchTerm.length >= MIN_HISTORY_SEARCH_LENGTH;
+
+  useEffect(() => {
+    if (searchTerm.length < MIN_HISTORY_SEARCH_LENGTH) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      searchServicesByFolioOrPlate(searchTerm)
+        .then(({ services, truncated }) => {
+          if (!cancelled) setHistorySearch({ term: searchTerm, services, truncated, failed: false });
+        })
+        .catch((error) => {
+          console.error("Error al buscar en todo el historial:", error);
+          if (!cancelled) setHistorySearch({ term: searchTerm, services: [], truncated: false, failed: true });
+        });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [searchTerm]);
+
+  const currentSearch = searchActive && historySearch?.term === searchTerm ? historySearch : null;
+  const isSearchingHistory = searchActive && !currentSearch;
 
   // Apply quick filters to the full filtered data, then paginate manually
   const quickFilteredData = useMemo(() => {
     if (activeQuickFilters.size === 0) return tm.fullFilteredData;
-    return tm.fullFilteredData.filter((s) => {
-      for (const f of activeQuickFilters) {
-        if (f === "sin-tecnico" && (s.technicianId || s.technicianName)) return false;
-        if (f === "sin-cobrar" && !isUncollected(s)) return false;
-        if (f === "sin-insumos") {
-          const hasIns = s.serviceItems?.some(
-            (i) => Array.isArray(i.suppliesUsed) && i.suppliesUsed.length > 0
-          );
-          if (hasIns) return false;
-        }
-        if (f === "cancelados" && s.status !== "Cancelado") return false;
-      }
-      return true;
-    });
+    return tm.fullFilteredData.filter((s) => passesQuickFilters(s, activeQuickFilters));
   }, [tm.fullFilteredData, activeQuickFilters]);
+
+  const statusFilter: string = tm.otherFilters["status"] ?? "all";
+
+  // Lo que la búsqueda en toda la historia encontró y la lista del rango no muestra ya.
+  const searchExtras = useMemo(() => {
+    const extra: ServiceRecord[] = [];
+    let open = 0;
+    if (!currentSearch) return { extra, open };
+    const shown = new Set(tm.fullFilteredData.map((s) => s.id));
+    for (const s of currentSearch.services) {
+      if (!HISTORY_STATUSES.has(s.status)) {
+        open += 1;
+        continue;
+      }
+      if (shown.has(s.id)) continue;
+      if (statusFilter !== "all" && s.status !== statusFilter) continue;
+      if (!passesQuickFilters(s, activeQuickFilters)) continue;
+      extra.push(s);
+    }
+    return { extra, open };
+  }, [currentSearch, tm.fullFilteredData, statusFilter, activeQuickFilters]);
+
+  const shownServices = useMemo(
+    () => (searchExtras.extra.length ? [...quickFilteredData, ...searchExtras.extra] : quickFilteredData),
+    [quickFilteredData, searchExtras.extra]
+  );
 
   // Use tm pagination when no quick filters, otherwise paginate quickFilteredData
   const displayData = useMemo(() => {
     if (activeQuickFilters.size === 0) return tm.paginatedData;
-    const start = (tm.currentPage - 1) * 25;
-    return quickFilteredData.slice(start, start + 25);
+    const start = (tm.currentPage - 1) * PAGE_SIZE;
+    return quickFilteredData.slice(start, start + PAGE_SIZE);
   }, [activeQuickFilters, tm.paginatedData, tm.currentPage, quickFilteredData]);
 
   const toggleFilter = (id: QuickFilter) => {
@@ -185,34 +270,23 @@ export function HistoryList({
     });
   };
 
-  const setPreset = (p: "today" | "week" | "month" | "lastMonth") => {
-    const now = new Date();
-    const ranges = {
-      today: { from: startOfDay(now), to: endOfDay(now) },
-      week: getCurrentWeekRange(),
-      month: { from: startOfMonth(now), to: endOfMonth(now) },
-      lastMonth: { from: startOfMonth(subMonths(now, 1)), to: endOfMonth(subMonths(now, 1)) },
-    };
-    tm.onDateRangeChange(ranges[p]);
-  };
+  const setPreset = (p: HistoryPreset) => tm.onDateRangeChange(historyPresetRange(p));
 
   const handleExport = () => {
-    const dataToExport = activeQuickFilters.size > 0 ? quickFilteredData : tm.fullFilteredData;
-    if (!dataToExport.length) {
+    if (!shownServices.length) {
       toast({ title: "Sin datos para exportar", variant: "destructive" });
       return;
     }
-    const rows = dataToExport.map((s) => {
+    const rows = shownServices.map((s) => {
       const v = vehicles.find((veh) => veh.id === s.vehicleId);
       const m = serviceMetrics(s);
       const payMethod = s.payments?.length
         ? Array.from(new Set(s.payments.map((p) => p.method))).join(" / ")
         : s.paymentMethod || "N/A";
+      const delivered = parseAnyDate(s.deliveryDateTime);
       return {
         folio: displayServiceFolio(s),
-        fecha: s.deliveryDateTime
-          ? formatFns(new Date(s.deliveryDateTime), "dd/MM/yyyy HH:mm", { locale: es })
-          : "",
+        fecha: delivered ? formatMx(delivered, "dd/MM/yyyy HH:mm") : "",
         cliente: s.customerName || "N/A",
         telefono: s.customerPhone || "N/A",
         vehiculo: s.vehicleIdentifier || "N/A",
@@ -262,19 +336,34 @@ export function HistoryList({
     [router]
   );
 
+  const renderCard = (r: ServiceRecord) => (
+    <ServiceListCard
+      key={r.id}
+      service={r}
+      vehicle={vehicles.find((v) => v.id === r.vehicleId)}
+      personnel={personnel}
+      currentUser={currentUser}
+      onEdit={() => handleEdit(r.id)}
+      onView={() => onView(r)}
+      onShowTicket={() => onShowTicket(r)}
+    />
+  );
+
   // Effective counts for pagination display
   const effectiveTotal = activeQuickFilters.size > 0 ? quickFilteredData.length : tm.totalItems;
-  const effectiveTotalPages = Math.ceil(effectiveTotal / 25);
+  const effectiveTotalPages = Math.ceil(effectiveTotal / PAGE_SIZE);
+  const extraCount = searchExtras.extra.length;
+  const showExtras = extraCount > 0 && tm.currentPage === 1;
 
   return (
     <div className="space-y-4">
-      {/* Summary Cards — always reflect the full filtered + quick-filtered data */}
-      <HistorySummary filteredServices={quickFilteredData} showProfit={showProfit} />
+      {/* Summary Cards — lo que se muestra: el rango filtrado y, con búsqueda, lo encontrado en toda la historia */}
+      <HistorySummary filteredServices={shownServices} showProfit={showProfit} />
 
       {/* ═══ LINE 1: Date range picker, date field selector, preset buttons, export button ═══ */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2">
         <DatePickerWithRange date={tm.dateRange} onDateChange={tm.onDateRangeChange} />
-        <Select value={dateField} onValueChange={(v) => setDateField(v as 'serviceDate' | 'deliveryDateTime')}>
+        <Select value={dateField} onValueChange={(v) => setDateField(v as DateField)}>
           <SelectTrigger className="h-9 w-full sm:w-[200px] bg-white border-border text-foreground shrink-0">
             <CalendarDays className="h-4 w-4 mr-1.5 text-muted-foreground" />
             <SelectValue />
@@ -285,20 +374,22 @@ export function HistoryList({
           </SelectContent>
         </Select>
         <div className="flex items-center gap-1.5 flex-wrap">
-          {(["today", "week", "month", "lastMonth"] as const).map((p) => (
+          {PRESETS.map(({ id, label }) => (
             <Button
-              key={p}
+              key={id}
+              type="button"
               variant="outline"
               size="sm"
-              onClick={() => setPreset(p)}
+              onClick={() => setPreset(id)}
               className="whitespace-nowrap text-xs h-9 bg-white border-border text-foreground hover:bg-muted"
             >
-              {p === "today" ? "Hoy" : p === "week" ? "Esta semana" : p === "month" ? "Este mes" : "Mes pasado"}
+              {label}
             </Button>
           ))}
         </div>
         <div className="sm:ml-auto">
           <Button
+            type="button"
             onClick={handleExport}
             size="sm"
             className="h-9 bg-zinc-700 text-white hover:bg-zinc-800 border-0"
@@ -315,13 +406,16 @@ export function HistoryList({
         <div className="relative flex-1 w-full lg:w-auto">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
           <Input
-            placeholder={`Buscar por nombre, folio, vehículo…`}
+            aria-label="Buscar en el historial"
+            placeholder="Buscar por folio, placa, nombre, vehículo…"
             value={tm.searchTerm}
             onChange={(e) => tm.onSearchTermChange(e.target.value)}
             className="h-9 bg-background pl-9 pr-8"
           />
           {tm.searchTerm && (
             <button
+              type="button"
+              aria-label="Limpiar búsqueda"
               onClick={() => tm.onSearchTermChange("")}
               className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
             >
@@ -332,7 +426,7 @@ export function HistoryList({
 
         {/* Status selector */}
         <Select
-          value={tm.otherFilters["status"] || "all"}
+          value={statusFilter}
           onValueChange={(v) => tm.setOtherFilters({ ...tm.otherFilters, status: v })}
         >
           <SelectTrigger className="h-9 w-full lg:w-[160px] bg-white border-border text-foreground shrink-0">
@@ -367,8 +461,10 @@ export function HistoryList({
             return (
               <Button
                 key={id}
+                type="button"
                 variant="outline"
                 size="sm"
+                aria-pressed={isActive}
                 onClick={() => toggleFilter(id)}
                 className={cn(
                   "h-9 text-xs gap-1.5 bg-white border-border",
@@ -383,6 +479,7 @@ export function HistoryList({
           })}
           {activeQuickFilters.size > 0 && (
             <button
+              type="button"
               onClick={() => setActiveQuickFilters(new Set())}
               className="text-xs text-muted-foreground underline hover:text-foreground ml-1"
             >
@@ -392,15 +489,68 @@ export function HistoryList({
         </div>
       </div>
 
+      {searchActive && (
+        <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground space-y-1" role="status" aria-live="polite">
+          <p>
+            <span className="font-semibold text-foreground">Folio y placa</span> se buscan en toda la historia; nombre,
+            vehículo, trabajos, técnico y asesor, solo en el rango de fechas elegido.
+          </p>
+          {isSearchingHistory && (
+            <p className="flex items-center gap-1.5">
+              <Loader2 className="h-3 w-3 animate-spin" /> Buscando en toda la historia…
+            </p>
+          )}
+          {currentSearch?.failed && (
+            <p className="text-amber-700">No se pudo buscar en toda la historia; solo se muestra lo del rango de fechas.</p>
+          )}
+          {currentSearch?.truncated && (
+            <p>
+              Hay más coincidencias por folio o placa: se muestran las {HISTORY_SEARCH_MAX_RESULTS} más recientes.
+              Escribe la placa o el folio completos para acotar.
+            </p>
+          )}
+          {searchExtras.open > 0 && (
+            <p>
+              {searchExtras.open === 1
+                ? "1 orden abierta coincide; está en Activos o Cotizaciones."
+                : `${searchExtras.open} órdenes abiertas coinciden; están en Activos o Cotizaciones.`}
+            </p>
+          )}
+        </div>
+      )}
+
+      {listenFailed && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
+          <span>
+            {hasRangeData
+              ? "No se pudo actualizar el historial; se muestran los últimos datos cargados."
+              : "No se pudo cargar el historial de este rango de fechas."}
+          </span>
+          <Button type="button" size="sm" variant="outline" onClick={retryHistory} className="bg-background">
+            Reintentar
+          </Button>
+        </div>
+      )}
+
+      {showExtras && (
+        <section aria-labelledby="history-search-extras" className="space-y-3">
+          <h3 id="history-search-extras" className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+            Encontradas por folio o placa en toda la historia ({extraCount})
+          </h3>
+          {searchExtras.extra.map(renderCard)}
+        </section>
+      )}
+
       {/* Pagination Header */}
       <div className="flex items-center justify-between pt-1">
         <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider">
           {tm.isSearchActive
-            ? `${effectiveTotal} resultados`
-            : `Mostrando ${displayData.length > 0 ? (tm.currentPage - 1) * 25 + 1 : 0} a ${Math.min(tm.currentPage * 25, effectiveTotal)} de ${effectiveTotal} resultados`}
+            ? `${effectiveTotal} en el rango de fechas${extraCount ? ` · ${extraCount} más en toda la historia` : ""}`
+            : `Mostrando ${displayData.length > 0 ? (tm.currentPage - 1) * PAGE_SIZE + 1 : 0} a ${Math.min(tm.currentPage * PAGE_SIZE, effectiveTotal)} de ${effectiveTotal} resultados`}
         </p>
         <div className="flex gap-2">
           <Button
+            type="button"
             size="sm"
             variant="outline"
             onClick={tm.goToPreviousPage}
@@ -410,6 +560,7 @@ export function HistoryList({
             <ChevronLeft className="h-4 w-4" /> Anterior
           </Button>
           <Button
+            type="button"
             size="sm"
             variant="outline"
             onClick={tm.goToNextPage}
@@ -424,27 +575,20 @@ export function HistoryList({
       {/* List */}
       <div className="relative min-h-[400px]">
         {isLoadingHistory && (
-          <div className="absolute inset-0 bg-background/60 backdrop-blur-xs z-10 flex flex-col items-center justify-center rounded-lg border">
+          <div className="absolute inset-0 bg-background/60 backdrop-blur-xs z-10 flex flex-col items-center justify-center rounded-lg border" role="status">
             <Loader2 className="h-8 w-8 animate-spin text-primary mb-3" />
             <span className="text-muted-foreground font-medium">Cargando historial...</span>
           </div>
         )}
         <div className="space-y-3">
           {displayData.length > 0 ? (
-            displayData.map((r) => (
-              <ServiceListCard
-                key={r.id}
-                service={r}
-                vehicle={vehicles.find((v) => v.id === r.vehicleId)}
-                personnel={personnel}
-                currentUser={currentUser}
-                onEdit={() => handleEdit(r.id)}
-                onView={() => onView(r)}
-                onShowTicket={() => onShowTicket(r)}
-              />
-            ))
+            displayData.map(renderCard)
+          ) : showExtras ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              Ninguna coincidencia en el rango de fechas.
+            </p>
           ) : (
-            !isLoadingHistory && (
+            !isLoadingHistory && !(listenFailed && !hasRangeData) && (
               <div className="flex flex-col items-center justify-center py-20 text-center border-2 border-dashed rounded-xl bg-card/50">
                 <FileText className="h-12 w-12 mb-3 opacity-20" />
                 <h3 className="text-lg font-semibold text-foreground">Sin resultados</h3>

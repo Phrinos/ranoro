@@ -8,6 +8,7 @@ import { serviceLineOf } from '@/lib/bodywork';
 import { bodyworkWriteExtras, isStageId } from '@/lib/bodywork-order';
 import { cleanObjectForFirestore } from '@/lib/forms';
 import { PERMISSION_GROUPS } from '@/lib/permissions';
+import { PUBLIC_MECHANICAL_FIELDS, PUBLIC_ORDER_FIELDS, stalePublicFields, toPublicServiceData } from '@/lib/public-service';
 import { formatServiceFolio } from '@/lib/service-folio';
 import { TECHNICIAN_FIELDS } from '@/lib/service-permissions';
 import {
@@ -92,6 +93,7 @@ export interface TechnicianSaveResult {
 }
 
 const TECH_SET: ReadonlySet<string> = new Set(TECHNICIAN_FIELDS);
+const PUBLISHED_FIELDS: ReadonlySet<string> = new Set([...PUBLIC_ORDER_FIELDS, ...PUBLIC_MECHANICAL_FIELDS]);
 
 /** Timestamps y fechas del Admin SDK → ISO, para que el resultado cruce la frontera de la Server Action. */
 export function toPlain(value: unknown): unknown {
@@ -146,7 +148,7 @@ export async function saveServiceAsTechnician(
     const technicianId = writes.technicianId;
     const techSnap = isNonEmptyString(technicianId) ? await tx.get(db.collection('users').doc(technicianId)) : null;
     const publicRef = db.collection('publicServices').doc(isNonEmptyString(remoteRaw.publicId) ? remoteRaw.publicId : input.serviceId);
-    const publicSnap = writes.subStatus !== undefined ? await tx.get(publicRef) : null;
+    const publicSnap = await tx.get(publicRef);
     const actorSnap = writes.bodyworkStage !== undefined ? await tx.get(db.collection('users').doc(actor.uid)) : null;
 
     const derived: Record<string, unknown> = {};
@@ -173,9 +175,16 @@ export async function saveServiceAsTechnician(
         updatedAt: FieldValue.serverTimestamp(),
         lastTechnicianUpdateByUid: actor.uid,
       }));
-      if (publicSnap?.exists) {
-        const sub = writes.subStatus;
-        tx.set(publicRef, { subStatus: isNonEmptyString(sub) ? sub : FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      if (publicSnap.exists) {
+        // Etapa, subestado y fotos llegan al portal con la lista blanca (Corte 12); lo que se vació o ya no va, se borra.
+        const order = { ...remoteRaw, ...writes, ...derived, id: input.serviceId };
+        const publicData: Record<string, unknown> = { ...toPublicServiceData(order), updatedAt: FieldValue.serverTimestamp() };
+        for (const [field, value] of Object.entries(writes)) {
+          if (field in publicData || !PUBLISHED_FIELDS.has(field)) continue;
+          if (value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) publicData[field] = FieldValue.delete();
+        }
+        for (const field of stalePublicFields(publicSnap.data(), order)) publicData[field] = FieldValue.delete();
+        tx.set(publicRef, cleanObjectForFirestore(publicData), { merge: true });
       }
     }
 

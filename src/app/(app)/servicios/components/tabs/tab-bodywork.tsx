@@ -283,7 +283,7 @@ function PromiseCard({
                 <li key={`${entry.at}-${i}`} className="rounded-md border border-border/50 p-2">
                   <p className="font-medium">
                     {entry.previousDate && isDayKey(entry.previousDate) ? formatDayKey(entry.previousDate, "dd/MM/yyyy") : "—"} →{" "}
-                    {formatDayKey(entry.newDate, "dd/MM/yyyy")} (+{entry.extraBusinessDays})
+                    {entry.newDate ? `${formatDayKey(entry.newDate, "dd/MM/yyyy")} (+${entry.extraBusinessDays})` : "retirada"}
                   </p>
                   <p className="text-muted-foreground">{entry.reason}</p>
                   <p className="text-xs text-muted-foreground">

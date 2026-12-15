@@ -1,13 +1,14 @@
 // src/app/(app)/servicios/components/cards/vehicle-info-card.tsx
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import { useFormContext } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Car, User as UserIcon, MessageSquare, Edit, ChevronDown } from "lucide-react";
 import type { Vehicle } from "@/types";
 import { VehicleSelectorDialog } from "../dialogs/vehicle-selector-dialog";
 import { toWaMe } from "@/lib/constants/business";
+import { serviceLineOf } from "@/lib/bodywork";
 
 interface VehicleInfoCardProps {
   vehicles: Vehicle[];
@@ -25,6 +26,17 @@ export function VehicleInfoCard({
 
   const selectedVehicleId = watch("vehicleId") as string | undefined;
 
+  // D13: el kilometraje es de mecánica; una orden de carrocería no lo hereda del vehículo.
+  const copyMileageFrom = useCallback(
+    (vehicle: Vehicle) => {
+      if (serviceLineOf({ serviceLine: getValues("serviceLine") }) !== "mechanical") return;
+      if (!getValues("mileage")) {
+        setValue("mileage", vehicle.currentMileage ?? null, { shouldValidate: false });
+      }
+    },
+    [getValues, setValue]
+  );
+
   // Pre-fill from initialVehicleId when no vehicle is selected yet
   useEffect(() => {
     if (!initialVehicleId || selectedVehicleId) return;
@@ -32,11 +44,9 @@ export function VehicleInfoCard({
     if (preset) {
       setValue("vehicleId", preset.id, { shouldValidate: false, shouldDirty: true });
       setValue("customerName", preset.ownerName ?? "", { shouldValidate: false, shouldDirty: true });
-      if (!getValues("mileage")) {
-        setValue("mileage", preset.currentMileage ?? null, { shouldValidate: false });
-      }
+      copyMileageFrom(preset);
     }
-  }, [initialVehicleId, vehicles, selectedVehicleId, setValue, getValues]);
+  }, [initialVehicleId, vehicles, selectedVehicleId, setValue, copyMileageFrom]);
 
   const safeVehicles = useMemo(() => (Array.isArray(vehicles) ? vehicles : []), [vehicles]);
   const selectedVehicle = useMemo(
@@ -49,9 +59,7 @@ export function VehicleInfoCard({
     if (!v) return;
     setValue("vehicleId", v.id, { shouldValidate: true, shouldDirty: true });
     setValue("customerName", v.ownerName ?? "", { shouldValidate: true, shouldDirty: true });
-    if (!getValues("mileage")) {
-      setValue("mileage", v.currentMileage ?? null, { shouldValidate: false });
-    }
+    copyMileageFrom(v);
     setDialogOpen(false);
   };
 

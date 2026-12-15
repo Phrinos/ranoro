@@ -3,6 +3,8 @@
 // el Superadministrador sembrado; el Admin SDK hace de servidor. Ver tests/emulator/support/env.ts para correrlo.
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { emulatorTestsEnabled } from './support/env';
+import { appointmentInstant, isAppointmentDay } from '@/lib/appointment-slots';
+import { mxDayKey, shiftDayKey } from '@/lib/date-mx';
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/firebaseClient', () => import('./support/client-db'));
@@ -29,6 +31,14 @@ type PortalModule = typeof import('@/app/(public)/s/actions');
 type BusinessDaysModule = typeof import('@/lib/business-days');
 type AdminDb = import('firebase-admin/firestore').Firestore;
 type Loose = Record<string, unknown>;
+
+/** La ronda de las 12:00 del n-ésimo día con citas a partir de dentro de 5 días: el portal rechaza citas pasadas (Corte 12). */
+function futureSlot(nth = 0): string {
+  let key = shiftDayKey(mxDayKey(), 5);
+  for (let found = -1; ; key = shiftDayKey(key, 1)) {
+    if (isAppointmentDay(key) && ++found === nth) return appointmentInstant(key, '12:00').toISOString();
+  }
+}
 
 const panelItem = (id: string, panel: string, sellingPrice = 2000): Loose => ({
   id,
@@ -317,14 +327,14 @@ describe.skipIf(!emulatorTestsEnabled)('carrocería: etapas y fecha compromiso (
     expect(main.promisedDeliveryDate).toBe('2026-12-28');
   });
 
-  it('D8: agendar desde el portal fija la fecha compromiso con los cierres del taller, solo en la orden (no en la copia pública)', async () => {
+  it('D8: agendar desde el portal fija la fecha compromiso con los cierres del taller, y la copia pública la muestra (Corte 12)', async () => {
     const id = await seedOrder('portal');
     const today = new Date();
     // Un cierre en el primer día hábil después de hoy: la promesa tiene que brincarlo.
     serverClosures.dates = [days.addBusinessDaysMX(today, 1)];
     try {
       const before = new Date();
-      expect(await portal.scheduleAppointmentAction(`pub-${id}`, '2026-12-21T18:00:00.000Z')).toEqual({ success: true });
+      expect(await portal.scheduleAppointmentAction(`pub-${id}`, futureSlot(0))).toEqual({ success: true });
       const after = new Date();
 
       const main = await getMain(id);
@@ -334,13 +344,14 @@ describe.skipIf(!emulatorTestsEnabled)('carrocería: etapas y fecha compromiso (
       expect(main.bodyworkStage).toBeUndefined();
       const pub = await getPublic(id);
       expect(pub.status).toBe('Agendado');
-      for (const f of PROMISE_FIELDS) expect(pub[f]).toBeUndefined();
+      expect(promiseOf(pub)).toEqual(promiseOf(main));
 
       // Cambiar la cita desde el portal no mueve la fecha compromiso.
       serverClosures.dates = [];
-      expect(await portal.scheduleAppointmentAction(`pub-${id}`, '2026-12-22T18:00:00.000Z')).toEqual({ success: true });
+      const moved = futureSlot(1);
+      expect(await portal.scheduleAppointmentAction(`pub-${id}`, moved)).toEqual({ success: true });
       const rescheduled = await getMain(id);
-      expect(rescheduled.appointmentDateTime).toBe('2026-12-22T18:00:00.000Z');
+      expect(rescheduled.appointmentDateTime).toBe(moved);
       expect(promiseOf(rescheduled)).toEqual(promiseOf(main));
     } finally {
       serverClosures.dates = [];
@@ -349,14 +360,14 @@ describe.skipIf(!emulatorTestsEnabled)('carrocería: etapas y fecha compromiso (
 
   it('el portal no fija promesa a una orden de mecánica ni pisa la que ya tenía la cotización', async () => {
     const mechanical = await seedOrder('portal-mecanica', { serviceLine: 'mechanical' });
-    expect(await portal.scheduleAppointmentAction(`pub-${mechanical}`, '2026-12-21T18:00:00.000Z')).toEqual({ success: true });
+    expect(await portal.scheduleAppointmentAction(`pub-${mechanical}`, futureSlot(0))).toEqual({ success: true });
     const main = await getMain(mechanical);
     expect(main.status).toBe('Agendado');
     for (const f of PROMISE_FIELDS) expect(main[f]).toBeUndefined();
 
     const fixedBefore = { promiseStartedAt: '2026-12-10T18:00:00.000Z', promisedDeliveryDate: '2026-12-18', promisedBusinessDays: 7 };
     const withPromise = await seedOrder('portal-con-promesa', fixedBefore);
-    expect(await portal.scheduleAppointmentAction(`pub-${withPromise}`, '2026-12-21T18:00:00.000Z')).toEqual({ success: true });
+    expect(await portal.scheduleAppointmentAction(`pub-${withPromise}`, futureSlot(0))).toEqual({ success: true });
     expect(promiseOf(await getMain(withPromise))).toEqual(fixedBefore);
   });
 });

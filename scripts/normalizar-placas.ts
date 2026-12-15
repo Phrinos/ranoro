@@ -172,13 +172,23 @@ function clasificar(docs: QueryDocumentSnapshot<DocumentData>[]) {
   return { cambios, sinPlaca, yaNormalizadas, duplicados: { grupos, sobrantes, cambiosQueCaenEnUnGrupo: enGrupoDuplicado } };
 }
 
-// Copias de la placa que este script no toca: órdenes y servicios públicos de esos vehículos.
+// Copias de la placa que este script no toca: órdenes y servicios públicos de esos vehículos. La copia pública ya no
+// guarda `vehicleId` (Corte 12): se cuenta por su orden (`publicId`, o el id de la orden en las viejas).
 async function copias(ids: string[]) {
   let ordenes = 0, publicos = 0;
   for (let i = 0; i < ids.length; i += 30) {
     const tramo = ids.slice(i, i + 30);
-    ordenes += (await db.collection('serviceRecords').where('vehicleId', 'in', tramo).count().get()).data().count;
-    publicos += (await db.collection('publicServices').where('vehicleId', 'in', tramo).count().get()).data().count;
+    const snap = await db.collection('serviceRecords').where('vehicleId', 'in', tramo).select('publicId').get();
+    ordenes += snap.size;
+    const refs = snap.docs.map((d) => {
+      const publicId = d.get('publicId');
+      const id = typeof publicId === 'string' && publicId.trim() && !publicId.includes('/') ? publicId.trim() : d.id;
+      return db.collection('publicServices').doc(id);
+    });
+    for (let j = 0; j < refs.length; j += 100) {
+      const lote = refs.slice(j, j + 100);
+      publicos += (await db.getAll(...lote, { fieldMask: ['serviceId'] })).filter((s) => s.exists).length;
+    }
   }
   return { ordenes, publicos };
 }

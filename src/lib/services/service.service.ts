@@ -23,7 +23,6 @@ import {
   DERIVED_FIELDS,
   baseAfterWrite,
   clearedFields,
-  omitEmpty,
   planServiceWrite,
   protectFinalState,
   recordToPayload,
@@ -56,6 +55,7 @@ import {
   type PromiseLogEntry,
 } from '../service-promise';
 import { loadWorkshopConfig } from '../workshop/client';
+import { stalePublicFields, toPublicServiceData } from '../public-service';
 
 const toNumber = (v: any): number =>
   typeof v === 'number'
@@ -139,44 +139,22 @@ async function denormalizeService(base: any): Promise<any> {
   return serviceData;
 }
 
-// --- PUBLIC DATA: Structure for the public-facing document ---
-// Sin null ni vacíos (se escribe con merge): un campo ausente en la orden no borra lo que la copia pública ya tiene,
-// p. ej. una firma que el cliente dejó desde el portal. `createdAt` lo pone quien crea la copia, nunca se reescribe.
-function buildPublicData(svc: any) {
-  return omitEmpty({
-    serviceId: svc.id, // Reference to the main service document
-    folio: svc.folio,
-    // La hoja y el ticket públicos deciden con `serviceLineOf` qué es mecánico; sin línea, la orden es mecánica legado.
-    serviceLine: svc.serviceLine,
-    status: svc.status,
-    subStatus: svc.subStatus,
-    customerName: svc.customerName,
-    customerPhone: svc.customerPhone,
-    serviceAdvisorName: svc.serviceAdvisorName,
-    serviceAdvisorSignatureDataUrl: svc.serviceAdvisorSignatureDataUrl,
-    vehicleId: svc.vehicleId,
-    vehicleIdentifier: svc.vehicleIdentifier,
-    receptionDateTime: svc.receptionDateTime,
-    deliveryDateTime: svc.deliveryDateTime,
-    appointmentDateTime: svc.appointmentDateTime,
-    appointmentStatus: svc.appointmentStatus,
-    serviceItems: Array.isArray(svc.serviceItems)
-      ? svc.serviceItems.map((item: any) => ({
-          name: item.name,
-          itemName: item.itemName,
-          sellingPrice: item.sellingPrice,
-        }))
-      : [],
-    totalCost: toNumber(svc.totalCost),
-    recommendations: svc.recommendations,
-    customerSignatureReception: svc.customerSignatureReception,
-    customerSignatureDelivery: svc.customerSignatureDelivery,
-    isPublic: true,
-    updatedAt: serverTimestamp(),
-    workshopInfo: svc.workshopInfo,
-    nextServiceInfo: svc.nextServiceInfo,
-    mileage: svc.mileage,
-  });
+// --- PUBLIC DATA: la copia que lee el portal /s/[id] sin login ---
+// Lista blanca en src/lib/public-service.ts (Corte 12). Sin null ni vacíos (se escribe con merge): un campo ausente en
+// la orden no borra lo que la copia pública ya tiene, p. ej. una firma que el cliente dejó desde el portal. `createdAt`
+// lo pone quien crea la copia, nunca se reescribe.
+function buildPublicData(svc: Record<string, unknown>): Record<string, unknown> {
+  return { ...toPublicServiceData(svc), isPublic: true, updatedAt: serverTimestamp() };
+}
+
+/** Lo que ya no va en una copia vieja (teléfono, pagos, workshopInfo…) se borra al reescribirla. */
+function dropStalePublicFields(publicData: Record<string, unknown>, existing: Record<string, unknown> | undefined, order: Record<string, unknown>): void {
+  for (const field of stalePublicFields(existing, order)) publicData[field] = deleteField();
+}
+
+function publicRefOf(data: Record<string, unknown>, serviceId: string): DocumentReference {
+  if (!db) throw new Error('Database not initialized.');
+  return doc(db, 'publicServices', isNonEmptyString(data.publicId) ? data.publicId : serviceId);
 }
 
 const onActiveServicesUpdate = (callback: (services: ServiceRecord[]) => void, onError?: (error: unknown) => void): (() => void) => {
@@ -198,7 +176,9 @@ const onHistoricalServicesUpdate = (
   endDateISO: string, 
   callback: (services: ServiceRecord[]) => void,
   /** Which date field to query by. Defaults to 'serviceDate' (reception date). */
-  dateField: 'serviceDate' | 'deliveryDateTime' = 'serviceDate'
+  dateField: 'serviceDate' | 'deliveryDateTime' = 'serviceDate',
+  /** SRV-29: quien escucha apaga su indicador de carga; los datos previos se quedan (un permission-denied puede ser transitorio). */
+  onError?: (error: unknown) => void
 ): (() => void) => {
   if (!db) return () => {};
   const q = query(
@@ -210,12 +190,16 @@ const onHistoricalServicesUpdate = (
   return onSnapshot(q, (snapshot) => {
     const data = snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as ServiceRecord));
     callback(data.filter(s => s.status === 'Entregado' || s.status === 'Cancelado'));
+  }, (error) => {
+    console.error('Error listening to historical services:', error.message);
+    onError?.(error);
   });
 };
 
 const onServicesForVehicleUpdate = (
   vehicleId: string,
-  callback: (services: ServiceRecord[]) => void
+  callback: (services: ServiceRecord[]) => void,
+  onError?: (error: unknown) => void
 ): (() => void) => {
   if (!db || !vehicleId) return () => {};
   const q = query(
@@ -229,8 +213,9 @@ const onServicesForVehicleUpdate = (
       callback(snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as ServiceRecord)));
     },
     (error) => {
+      // CAT-V03: un permission-denied transitorio no vacía el historial (dejaría «sin servicios» y el kilometraje mal).
       console.error(`Error listening to services for vehicle ${vehicleId}:`, error.message);
-      callback([]);
+      onError?.(error);
     }
   );
 };
@@ -349,6 +334,7 @@ const saveService = async ({ values, base, mode, actor = null }: SaveServiceInpu
       for (const field of clearedFields(plan.writes)) {
         if (publicSnap.get(field) !== undefined) publicData[field] = deleteField();
       }
+      dropStalePublicFields(publicData, publicSnap.data(), enriched);
       tx.set(publicRef, cleanObjectForFirestore(publicData), { merge: true });
     }
     // Un vehículo borrado no debe tumbar el guardado de la orden (CAT-V01); y la fecha solo avanza.
@@ -556,8 +542,12 @@ const completeService = async (input: CompleteServiceInput): Promise<CompleteSer
     Object.assign(update, deliveryStageExtras(data, actor, new Date(deliveryDateTime)));
     tx.update(serviceRef, cleanObjectForFirestore(update));
     if (publicSnap.exists()) {
-      // Sin pagos: la copia pública se lee sin login (PIVOT-V20); su lista blanca completa es del Corte 12.
-      tx.set(publicRef, cleanObjectForFirestore({ status: 'Entregado', deliveryDateTime, updatedAt: serverTimestamp() }), { merge: true });
+      // La lista blanca (sin pagos: la copia se lee sin login, PIVOT-V20) con la entrega, la etapa final y el próximo
+      // servicio; lo que una copia vieja traiga de más se borra.
+      const order = { ...data, ...update, id: serviceId };
+      const publicData = buildPublicData(order);
+      dropStalePublicFields(publicData, publicSnap.data(), order);
+      tx.set(publicRef, cleanObjectForFirestore(publicData), { merge: true });
     }
     if (vehicleRef && vehicleSnap?.exists()) {
       const current = toDateValue(vehicleSnap.get('lastServiceDate'));
@@ -789,8 +779,12 @@ const fixServicePromise = async (serviceId: string, actorInput: CashActor | null
     if (!(AUTHORIZED_STATUSES as readonly unknown[]).includes(data.status)) {
       throw new ServiceOrderError('INVALID', 'La cotización aún no está autorizada: pásala a Agendado o En Taller.');
     }
+    const publicRef = publicRefOf(data, serviceId);
+    const publicSnap = await tx.get(publicRef);
     const promise = computeServicePromise(new Date(), { closures });
     tx.update(serviceRef, { ...promise, updatedAt: serverTimestamp() });
+    // El cliente ve la fecha compromiso en el portal (Corte 12).
+    if (publicSnap.exists()) tx.set(publicRef, { ...promise, updatedAt: serverTimestamp() }, { merge: true });
     return { data: { ...data, ...promise }, changed: true };
   });
   if (outcome.changed) {
@@ -801,6 +795,37 @@ const fixServicePromise = async (serviceId: string, actorInput: CashActor | null
     );
   }
   return promiseResultOf(outcome.data, outcome.changed);
+};
+
+/**
+ * El taller confirma la cita de una orden Agendada (la que el cliente pidió desde el portal llega «Sin Confirmar»). La
+ * copia pública muestra la cita confirmada.
+ */
+const confirmScheduledAppointment = async (serviceId: string, actorInput: CashActor | null): Promise<void> => {
+  if (!db) throw new Error('Database not initialized.');
+  const actor = requireActor(actorInput);
+  const serviceRef = doc(db, 'serviceRecords', serviceId);
+  const outcome = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(serviceRef);
+    if (!snap.exists()) throw new ServiceOrderError('NOT_FOUND', 'La orden ya no existe.');
+    const data = snap.data() as Record<string, unknown>;
+    if (data.status !== 'Agendado' || !data.appointmentDateTime) {
+      throw new ServiceOrderError('INVALID', 'La orden ya no tiene una cita activa.');
+    }
+    if (data.appointmentStatus === 'Confirmada') return { data, changed: false };
+    const publicRef = publicRefOf(data, serviceId);
+    const publicSnap = await tx.get(publicRef);
+    tx.update(serviceRef, { appointmentStatus: 'Confirmada', updatedAt: serverTimestamp() });
+    if (publicSnap.exists()) tx.set(publicRef, { appointmentStatus: 'Confirmada', updatedAt: serverTimestamp() }, { merge: true });
+    return { data, changed: true };
+  });
+  if (outcome.changed) {
+    await logAudit(
+      'Editar',
+      `Confirmó la cita de la orden #${displayServiceFolio({ ...outcome.data, id: serviceId })}.`,
+      { entityType: 'Servicio', entityId: serviceId, userId: actor.id, userName: actor.name },
+    );
+  }
 };
 
 /** Mueve la fecha compromiso con motivo (D8): la fecha vigente más N días hábiles, con su entrada en `promiseLog`. */
@@ -832,8 +857,12 @@ const rescheduleServicePromise = async (
       if (e instanceof PromiseError) throw new ServiceOrderError('INVALID', e.message);
       throw e;
     }
+    const publicRef = publicRefOf(current, serviceId);
+    const publicSnap = await tx.get(publicRef);
     const promiseLog = [...(Array.isArray(current.promiseLog) ? (current.promiseLog as PromiseLogEntry[]) : []), next.entry];
     tx.update(serviceRef, { promisedDeliveryDate: next.promisedDeliveryDate, promiseLog, updatedAt: serverTimestamp() });
+    // La copia pública solo lleva la fecha nueva: el motivo y quién la movió (`promiseLog`) son internos.
+    if (publicSnap.exists()) tx.set(publicRef, { promisedDeliveryDate: next.promisedDeliveryDate, updatedAt: serverTimestamp() }, { merge: true });
     return { ...current, promisedDeliveryDate: next.promisedDeliveryDate, promiseLog, lastEntry: next.entry };
   });
   const entry = data.lastEntry;
@@ -857,4 +886,5 @@ export const serviceService = {
   deleteQuote,
   fixServicePromise,
   rescheduleServicePromise,
+  confirmScheduledAppointment,
 };

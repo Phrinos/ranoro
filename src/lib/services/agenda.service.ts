@@ -1,6 +1,6 @@
 // src/lib/services/agenda.service.ts
-// Fuente de la verdad para citas (colección "appointments")
-// También provee una vista de ServiceRecords con status="Agendado" por compatibilidad histórica.
+// Citas de la Agenda interna (colección "appointments") y las órdenes en estado Agendado que la Agenda fusiona (D27).
+// Ninguna consulta pide índice compuesto: igualdad sola o rango sobre un solo campo ordenado por ese mismo campo.
 
 import {
   collection,
@@ -8,64 +8,45 @@ import {
   query,
   where,
   orderBy,
+  limit,
   doc,
   addDoc,
   updateDoc,
   deleteDoc,
-  getDoc,
+  deleteField,
   getDocs,
-  serverTimestamp,
-  Timestamp,
+  type FirestoreError,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { db } from '../firebaseClient';
-import type { Appointment, AppointmentStatus, ServiceRecord } from '@/types';
+import type { Appointment, ServiceRecord, Vehicle } from '@/types';
+import { normalizePlate } from '../vehicles/plate';
+import { plateLookupCandidates } from '../vehicles/plate-lookup';
 
 const COLLECTION = 'appointments';
+const PLATE_PREFIX_LIMIT = 20;
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
+type ErrorHandler = (error: FirestoreError) => void;
 
-const fromDoc = (d: any): Appointment => ({ id: d.id, ...d.data() } as Appointment);
+const fromDoc = (d: QueryDocumentSnapshot): Appointment => ({ id: d.id, ...d.data() } as Appointment);
 
 // ── Listeners ────────────────────────────────────────────────────────────────
+// En un error solo se registra y se avisa: quien escucha conserva lo último que tenía (un permission-denied durante la
+// renovación del token es pasajero).
 
-/**
- * Realtime listener sobre TODOS los appointments (para el dashboard de agenda).
- * Ordena por appointmentDateTime ascendente.
- */
-const onAppointmentsUpdate = (
-  callback: (appointments: Appointment[]) => void
-): (() => void) => {
-  if (!db) return () => {};
-
-  const q = query(
-    collection(db, COLLECTION),
-    orderBy('appointmentDateTime', 'asc')
-  );
-
-  return onSnapshot(
-    q,
-    (snap) => callback(snap.docs.map(fromDoc)),
-    (err) => {
-      console.error('Error listening to appointments:', err.message);
-      callback([]);
-    }
-  );
-};
-
-/**
- * Listener filtrado por rango de fechas (ISO strings).
- */
+/** Citas con `appointmentDateTime` en [startISO, endISO) (ISO en UTC, como se guardan). */
 const onAppointmentsInRange = (
   startISO: string,
   endISO: string,
-  callback: (appointments: Appointment[]) => void
+  callback: (appointments: Appointment[]) => void,
+  onError?: ErrorHandler
 ): (() => void) => {
   if (!db) return () => {};
 
   const q = query(
     collection(db, COLLECTION),
     where('appointmentDateTime', '>=', startISO),
-    where('appointmentDateTime', '<=', endISO),
+    where('appointmentDateTime', '<', endISO),
     orderBy('appointmentDateTime', 'asc')
   );
 
@@ -73,31 +54,56 @@ const onAppointmentsInRange = (
     q,
     (snap) => callback(snap.docs.map(fromDoc)),
     (err) => {
-      console.error('Error in range listener:', err.message);
-      callback([]);
+      console.error('Error escuchando citas por rango:', err.message);
+      onError?.(err);
+    }
+  );
+};
+
+/** Citas desde un instante en adelante (para «Sin confirmar» y los vehículos de hoy, sin importar el mes visible). */
+const onAppointmentsFrom = (
+  startISO: string,
+  callback: (appointments: Appointment[]) => void,
+  onError?: ErrorHandler
+): (() => void) => {
+  if (!db) return () => {};
+
+  const q = query(
+    collection(db, COLLECTION),
+    where('appointmentDateTime', '>=', startISO),
+    orderBy('appointmentDateTime', 'asc')
+  );
+
+  return onSnapshot(
+    q,
+    (snap) => callback(snap.docs.map(fromDoc)),
+    (err) => {
+      console.error('Error escuchando citas próximas:', err.message);
+      onError?.(err);
     }
   );
 };
 
 /**
- * LEGACY: listener de ServiceRecords con status="Agendado"
- * Mantiene compatibilidad con el tab-agenda viejo mientras se migra.
+ * Órdenes en estado Agendado (las citas que el cliente pide desde el portal llegan así). Sin orderBy a propósito:
+ * status + appointmentDateTime pediría un índice compuesto; se ordena en el cliente.
  */
-const onLegacyAgendaUpdate = (callback: (services: ServiceRecord[]) => void): (() => void) => {
+const onScheduledServicesUpdate = (
+  callback: (services: ServiceRecord[]) => void,
+  onError?: ErrorHandler
+): (() => void) => {
   if (!db) return () => {};
 
-  const q = query(
-    collection(db, 'serviceRecords'),
-    where('status', '==', 'Agendado'),
-    orderBy('appointmentDateTime', 'asc')
-  );
+  const q = query(collection(db, 'serviceRecords'), where('status', '==', 'Agendado'));
 
-  return onSnapshot(q, (snap) => {
-    callback(snap.docs.map((d) => ({ id: d.id, ...d.data() } as ServiceRecord)));
-  }, (err) => {
-    console.error('Error in legacy agenda listener:', err.message);
-    callback([]);
-  });
+  return onSnapshot(
+    q,
+    (snap) => callback(snap.docs.map((d) => ({ id: d.id, ...d.data() } as ServiceRecord))),
+    (err) => {
+      console.error('Error escuchando órdenes agendadas:', err.message);
+      onError?.(err);
+    }
+  );
 };
 
 // ── CRUD ─────────────────────────────────────────────────────────────────────
@@ -116,13 +122,16 @@ const createAppointment = async (data: Omit<Appointment, 'id'>): Promise<Appoint
   return { ...payload, id: ref.id } as Appointment;
 };
 
+/** `clearFields`: los campos que el usuario vació se borran del documento (updateDoc no borra un undefined). */
 const updateAppointment = async (
   id: string,
-  data: Partial<Omit<Appointment, 'id'>>
+  data: Partial<Omit<Appointment, 'id'>>,
+  clearFields: readonly string[] = []
 ): Promise<void> => {
   if (!db) throw new Error('DB not initialized');
   const ref = doc(db, COLLECTION, id);
-  await updateDoc(ref, { ...data, updatedAt: new Date().toISOString() });
+  const cleared = Object.fromEntries(clearFields.map((field) => [field, deleteField()]));
+  await updateDoc(ref, { ...data, ...cleared, updatedAt: new Date().toISOString() });
 };
 
 const deleteAppointment = async (id: string): Promise<void> => {
@@ -130,14 +139,8 @@ const deleteAppointment = async (id: string): Promise<void> => {
   await deleteDoc(doc(db, COLLECTION, id));
 };
 
-const getAppointmentById = async (id: string): Promise<Appointment | null> => {
-  if (!db) return null;
-  const snap = await getDoc(doc(db, COLLECTION, id));
-  return snap.exists() ? ({ id: snap.id, ...snap.data() } as Appointment) : null;
-};
-
 /**
- * Busca si un vehículo tiene cotizaciones previas (ServiceRecord con status='Cotizacion').
+ * Cotizaciones (ServiceRecord con status='Cotizacion') de un vehículo, de la más reciente a la más vieja.
  */
 const getQuotesForVehicle = async (vehicleId: string): Promise<ServiceRecord[]> => {
   if (!db || !vehicleId) return [];
@@ -151,15 +154,48 @@ const getQuotesForVehicle = async (vehicleId: string): Promise<ServiceRecord[]> 
   return snap.docs.map((d) => ({ id: d.id, ...d.data() } as ServiceRecord));
 };
 
+/**
+ * Vehículos por placa sin descargar la colección: primero la placa exacta (con sus formas guardadas: normalizada, con
+ * guion o con espacio) y después las que EMPIEZAN con lo escrito en su forma normalizada. Una placa vieja guardada con
+ * guiones solo aparece con la placa completa.
+ */
+const searchVehiclesByPlate = async (raw: string): Promise<Vehicle[]> => {
+  if (!db) return [];
+  const normalized = normalizePlate(raw);
+  if (!normalized) return [];
+  const candidates = plateLookupCandidates(raw);
+
+  const [exactSnap, prefixSnap] = await Promise.all([
+    candidates.length
+      ? getDocs(query(collection(db, 'vehicles'), where('licensePlate', 'in', candidates), limit(10)))
+      : null,
+    getDocs(
+      query(
+        collection(db, 'vehicles'),
+        where('licensePlate', '>=', normalized),
+        where('licensePlate', '<', `${normalized}`),
+        orderBy('licensePlate', 'asc'),
+        limit(PLATE_PREFIX_LIMIT)
+      )
+    ),
+  ]);
+
+  const found = new Map<string, Vehicle>();
+  for (const d of [...(exactSnap?.docs ?? []), ...prefixSnap.docs]) {
+    if (!found.has(d.id)) found.set(d.id, { id: d.id, ...d.data() } as Vehicle);
+  }
+  return [...found.values()];
+};
+
 // ── Exports ───────────────────────────────────────────────────────────────────
 
 export const agendaService = {
-  onAppointmentsUpdate,
   onAppointmentsInRange,
-  onLegacyAgendaUpdate,
+  onAppointmentsFrom,
+  onScheduledServicesUpdate,
   createAppointment,
   updateAppointment,
   deleteAppointment,
-  getAppointmentById,
   getQuotesForVehicle,
+  searchVehiclesByPlate,
 };

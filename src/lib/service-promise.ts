@@ -30,8 +30,27 @@ export interface PromiseLogEntry {
   byName: string | null;
   reason: string;
   previousDate: string | null;
-  newDate: string;
+  /** null: la fecha se retiró porque la orden volvió a cotización (el cliente canceló su cita). */
+  newDate: string | null;
   extraBusinessDays: number;
+}
+
+/** Registro de una fecha compromiso retirada: la orden volvió a cotización y la siguiente autorización fija otra. */
+export function promiseWithdrawalEntry(args: {
+  previousDate: string;
+  reason: string;
+  actor: PromiseActor | null;
+  now: Date;
+}): PromiseLogEntry {
+  return {
+    at: args.now.toISOString(),
+    byUid: args.actor?.id ?? null,
+    byName: args.actor?.name ?? null,
+    reason: args.reason,
+    previousDate: args.previousDate,
+    newDate: null,
+    extraBusinessDays: 0,
+  };
 }
 
 export interface PromiseActor {
@@ -87,7 +106,7 @@ export function reschedulePromise(args: {
   actor: PromiseActor | null;
   now: Date;
   options?: BusinessDayOptions;
-}): { promisedDeliveryDate: string; entry: PromiseLogEntry } {
+}): { promisedDeliveryDate: string; entry: PromiseLogEntry & { newDate: string } } {
   const reason = args.reason.trim();
   if (reason.length < MIN_RESCHEDULE_REASON) throw new PromiseError('Escribe el motivo del cambio de fecha.');
   const extra = args.extraBusinessDays;

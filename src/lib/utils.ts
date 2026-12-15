@@ -33,7 +33,10 @@ export function normalizeDataUrl(dataUrl: string): string {
 
 export const capitalizeWords = (str: string | null | undefined): string => {
   if (!str) return '';
-  return str.toLowerCase().replace(/\b\w/g, char => char.toUpperCase());
+  // \b\w no conoce los acentos: «martínez» salía «MartíNez».
+  return str
+    .toLocaleLowerCase('es-MX')
+    .replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_, before: string, letter: string) => before + letter.toLocaleUpperCase('es-MX'));
 };
 
 
