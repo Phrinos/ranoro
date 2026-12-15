@@ -6,20 +6,24 @@ import { Card, CardContent } from "@/components/ui/card";
 import { TrendingUp, Wrench, DollarSign } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import type { ServiceRecord } from "@/types";
-import { calcEffectiveProfit } from "@/lib/money-helpers";
+import { serviceMetrics } from "@/lib/finance-metrics";
 
 interface DailyEarningsProps {
   services: ServiceRecord[];
+  /** services:view_profits: sin él la tarjeta de utilidad no se muestra. */
+  showProfit: boolean;
 }
 
-export function DailyEarnings({ services }: DailyEarningsProps) {
+export function DailyEarnings({ services, showProfit }: DailyEarningsProps) {
   const stats = useMemo(() => {
     const delivered = services.filter((s) => s.status === "Entregado");
-    const totalRevenue = delivered.reduce(
-      (sum, s) => sum + Number(s.totalCost || (s as any).total || 0),
-      0
-    );
-    const totalProfit = delivered.reduce((sum, s) => sum + calcEffectiveProfit(s), 0);
+    let totalRevenue = 0;
+    let totalProfit = 0;
+    for (const s of delivered) {
+      const m = serviceMetrics(s);
+      totalRevenue += m.revenue;
+      totalProfit += m.profit;
+    }
     const inShop = services.filter((s) => s.status === "En Taller").length;
     const scheduled = services.filter((s) => s.status === "Agendado").length;
     return { totalRevenue, totalProfit, inShop, scheduled, deliveredCount: delivered.length };
@@ -39,17 +43,19 @@ export function DailyEarnings({ services }: DailyEarningsProps) {
         </CardContent>
       </Card>
 
-      <Card className="border-0 bg-linear-to-br from-blue-50 to-indigo-50 dark:from-blue-950/30 dark:to-indigo-950/30">
-        <CardContent className="p-4 flex items-center gap-3">
-          <div className="h-10 w-10 rounded-xl bg-blue-500/10 flex items-center justify-center shrink-0">
-            <TrendingUp className="h-5 w-5 text-blue-600" />
-          </div>
-          <div>
-            <p className="text-[11px] text-muted-foreground font-medium uppercase tracking-wide">Ganancia</p>
-            <p className="text-lg font-bold text-foreground">{formatCurrency(stats.totalProfit)}</p>
-          </div>
-        </CardContent>
-      </Card>
+      {showProfit && (
+        <Card className="border-0 bg-linear-to-br from-blue-50 to-indigo-50 dark:from-blue-950/30 dark:to-indigo-950/30">
+          <CardContent className="p-4 flex items-center gap-3">
+            <div className="h-10 w-10 rounded-xl bg-blue-500/10 flex items-center justify-center shrink-0">
+              <TrendingUp className="h-5 w-5 text-blue-600" />
+            </div>
+            <div>
+              <p className="text-[11px] text-muted-foreground font-medium uppercase tracking-wide">Utilidad (sin IVA)</p>
+              <p className="text-lg font-bold text-foreground">{formatCurrency(stats.totalProfit)}</p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <Card className="border-0 bg-linear-to-br from-amber-50 to-orange-50 dark:from-amber-950/30 dark:to-orange-950/30">
         <CardContent className="p-4 flex items-center gap-3">

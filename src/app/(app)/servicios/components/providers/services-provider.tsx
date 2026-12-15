@@ -2,34 +2,28 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import type { ServiceRecord, Vehicle, User } from "@/types";
-import { useToast } from "@/hooks/use-toast";
-import { inventoryService, adminService, serviceService } from "@/lib/services";
-import { AUTH_USER_LOCALSTORAGE_KEY } from "@/lib/constants/app";
-import { writeBatch } from "firebase/firestore";
-import { db } from "@/lib/firebaseClient";
+import type { ServiceRecord, ServiceTypeRecord, Vehicle, User } from "@/types";
+import { inventoryService, adminService } from "@/lib/services";
+import { useAuthContext } from "@/lib/contexts/auth-context";
 
 interface DialogState<T> {
   open: boolean;
   data: T | null;
 }
 
+/**
+ * Catálogos compartidos de Servicios y el diálogo del ticket. El cobro y la cancelación viven solo en el editor de la
+ * orden (`servicios/[id]`): ahí se guarda primero y se cobra sobre lo guardado, en una transacción (SRV-04).
+ */
 interface ServicesContextType {
   vehicles: Vehicle[];
   personnel: User[];
-  serviceTypes: import('@/types').ServiceTypeRecord[];
+  serviceTypes: ServiceTypeRecord[];
   currentUser: User | null;
   isLoading: boolean;
   shareDialog: DialogState<ServiceRecord>;
-  paymentDialog: DialogState<ServiceRecord>;
-  ticketDialog: DialogState<ServiceRecord>;
   openShareDialog: (service: ServiceRecord) => void;
-  openPaymentDialog: (service: ServiceRecord) => void;
-  openTicketDialog: (service: ServiceRecord) => void;
-  closeAllDialogs: () => void;
-  setPaymentDialogOpen: (open: boolean) => void;
-  confirmCompletion: (service: ServiceRecord, details: any, nextServiceInfo?: any) => Promise<void>;
-  deleteService: (id: string) => Promise<void>;
+  closeAllDialogs: (open?: boolean) => void;
 }
 
 const ServicesContext = createContext<ServicesContextType | null>(null);
@@ -37,28 +31,14 @@ const ServicesContext = createContext<ServicesContextType | null>(null);
 const CLOSED_DIALOG = { open: false, data: null };
 
 export function ServicesProvider({ children }: { children: React.ReactNode }) {
-  const { toast } = useToast();
+  const { currentUser } = useAuthContext();
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [personnel, setPersonnel] = useState<User[]>([]);
-  const [serviceTypes, setServiceTypes] = useState<import('@/types').ServiceTypeRecord[]>([]);
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [serviceTypes, setServiceTypes] = useState<ServiceTypeRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-
   const [shareDialog, setShareDialog] = useState<DialogState<ServiceRecord>>(CLOSED_DIALOG);
-  const [paymentDialog, setPaymentDialog] = useState<DialogState<ServiceRecord>>(CLOSED_DIALOG);
-  const [ticketDialog, setTicketDialog] = useState<DialogState<ServiceRecord>>(CLOSED_DIALOG);
 
   useEffect(() => {
-    const authUserString =
-      typeof window !== "undefined" ? localStorage.getItem(AUTH_USER_LOCALSTORAGE_KEY) : null;
-    if (authUserString) {
-      try {
-        setCurrentUser(JSON.parse(authUserString));
-      } catch {
-        /* ignore */
-      }
-    }
-
     setIsLoading(true);
     const unsubs = [
       inventoryService.onVehiclesUpdate(setVehicles),
@@ -75,63 +55,10 @@ export function ServicesProvider({ children }: { children: React.ReactNode }) {
     setShareDialog({ open: true, data: service });
   }, []);
 
-  const openPaymentDialog = useCallback((service: ServiceRecord) => {
-    setPaymentDialog({ open: true, data: service });
-  }, []);
-
-  const openTicketDialog = useCallback((service: ServiceRecord) => {
-    setTicketDialog({ open: true, data: service });
-  }, []);
-
   const closeAllDialogs = useCallback((open?: boolean) => {
-    if (open === true) return; // called by onOpenChange with true — ignore
+    if (open === true) return;
     setShareDialog(CLOSED_DIALOG);
-    setTicketDialog(CLOSED_DIALOG);
   }, []);
-
-  const setPaymentDialogOpen = useCallback((open: boolean) => {
-    setPaymentDialog((prev) => ({ ...prev, open }));
-  }, []);
-
-  const confirmCompletion = useCallback(
-    async (service: ServiceRecord, paymentDetails: any, nextServiceInfo?: any) => {
-      if (!db) { toast({ title: "Error de base de datos", variant: "destructive" }); return; }
-      try {
-        const batch = writeBatch(db);
-        await serviceService.completeService(service, { ...paymentDetails, nextServiceInfo }, batch);
-        await batch.commit();
-        toast({ title: "Servicio Completado" });
-        const updated = {
-          ...service,
-          ...paymentDetails,
-          status: "Entregado",
-          deliveryDateTime: new Date().toISOString(),
-        } as ServiceRecord;
-        setShareDialog({ open: true, data: updated });
-      } catch {
-        toast({ title: "Error", description: "No se pudo completar el servicio.", variant: "destructive" });
-      } finally {
-        setPaymentDialog(CLOSED_DIALOG);
-      }
-    },
-    [toast]
-  );
-
-  const deleteService = useCallback(
-    async (id: string) => {
-      try {
-        await serviceService.deleteService(id);
-        toast({ title: "Servicio Eliminado" });
-      } catch (e) {
-        toast({
-          title: "Error al Eliminar",
-          description: e instanceof Error ? e.message : "",
-          variant: "destructive",
-        });
-      }
-    },
-    [toast]
-  );
 
   return (
     <ServicesContext.Provider
@@ -142,15 +69,8 @@ export function ServicesProvider({ children }: { children: React.ReactNode }) {
         currentUser,
         isLoading,
         shareDialog,
-        paymentDialog,
-        ticketDialog,
         openShareDialog,
-        openPaymentDialog,
-        openTicketDialog,
         closeAllDialogs,
-        setPaymentDialogOpen,
-        confirmCompletion,
-        deleteService,
       }}
     >
       {children}

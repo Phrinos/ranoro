@@ -1,15 +1,14 @@
 // src/app/(app)/administracion/lib/movement-actions.ts
 // «Eliminar» de Movimientos ya no borra documentos: despacha a la reversa de cada tipo, con permiso y bitácora.
-// - Orden entregada → cancelService (devuelve stock y caja).
+// - Orden entregada → cancelService (contra-asiento de sus cobros, regreso del stock y su propio logAudit).
 // - Venta → cancelSale.
 // - Compra → deletePurchase (anula: restaura inventario, cuenta por pagar y caja).
 // - Movimiento manual → contra-asiento (postReversal); nunca se borra (D25).
 // Los cobros, comisiones y pagos de caja ligados a una orden, venta o compra no se tocan sueltos: se revierten con su
-// documento. Los cortes 6 y 10 cambian cancelService, cancelSale y deletePurchase a contra-asiento.
+// documento. cancelService ya revierte con contra-asiento (Corte 6); el Corte 10 cambia cancelSale y deletePurchase.
 import type { User } from "@/types";
 import type { MovementRow } from "@/lib/finance-reports";
 import { cashService } from "@/lib/services/cash.service";
-import { logAudit } from "@/lib/services/admin.service";
 import { purchaseService } from "@/lib/services/purchase.service";
 import { saleService } from "@/lib/services/sale.service";
 import { serviceService } from "@/lib/services/service.service";
@@ -33,7 +32,7 @@ export function movementActionFor(row: MovementRow): MovementAction | null {
         kind: "cancel-service",
         label: "Cancelar orden",
         title: "Cancelar orden entregada",
-        description: "La orden pasa a Cancelado con el motivo, el stock de insumos regresa al inventario y sus cobros salen de caja.",
+        description: "La orden pasa a Cancelado con el motivo y el stock de insumos regresa al inventario. Sus cobros no se borran: se registra hoy un contra-asiento por cada uno.",
         confirm: "Cancelar orden",
         permissions: ["finances:delete_entries", "services:delete"],
       };
@@ -97,12 +96,15 @@ export async function runMovementAction(
   if (!canRunAction(action, permissions)) throw new Error("No tienes permiso para esta acción.");
   const why = reason.trim();
   if (!why) throw new Error("Escribe el motivo.");
-  const audit = { entityId: row.id, userId: actor.id, userName: actor.name };
 
   switch (action.kind) {
     case "cancel-service":
-      await serviceService.cancelService(row.id, why);
-      await logAudit("Cancelar", `Canceló desde Administración › Movimientos la ${row.description}. Motivo: ${why}`, { ...audit, entityType: "Servicio" });
+      // cancelService deja el único registro de auditoría, con el motivo y los contra-asientos.
+      await serviceService.cancelService(row.id, {
+        reason: why,
+        actor: { id: actor.id, name: actor.name },
+        allowDelivered: true,
+      });
       return;
     case "cancel-sale":
       await saleService.cancelSale(row.id, why, actor);

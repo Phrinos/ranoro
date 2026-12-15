@@ -3,44 +3,34 @@
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
-import { useRouter, useParams } from "next/navigation";
-import {
-  serviceService,
-  inventoryService,
-  adminService,
-} from "@/lib/services";
-import { Loader2, Ban, ArrowLeft, Trash2, AlertTriangle } from "lucide-react";
+import { useRouter, useParams, useSearchParams, notFound } from "next/navigation";
+import { serviceService, inventoryService, agendaService, ServiceOrderError } from "@/lib/services";
+import { Loader2, ArrowLeft, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
-import { Textarea } from "@/components/ui/textarea";
 import { ServiceEditor } from "../components/editor/service-editor";
-import type {
-  ServiceRecord,
-  Vehicle,
-  User,
-  InventoryItem,
-  ServiceTypeRecord,
-  InventoryCategory,
-  Supplier,
-} from "@/types";
+import { CancelServiceDialog } from "../components/dialogs/cancel-service-dialog";
+import { useServicesData } from "../components/hooks/use-services-data";
+import { requestServiceFolio, saveServiceAsTechnician } from "../lib/order-actions";
+import type { ServiceRecord, Vehicle, InventoryItem, InventoryCategory, Supplier } from "@/types";
 import { VehicleDialog } from "@/app/(app)/vehiculos/components/vehicle-dialog";
 import type { VehicleFormValues } from "@/schemas/vehicle-form-schema";
 import { serviceAutosaveSchema, serviceFormSchema, type ServiceFormValues } from "@/schemas/service-form";
+import type { PaymentDetailsFormValues } from "@/schemas/payment-details-form-schema";
 import { PageHeader } from "@/components/page-header";
-import { AUTH_USER_LOCALSTORAGE_KEY } from "@/lib/constants/app";
 import { Button } from "@/components/ui/button";
-import {
-  FormProvider,
-  useForm,
-  type FieldErrors,
-  type SubmitErrorHandler,
-  type Resolver,
-} from "react-hook-form";
+import { FormProvider, useForm, type FieldErrors, type SubmitErrorHandler, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { doc, collection, writeBatch } from "firebase/firestore";
+import { doc, collection } from "firebase/firestore";
 import { db } from "@/lib/firebaseClient";
 import { TicketPreviewModal } from "@/app/(app)/ticket/components";
 import { PhotoReportModal } from "@/app/(app)/servicios/components/PhotoReportModal";
 import { PaymentDetailsDialog } from "@/components/shared/PaymentDetailsDialog";
+import { RequirePermission } from "@/components/auth/RequirePermission";
+import { useAuthContext } from "@/lib/contexts/auth-context";
+import { usePermissions } from "@/hooks/usePermissions";
+import { serviceAbilities, isSuperAdminRole } from "@/lib/service-permissions";
+import { displayServiceFolio } from "@/lib/service-folio";
+import { withSuspense } from "@/lib/withSuspense";
 import { formatCurrency } from "@/lib/utils";
 import { useAutosave } from "@/hooks/useAutosave";
 import { nanoid } from "nanoid";
@@ -48,6 +38,7 @@ import {
   FIELD_LABELS,
   editorMoneyGuard,
   hydrateServiceRecord,
+  isFinalStatus,
   recordToPayload,
   toServicePayload,
   type SaveMode,
@@ -63,9 +54,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import type { SaveServiceResult } from "@/lib/services/service.service";
+import type { SaveServiceInput, SaveServiceResult } from "@/lib/services/service.service";
 import type { ItemFormValues as InventoryItemFormValues } from "@/app/(app)/punto-de-venta/components/dialogs/item-dialog";
 import { createInventoryItemFromForm } from "../components/new-inventory-item";
+import { adminService } from "@/lib/services";
 
 type LooseSetValue = (name: string, value: unknown, options?: { shouldDirty?: boolean }) => void;
 
@@ -98,26 +90,62 @@ function collectErrorMessages(errors: FieldErrors<ServiceFormValues>): string[] 
   return [...new Set(messages)];
 }
 
+const TAB_FOR_STATUS: Record<string, string> = {
+  Cotizacion: "cotizaciones",
+  Agendado: "activos",
+  "En Taller": "activos",
+};
+
+const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
+
+/** El próximo servicio que se captura al cobrar; si no se llenó ahí, el del editor. */
+function pickNextServiceInfo(fromDialog: PaymentDetailsFormValues["nextServiceInfo"], fromForm: unknown): unknown {
+  const filled = fromDialog && (fromDialog.date || (fromDialog.mileage !== null && fromDialog.mileage !== undefined));
+  return filled ? fromDialog : fromForm;
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 
-export default function ServicioEditorPage() {
+/**
+ * /servicios/[id] y /servicios/nuevo (re-exporta esta página; ahí useParams no trae id). Crear pide services:create;
+ * abrir una orden, services:view (sin services:edit queda de solo lectura).
+ */
+function ServicioEditorRoute() {
+  const params = useParams();
+  const raw = params?.id;
+  const serviceId = typeof raw === "string" && raw !== "nuevo" ? raw : null;
+  return (
+    <RequirePermission permission={serviceId ? "services:view" : "services:create"}>
+      <ServicioEditorPage key={serviceId ?? "nuevo"} serviceId={serviceId} />
+    </RequirePermission>
+  );
+}
+
+export default withSuspense(ServicioEditorRoute, null);
+
+function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
   const { toast } = useToast();
   const router = useRouter();
-  const params = useParams();
-  const serviceId = params.id as string | undefined;
-  const isEditMode = serviceId !== "nuevo";
+  const searchParams = useSearchParams();
+  const isEditMode = serviceId !== null;
+  const { currentUser } = useAuthContext();
+  const permissions = usePermissions();
+  const abilities = serviceAbilities(permissions, currentUser?.role);
+  const { vehicles, personnel: users, serviceTypes } = useServicesData();
+
+  // Cita de la Agenda («Iniciar», AUTH-05): el vehículo se precarga y la cita queda ligada a la orden al crearla.
+  const presetVehicleId = !isEditMode ? searchParams.get("vehicleId") ?? undefined : undefined;
+  const rawAppointmentId = !isEditMode ? searchParams.get("appointmentId") : null;
+  const appointmentId = rawAppointmentId && SAFE_ID.test(rawAppointmentId) ? rawAppointmentId : null;
 
   // ── State ──
   const [initialData, setInitialData] = useState<ServiceRecord | null>(null);
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [users, setUsers] = useState<User[]>([]);
+  const [isMissing, setIsMissing] = useState(false);
+  const [loadError, setLoadError] = useState<Error | null>(null);
   const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
-  const [serviceTypes, setServiceTypes] = useState<ServiceTypeRecord[]>([]);
   const [categories, setCategories] = useState<InventoryCategory[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [serviceHistory, setServiceHistory] = useState<ServiceRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [notFound, setNotFound] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isShareDialogOpen, setIsShareDialogOpen] = useState(false);
   const [recordForPreview, setRecordForPreview] = useState<ServiceRecord | null>(null);
@@ -128,16 +156,20 @@ export default function ServicioEditorPage() {
   const [editingVehicle, setEditingVehicle] = useState<Partial<Vehicle> | null>(null);
   const [isPaymentDialogOpen, setIsPaymentDialogOpen] = useState(false);
   const [serviceToComplete, setServiceToComplete] = useState<ServiceRecord | null>(null);
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [cancellationReason, setCancellationReason] = useState("");
+  const [isCancelOpen, setIsCancelOpen] = useState(false);
+  // Estado y folio de lo último guardado (initialData es solo lo que se cargó).
+  const [savedStatus, setSavedStatus] = useState<string | undefined>(undefined);
+  const [assignedFolio, setAssignedFolio] = useState<string | null>(null);
 
   const redirectUrl = useRef<string | null>(null);
-  const hydratedRef = useRef<string | null>(null);
   // Campos en conflicto ya avisados: el autoguardado no vuelve a abrir el diálogo cada 30 s por el mismo conflicto.
   const lastConflictRef = useRef<string>("");
   // Sube cada vez que el usuario resuelve un conflicto: un autoguardado que ya estaba en vuelo no vuelve a abrir el aviso.
   const conflictEpochRef = useRef(0);
   const [conflict, setConflict] = useState<{ result: SaveServiceResult; mode: SaveMode } | null>(null);
+
+  const actor = currentUser ? { id: currentUser.id, name: currentUser.name ?? "" } : null;
+  const canSave = isEditMode ? abilities.edit : abilities.create;
 
   // ── Form ──
   const methods = useForm<ServiceFormValues>({
@@ -157,8 +189,29 @@ export default function ServicioEditorPage() {
     },
   });
 
+  // Al crear la orden (autoguardado o «Guardar»): folio RNR del servidor y, si viene de la Agenda, liga la cita.
+  const onCreatedRef = useRef<(record: ServiceRecord) => void>(() => {});
+  onCreatedRef.current = (record) => {
+    requestServiceFolio(record.id)
+      .then((folio) => {
+        if (folio) setAssignedFolio(folio);
+      })
+      .catch(() => toast({ title: "La orden se guardó sin folio", description: "Se asignará al volver a abrirla." }));
+    if (appointmentId) {
+      agendaService
+        .updateAppointment(appointmentId, { relatedServiceId: record.id })
+        .catch(() => toast({ title: "No se pudo ligar la cita a la orden", variant: "destructive" }));
+    }
+  };
+  // El Técnico guarda por la Server Action con su lista blanca (SRV-V02); la fila lee la bandera al ejecutar.
+  const technicianMode = abilities.technicianSave && !abilities.create;
+  const technicianSaveRef = useRef(technicianMode);
+  useEffect(() => {
+    technicianSaveRef.current = technicianMode;
+  }, [technicianMode]);
+
   // Guardados en fila (autoguardado, «Guardar», cobro, conflicto); cada uno toma la foto y la base al ejecutarse.
-  const usersRef = useRef<User[]>(users);
+  const usersRef = useRef(users);
   useEffect(() => {
     usersRef.current = users;
   }, [users]);
@@ -176,27 +229,34 @@ export default function ServicioEditorPage() {
           base: persisted?.base ?? null,
           payments: (persisted?.record as { payments?: unknown } | undefined)?.payments,
         }),
-      save: (input) => serviceService.saveService(input),
+      save: async (input: SaveServiceInput) => {
+        const result = technicianSaveRef.current
+          ? await saveServiceAsTechnician(input)
+          : await serviceService.saveService(input);
+        if (typeof result.record.status === "string") setSavedStatus(result.record.status);
+        if (result.created) onCreatedRef.current(result.record);
+        if (result.plan.locked?.length) {
+          toast({
+            title: "No se guardaron algunos cambios",
+            description: `No puedes cambiar ${result.plan.locked.map((f) => FIELD_LABELS[f]).join(", ")} de esta orden: se dejó lo guardado.`,
+          });
+        }
+        return result;
+      },
       getUsers: () => usersRef.current,
       onPendingChange: setSavesInFlight,
     })
   );
 
-  // ── Hydrate form when data arrives ──
-  // Reset whenever BOTH initialData and users are available.
-  // We track a composite key so that we re-reset when users arrive after initialData.
+  // ── Hydrate form when data arrives (y otra vez cuando llegan los usuarios) ──
   const lastHydrationKey = useRef<string>("");
-
   useEffect(() => {
     if (!initialData?.id) return;
-    // Build a key that changes when meaningful data changes
     const key = `${initialData.id}|u=${users.length}`;
     if (lastHydrationKey.current === key) return;
-
     methods.reset(hydrateServiceRecord(initialData, users));
     saveQueue.load(isEditMode ? { record: initialData, base: recordToPayload(initialData) } : null);
     lastHydrationKey.current = key;
-    hydratedRef.current = initialData.id;
   }, [initialData, users, methods, isEditMode, saveQueue]);
 
   // ── Sync advisor name when id changes ──
@@ -206,72 +266,82 @@ export default function ServicioEditorPage() {
     const u = users.find((x) => x.id === advisorId);
     if (u) {
       methods.setValue("serviceAdvisorName", u.name ?? "", { shouldDirty: false });
-      methods.setValue("serviceAdvisorSignatureDataUrl", u.signatureDataUrl ?? null, {
-        shouldDirty: false,
-      });
+      methods.setValue("serviceAdvisorSignatureDataUrl", u.signatureDataUrl ?? null, { shouldDirty: false });
     }
   }, [advisorId, users, methods]);
 
-  // ── Data fetching ──
+  // ── La orden primero (primer pintado y decisión real de 404); vehículos, usuarios y tipos vienen del layout ──
+  const currentUserId = currentUser?.id;
   useEffect(() => {
-    const fetchData = async () => {
+    let cancelled = false;
+    const load = async () => {
       setIsLoading(true);
-      const authUserStr = localStorage.getItem(AUTH_USER_LOCALSTORAGE_KEY);
-      const user = authUserStr ? JSON.parse(authUserStr) : null;
-      setCurrentUser(user);
-
       try {
-        const results = await Promise.allSettled([
-          inventoryService.onVehiclesUpdatePromise(),
-          adminService.onUsersUpdatePromise(),
-          inventoryService.onItemsUpdatePromise(),
-          inventoryService.onServiceTypesUpdatePromise(),
-          inventoryService.onCategoriesUpdatePromise(),
-          inventoryService.onSuppliersUpdatePromise(),
-          serviceService.onServicesUpdatePromise(),
-        ]);
-
-        const getVal = (r: PromiseSettledResult<any>, def: any = []) =>
-          r.status === "fulfilled" ? r.value : def;
-
-        setVehicles(getVal(results[0]));
-        setUsers(getVal(results[1]));
-        setInventoryItems(getVal(results[2]));
-        setServiceTypes(getVal(results[3]));
-        setCategories(getVal(results[4]));
-        setSuppliers(getVal(results[5]));
-        setServiceHistory(getVal(results[6]));
-
-        if (isEditMode && serviceId) {
-          const serviceData = await serviceService.getDocById("serviceRecords", serviceId);
-          if (!serviceData) setNotFound(true);
-          else setInitialData(serviceData);
-        } else if (user) {
-          const newId = doc(collection(db, "serviceRecords")).id;
+        if (serviceId) {
+          const data = (await serviceService.getDocById("serviceRecords", serviceId)) as ServiceRecord | null;
+          if (cancelled) return;
+          if (!data) {
+            setIsMissing(true);
+            return;
+          }
+          setInitialData(data);
+          setSavedStatus(typeof data.status === "string" ? data.status : undefined);
+          // Folio pendiente (falló la llamada al crear) o una orden abierta de antes del consecutivo: se numera al abrirla.
+          if (!data.folio && (data.folioPending === true || !isFinalStatus(data.status)) && abilities.create) {
+            requestServiceFolio(data.id)
+              .then((folio) => {
+                if (!cancelled && folio) setAssignedFolio(folio);
+              })
+              .catch(() => undefined);
+          }
+        } else if (currentUser) {
           // El publicId nace con el borrador: cada guardado reusa el mismo y no deja copias públicas huérfanas (SRV-V01).
           const draft = {
-            id: newId,
+            id: doc(collection(db, "serviceRecords")).id,
             publicId: nanoid(10),
             status: "Cotizacion",
             serviceDate: new Date(),
             vehicleId: "",
             serviceItems: [{ id: "item_1", name: "", itemName: "", sellingPrice: undefined, suppliesUsed: [] }],
-            serviceAdvisorId: user.id,
-            serviceAdvisorName: user.name,
-            serviceAdvisorSignatureDataUrl: user.signatureDataUrl ?? null,
+            serviceAdvisorId: currentUser.id,
+            serviceAdvisorName: currentUser.name,
+            serviceAdvisorSignatureDataUrl: currentUser.signatureDataUrl ?? null,
             photoReports: [],
           };
-          setInitialData(draft as any);
+          setInitialData(draft as unknown as ServiceRecord);
+          setSavedStatus(undefined);
         }
       } catch (error) {
-        console.error("Error fetching data:", error);
-        toast({ title: "Error al cargar datos", variant: "destructive" });
+        if (!cancelled) setLoadError(error instanceof Error ? error : new Error("No se pudo cargar la orden."));
       } finally {
-        setIsLoading(false);
+        if (!cancelled) setIsLoading(false);
       }
     };
-    fetchData();
-  }, [serviceId, isEditMode]);
+    void load();
+    return () => {
+      cancelled = true;
+    };
+    // currentUser solo hace falta para el borrador; su identidad cambia con cada snapshot del usuario.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serviceId, currentUserId]);
+
+  // Catálogos para las partidas: no bloquean el primer pintado.
+  useEffect(() => {
+    let cancelled = false;
+    Promise.allSettled([
+      inventoryService.onItemsUpdatePromise(),
+      inventoryService.onCategoriesUpdatePromise(),
+      inventoryService.onSuppliersUpdatePromise(),
+    ]).then(([items, cats, sups]) => {
+      if (cancelled) return;
+      if (items.status === "fulfilled") setInventoryItems(items.value);
+      if (cats.status === "fulfilled") setCategories(cats.value);
+      if (sups.status === "fulfilled") setSuppliers(sups.value);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // ── Share dialog ──
   const handleShowShareDialog = useCallback(
@@ -338,13 +408,25 @@ export default function ServicioEditorPage() {
     [toast, methods]
   );
 
+  /** El folio RNR para el ticket recién creado: espera la asignación (una sola llamada por orden). */
+  const withFolio = useCallback(async (record: ServiceRecord): Promise<ServiceRecord> => {
+    if (record.folio) return record;
+    try {
+      const folio = await requestServiceFolio(record.id);
+      return folio ? { ...record, folio } : record;
+    } catch {
+      return record;
+    }
+  }, []);
+
   const handleSaveService = async () => {
+    if (isSubmitting) return;
+    if (!canSave || !actor) {
+      toast({ title: "Sin permiso", description: "Tu rol no puede guardar esta orden.", variant: "destructive" });
+      return;
+    }
     setIsSubmitting(true);
     try {
-      const authUserStr = localStorage.getItem(AUTH_USER_LOCALSTORAGE_KEY);
-      const cu = authUserStr ? JSON.parse(authUserStr) : null;
-      if (!cu) throw new Error("No se pudo identificar al usuario.");
-
       toast({ title: isEditMode ? "Guardando cambios…" : "Creando cotización…" });
 
       const result = await saveExplicit();
@@ -353,25 +435,17 @@ export default function ServicioEditorPage() {
         return;
       }
       lastConflictRef.current = "";
-      const saved = result.record;
+      const saved = await withFolio(result.record);
 
       adminService.logAudit(
         isEditMode ? "Editar" : "Crear",
-        `${isEditMode ? "Actualizó" : "Creó"} el servicio #${saved.folio || saved.id.slice(-6)} para ${saved.vehicleIdentifier} con un total de ${formatCurrency(saved.totalCost || 0)}.`,
-        { entityType: "Servicio", entityId: saved.id, userId: cu.id, userName: cu.name }
+        `${isEditMode ? "Actualizó" : "Creó"} el servicio #${displayServiceFolio(saved)} para ${saved.vehicleIdentifier} con un total de ${formatCurrency(saved.totalCost || 0)}.`,
+        { entityType: "Servicio", entityId: saved.id, userId: actor.id, userName: actor.name }
       );
 
       if (isEditMode) {
         toast({ title: "Cambios Guardados Exitosamente" });
-        const tab =
-          saved.status === "Cotizacion"
-            ? "cotizaciones"
-            : saved.status === "Agendado"
-            ? "agenda"
-            : saved.status === "En Taller"
-            ? "activos"
-            : "historial";
-        router.push(`/servicios?tab=${tab}`);
+        router.push(`/servicios?tab=${TAB_FOR_STATUS[String(saved.status)] ?? "historial"}`);
       } else {
         toast({ title: "Cotización Creada Exitosamente" });
         handleShowShareDialog(saved, `/servicios?tab=cotizaciones`);
@@ -400,90 +474,29 @@ export default function ServicioEditorPage() {
   }, [saveQueue, showConflict]);
 
   // ── Autosave ──
-  const isDeliveredOrCancelled =
-    initialData?.status === "Entregado" || initialData?.status === "Cancelado";
+  const currentStatus = savedStatus ?? initialData?.status;
+  const isClosed = isFinalStatus(currentStatus);
 
   const autosave = useAutosave({
     form: methods,
     onSave: handleQuietSave,
     interval: 30_000,
-    enabled: !isDeliveredOrCancelled && !isLoading && !!initialData?.id,
+    enabled: canSave && !isClosed && !isLoading && !!initialData?.id,
     canSave: (values) => serviceAutosaveSchema.safeParse(values).success,
   });
 
-  const formMode: "quote" | "service" = isEditMode
-    ? initialData?.status === "Cotizacion"
-      ? "quote"
-      : "service"
-    : "quote";
-
-  const handleDeleteQuote = async () => {
-    if (!initialData?.id) return;
-    const serviceRef = doc(db, "serviceRecords", initialData.id);
-    const publicRef = doc(db, "publicServices", initialData.publicId || initialData.id);
-    const batch = writeBatch(db);
-    batch.delete(serviceRef);
-    batch.delete(publicRef);
-    await batch.commit();
-    toast({ title: "Cotización Eliminada" });
-    router.push("/servicios?tab=cotizaciones");
-  };
-
-  const handleConfirmDelete = async () => {
-    if (formMode !== "quote" && !cancellationReason.trim()) {
-      toast({
-        title: "Falta Motivo",
-        description: "El motivo de eliminación es obligatorio por seguridad.",
-        variant: "destructive",
-      });
-      return;
-    }
-    
-    if (formMode === "quote") {
-      await handleDeleteQuote();
-    } else if (initialData?.id) {
-      try {
-        const authUserStr = localStorage.getItem(AUTH_USER_LOCALSTORAGE_KEY);
-        const cu = authUserStr ? JSON.parse(authUserStr) : null;
-        
-        if (cu) {
-          adminService.logAudit(
-            "Editar",
-            `Canceló el servicio #${folio} (se devolvió stock si aplicaba). Motivo: ${cancellationReason}`,
-            { entityType: "Servicio", entityId: initialData.id, userId: cu.id, userName: cu.name }
-          );
-        }
-
-        // Cancelar (no borrar): restaura el stock descontado y conserva el registro.
-        await serviceService.cancelService(initialData.id, cancellationReason);
-        toast({ title: "Servicio Cancelado", description: "El servicio fue cancelado y el stock devuelto si aplicaba." });
-        router.push("/servicios?tab=historial");
-      } catch (error) {
-        toast({ title: "Error", description: "No se pudo cancelar el servicio.", variant: "destructive" });
-      } finally {
-        setIsSubmitting(false);
-      }
-    }
-  };
+  const formMode: "quote" | "service" = isEditMode && currentStatus !== "Cotizacion" ? "service" : "quote";
 
   const handleOpenNewVehicleDialog = (vehicle?: Partial<Vehicle> | null) => {
     setEditingVehicle(vehicle ?? null);
     setIsVehicleFormDialogOpen(true);
   };
 
-  const onVehicleCreated = useCallback(
-    async (data: VehicleFormValues): Promise<Vehicle> => {
-      const v = await inventoryService.addVehicle(data);
-      toast({ title: "Vehículo Creado", description: `${v.make} ${v.model} ha sido agregado.` });
-      setVehicles((prev) => [...prev, v]);
-      return v;
-    },
-    [toast]
-  );
-
   const handleSaveVehicle = async (data: VehicleFormValues) => {
-    const v = await onVehicleCreated(data);
+    const v = await inventoryService.addVehicle(data);
+    toast({ title: "Vehículo Creado", description: `${v.make} ${v.model} ha sido agregado.` });
     methods.setValue("vehicleId", v.id, { shouldValidate: true, shouldDirty: true });
+    methods.setValue("customerName", v.ownerName ?? "", { shouldValidate: true, shouldDirty: true });
     setIsVehicleFormDialogOpen(false);
   };
 
@@ -493,14 +506,13 @@ export default function ServicioEditorPage() {
     return created;
   }, []);
 
-  const handleOpenCompletionDialog = useCallback((service: ServiceRecord) => {
-    setServiceToComplete(service);
-    setIsPaymentDialogOpen(true);
-  }, []);
-
   // Guarda de forma explícita (estado y firmas incluidos) y cobra sobre lo que quedó en Firestore.
-  const handleDeliverAndCharge = () =>
-    methods.handleSubmit(async () => {
+  const handleDeliverAndCharge = () => {
+    if (!abilities.charge) {
+      toast({ title: "Sin permiso", description: "Tu rol no puede entregar ni cobrar órdenes.", variant: "destructive" });
+      return;
+    }
+    return methods.handleSubmit(async () => {
       try {
         const result = await saveExplicit();
         if (result.plan.conflicts.length) {
@@ -517,11 +529,13 @@ export default function ServicioEditorPage() {
           });
           return;
         }
-        handleOpenCompletionDialog(result.record);
+        setServiceToComplete(result.record);
+        setIsPaymentDialogOpen(true);
       } catch (e) {
         notifySaveError(e, "Error al Guardar");
       }
     }, onValidationErrors)();
+  };
 
   /**
    * El usuario elige qué versión se queda en los campos en conflicto. «La guardada» la trae al formulario; «la mía» toma
@@ -572,37 +586,91 @@ export default function ServicioEditorPage() {
     }
   };
 
-  const handleConfirmCompletion = useCallback(
-    async (service: ServiceRecord, paymentDetails: any) => {
-      try {
-        await serviceService.completeService(service, {
-          ...paymentDetails,
-          nextServiceInfo: methods.getValues("nextServiceInfo" as any),
-        });
-        toast({ title: "Servicio Completado" });
-        const updated = {
-          ...service,
-          ...paymentDetails,
-          status: "Entregado",
-          deliveryDateTime: new Date().toISOString(),
-        } as ServiceRecord;
-        handleShowShareDialog(updated, "/servicios?tab=activos");
-      } catch {
-        toast({ title: "Error", description: "No se pudo completar el servicio.", variant: "destructive" });
-      } finally {
+  /** Cobro transaccional (SRV-04): el diálogo espera aquí; si falla queda abierto con el aviso. */
+  const handleConfirmCompletion = async (service: ServiceRecord, details: PaymentDetailsFormValues) => {
+    if (!abilities.charge || !actor) {
+      toast({ title: "Sin permiso", description: "Tu rol no puede entregar ni cobrar órdenes.", variant: "destructive" });
+      return;
+    }
+    try {
+      const { record: delivered } = await serviceService.completeService({
+        serviceId: service.id,
+        payments: details.payments ?? [],
+        nextServiceInfo: pickNextServiceInfo(details.nextServiceInfo, methods.getValues("nextServiceInfo" as never)),
+        actor,
+      });
+      const record = await withFolio(delivered);
+      setSavedStatus("Entregado");
+      setIsPaymentDialogOpen(false);
+      toast({ title: "Servicio Completado" });
+      handleShowShareDialog(record, "/servicios?tab=activos");
+    } catch (e) {
+      if (e instanceof ServiceOrderError && e.code === "ALREADY_DELIVERED") {
         setIsPaymentDialogOpen(false);
+        toast({ title: "La orden ya estaba entregada", description: "No se volvió a cobrar." });
+        router.push("/servicios?tab=activos");
+        return;
       }
-    },
-    [toast, handleShowShareDialog, methods]
-  );
+      toast({
+        title: "No se pudo completar el servicio",
+        description: e instanceof Error ? e.message : undefined,
+        variant: "destructive",
+      });
+    }
+  };
+
+  const isDelivered = currentStatus === "Entregado";
+  const canCancelThis = currentStatus !== "Cancelado" && (isDelivered ? abilities.cancelDelivered : abilities.cancel);
+
+  const handleCancelOrder = async (reason: string) => {
+    if (!initialData?.id || !actor || !canCancelThis) {
+      toast({ title: "Sin permiso", description: "Tu rol no puede cancelar esta orden.", variant: "destructive" });
+      throw new Error("forbidden");
+    }
+    try {
+      const outcome = await serviceService.cancelService(initialData.id, {
+        reason,
+        actor,
+        allowDelivered: abilities.cancelDelivered,
+      });
+      setSavedStatus("Cancelado");
+      setIsCancelOpen(false);
+      toast({
+        title: formMode === "quote" ? "Cotización cancelada" : "Orden cancelada",
+        description: outcome.wasDelivered
+          ? `${outcome.reversals === 1 ? "Se registró 1 contra-asiento" : `Se registraron ${outcome.reversals} contra-asientos`} de caja y los insumos regresaron al inventario.`
+          : undefined,
+      });
+      router.push("/servicios?tab=historial");
+    } catch (e) {
+      toast({
+        title: "No se pudo cancelar",
+        description: e instanceof Error ? e.message : undefined,
+        variant: "destructive",
+      });
+      throw e;
+    }
+  };
+
+  const handleDeleteQuote = async () => {
+    if (!initialData?.id || !actor || !abilities.deleteQuote) return;
+    try {
+      await serviceService.deleteQuote(initialData.id, actor);
+      toast({ title: "Cotización borrada" });
+      router.push("/servicios?tab=cotizaciones");
+    } catch (e) {
+      toast({ title: "No se pudo borrar", description: e instanceof Error ? e.message : undefined, variant: "destructive" });
+    }
+  };
 
   // ── Derived ──
-  const isSuperAdmin = currentUser?.role === "Superadministrador";
-  const isReadOnly =
-    (initialData?.status === "Entregado" || initialData?.status === "Cancelado") &&
-    !isSuperAdmin;
+  const isSuperAdmin = isSuperAdminRole(currentUser?.role);
+  const isReadOnly = !canSave || (isClosed && !isSuperAdmin);
+  const folio = assignedFolio ?? displayServiceFolio(initialData);
 
-  const folio = initialData?.folio || initialData?.id?.slice(-6) || "";
+  if (loadError) throw loadError;
+  if (isMissing) notFound();
+
   const pageTitle = (
     <div className="flex items-center gap-2">
       <Button
@@ -618,11 +686,9 @@ export default function ServicioEditorPage() {
         <ArrowLeft className="h-5 w-5" />
       </Button>
       <span>
-        {isEditMode
-          ? `Editar ${formMode === "quote" ? "Cotización" : "Servicio"} #${folio}`
-          : `Nuevo Servicio`}
+        {isEditMode ? `Editar ${formMode === "quote" ? "Cotización" : "Servicio"} #${folio}` : `Nuevo Servicio`}
       </span>
-      {isEditMode && isSuperAdmin && !isReadOnly && (
+      {isEditMode && abilities.deleteQuote && currentStatus === "Cotizacion" && (
         <div className="ml-4">
           <ConfirmDialog
             triggerButton={
@@ -633,47 +699,14 @@ export default function ServicioEditorPage() {
                 className="text-destructive border-destructive/20 hover:bg-destructive/10"
               >
                 <Trash2 className="mr-2 h-3.5 w-3.5" />
-                {formMode === "quote" ? "Eliminar" : "Eliminar Servicio"}
+                Borrar cotización
               </Button>
             }
-            title={formMode === "quote" ? "¿Eliminar Cotización permanentemente?" : "¿Eliminar Servicio permanentemente?"}
-            description={
-              formMode === "quote"
-                ? "Esta acción borrará la cotización de forma permanente y no se podrá recuperar."
-                : "Se borrará permanentemente este servicio del sistema, liberando su folio."
-            }
-            onConfirm={handleConfirmDelete}
-            confirmText="Eliminar permanentemente"
-          >
-            <div className="space-y-4 mt-2">
-              <div className="rounded-md bg-destructive/10 p-3 flex items-start gap-3 text-sm text-destructive">
-                <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" />
-                <p className="leading-relaxed">
-                  {formMode === "quote" 
-                    ? "Al eliminar esta cotización, perderás todo el historial de trabajos y precios registrados."
-                    : "Esta es una acción destructiva irreversible. Se recomienda 'Cancelar' el servicio si deseas mantener el historial para auditoría."}
-                </p>
-              </div>
-
-              {formMode !== "quote" && (
-                <div className="space-y-2 mt-4">
-                  <label className="text-sm font-semibold text-foreground">
-                    Motivo de eliminación (Obligatorio)
-                  </label>
-                  <Textarea
-                    placeholder="Escribe el motivo por el cual estás eliminando este registro..."
-                    value={cancellationReason}
-                    onChange={(e) => setCancellationReason(e.target.value)}
-                    className="resize-none"
-                    rows={3}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Este motivo quedará registrado en la bitácora de auditoría.
-                  </p>
-                </div>
-              )}
-            </div>
-          </ConfirmDialog>
+            title="¿Borrar la cotización?"
+            description="Se borra para siempre, con su enlace público. Solo se puede con cotizaciones sin cobros; una orden se cancela con motivo."
+            onConfirm={handleDeleteQuote}
+            confirmText="Borrar cotización"
+          />
         </div>
       )}
     </div>
@@ -684,15 +717,6 @@ export default function ServicioEditorPage() {
     return (
       <div className="flex h-screen w-full items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
-  }
-
-  if (notFound) {
-    return (
-      <div className="text-center py-10">
-        <h1 className="text-xl font-bold mb-4">Servicio no encontrado</h1>
-        <Button onClick={() => router.push("/servicios")}>← Volver a Servicios</Button>
       </div>
     );
   }
@@ -709,13 +733,16 @@ export default function ServicioEditorPage() {
         serviceTypes={serviceTypes}
         categories={categories}
         suppliers={suppliers}
-        serviceHistory={serviceHistory}
         onSave={handleSaveService}
         onValidationErrors={onValidationErrors}
-        onComplete={handleDeliverAndCharge}
-        onCancel={handleConfirmDelete}
+        onComplete={abilities.charge ? handleDeliverAndCharge : undefined}
+        onCancel={isEditMode && canCancelThis ? () => setIsCancelOpen(true) : undefined}
         onNewInventoryItemCreated={handleNewInventoryItem}
         onOpenNewVehicleDialog={handleOpenNewVehicleDialog}
+        presetVehicleId={presetVehicleId}
+        canChangeStatus={!technicianMode}
+        lockItems={isClosed || technicianMode}
+        showProfit={abilities.viewProfits}
         isReadOnly={isReadOnly}
         currentUser={currentUser}
         activeTab={activeTab}
@@ -755,6 +782,14 @@ export default function ServicioEditorPage() {
           isCompletionFlow={true}
         />
       )}
+
+      <CancelServiceDialog
+        open={isCancelOpen}
+        onOpenChange={setIsCancelOpen}
+        delivered={isDelivered}
+        isQuote={currentStatus === "Cotizacion"}
+        onConfirm={handleCancelOrder}
+      />
 
       {/* Cerrar sin elegir deja los campos pendientes: el siguiente «Guardar» vuelve a preguntar. */}
       <AlertDialog open={!!conflict} onOpenChange={(open) => { if (!open) setConflict(null); }}>

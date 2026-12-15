@@ -1,7 +1,8 @@
 // src/app/(app)/servicios/page.tsx
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { withSuspense } from "@/lib/withSuspense";
 import { Button } from "@/components/ui/button";
 import { PlusCircle } from "lucide-react";
@@ -12,35 +13,42 @@ import { QuotesList } from "./components/lists/quotes-list";
 import { HistoryList } from "./components/lists/history-list";
 import { useServicesData } from "./components/hooks/use-services-data";
 import { TicketPreviewModal } from "@/app/(app)/ticket/components";
-import { PaymentDetailsDialog } from "@/components/shared/PaymentDetailsDialog";
 import { TiposDeServicioPageContent } from "./components/service-types-content";
+import { RequirePermission } from "@/components/auth/RequirePermission";
+import { usePermissions } from "@/hooks/usePermissions";
 
-type Tab = "activos" | "cotizaciones" | "historial" | "categorias";
-
-const TABS: { value: Tab; label: string }[] = [
+const TABS = [
   { value: "activos", label: "Activos" },
   { value: "cotizaciones", label: "Cotizaciones" },
   { value: "historial", label: "Historial" },
   { value: "categorias", label: "Categorías" },
-];
+] as const;
 
+type Tab = (typeof TABS)[number]["value"];
+
+const isTab = (value: string | null): value is Tab => TABS.some((t) => t.value === value);
+
+/** La pestaña vive en `?tab=` (SRV-27): atrás, recargar y los enlaces del editor regresan a la misma. */
 function PageInner() {
-  const {
-    vehicles,
-    personnel,
-    currentUser,
-    shareDialog,
-    paymentDialog,
-    openShareDialog,
-    openPaymentDialog,
-    closeAllDialogs,
-    setPaymentDialogOpen,
-    confirmCompletion,
-    deleteService,
-    serviceTypes,
-  } = useServicesData();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const permissions = usePermissions();
+  const { vehicles, personnel, currentUser, shareDialog, openShareDialog, closeAllDialogs, serviceTypes } =
+    useServicesData();
 
-  const [activeTab, setActiveTab] = useState<Tab>("activos");
+  const requested = searchParams.get("tab");
+  const activeTab: Tab = isTab(requested) ? requested : "activos";
+
+  const selectTab = useCallback(
+    (tab: Tab) => {
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("tab", tab);
+      router.replace(`/servicios?${params.toString()}`, { scroll: false });
+    },
+    [router, searchParams]
+  );
+
+  const canCreate = currentUser?.role === "Superadministrador" || permissions.has("services:create");
 
   return (
     <>
@@ -53,20 +61,28 @@ function PageInner() {
               Panel centralizado de todos los servicios del taller.
             </p>
           </div>
-          <Link href="/servicios/nuevo">
-            <Button className="shrink-0 group">
-              <PlusCircle className="h-4 w-4 mr-2 transition-transform group-hover:scale-110" />
-              Nuevo Servicio
-            </Button>
-          </Link>
+          {canCreate && (
+            <Link href="/servicios/nuevo">
+              <Button className="shrink-0 group">
+                <PlusCircle className="h-4 w-4 mr-2 transition-transform group-hover:scale-110" />
+                Nuevo Servicio
+              </Button>
+            </Link>
+          )}
         </div>
 
         {/* Tab pills */}
-        <div className="flex gap-1 p-1.5 bg-muted/70 backdrop-blur-xs rounded-xl overflow-x-auto ring-1 ring-muted mb-4">
+        <div
+          role="tablist"
+          className="flex gap-1 p-1.5 bg-muted/70 backdrop-blur-xs rounded-xl overflow-x-auto ring-1 ring-muted mb-4"
+        >
           {TABS.map((tab) => (
             <button
               key={tab.value}
-              onClick={() => setActiveTab(tab.value)}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.value}
+              onClick={() => selectTab(tab.value)}
               className={cn(
                 "shrink-0 flex-1 min-w-[90px] px-4 py-2.5 rounded-lg text-sm font-bold transition-all duration-200 whitespace-nowrap",
                 activeTab === tab.value
@@ -88,17 +104,10 @@ function PageInner() {
               currentUser={currentUser}
               onView={openShareDialog}
               onShowTicket={openShareDialog}
-              onComplete={openPaymentDialog}
             />
           )}
           {activeTab === "cotizaciones" && (
-            <QuotesList
-              vehicles={vehicles}
-              personnel={personnel}
-              currentUser={currentUser}
-              onView={openShareDialog}
-              onDelete={deleteService}
-            />
+            <QuotesList vehicles={vehicles} personnel={personnel} currentUser={currentUser} onView={openShareDialog} />
           )}
           {activeTab === "historial" && (
             <HistoryList
@@ -107,16 +116,12 @@ function PageInner() {
               currentUser={currentUser}
               onView={openShareDialog}
               onShowTicket={openShareDialog}
-              onDelete={deleteService}
             />
           )}
-          {activeTab === "categorias" && (
-            <TiposDeServicioPageContent serviceTypes={serviceTypes} />
-          )}
+          {activeTab === "categorias" && <TiposDeServicioPageContent serviceTypes={serviceTypes} />}
         </div>
       </div>
 
-      {/* Shared Modals */}
       {shareDialog.data && (
         <TicketPreviewModal
           open={shareDialog.open}
@@ -125,19 +130,16 @@ function PageInner() {
           vehicle={vehicles.find((v) => v.id === shareDialog.data?.vehicleId)}
         />
       )}
-
-      {paymentDialog.data && (
-        <PaymentDetailsDialog
-          open={paymentDialog.open}
-          onOpenChange={setPaymentDialogOpen}
-          record={paymentDialog.data}
-          onConfirm={(_id, details) => confirmCompletion(paymentDialog.data!, details)}
-          recordType="service"
-          isCompletionFlow={true}
-        />
-      )}
     </>
   );
 }
 
-export default withSuspense(PageInner, null);
+function ServiciosPage() {
+  return (
+    <RequirePermission permission="services:view">
+      <PageInner />
+    </RequirePermission>
+  );
+}
+
+export default withSuspense(ServiciosPage, null);

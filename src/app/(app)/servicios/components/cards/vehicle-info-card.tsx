@@ -5,20 +5,18 @@ import React, { useState, useMemo, useEffect } from "react";
 import { useFormContext } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Car, User as UserIcon, MessageSquare, Edit, ChevronDown } from "lucide-react";
-import type { Vehicle, ServiceRecord } from "@/types";
+import type { Vehicle } from "@/types";
 import { VehicleSelectorDialog } from "../dialogs/vehicle-selector-dialog";
 import { toWaMe } from "@/lib/constants/business";
 
 interface VehicleInfoCardProps {
   vehicles: Vehicle[];
-  serviceHistory?: ServiceRecord[];
   onEditVehicle?: (vehicle: Vehicle) => void;
   initialVehicleId?: string;
 }
 
 export function VehicleInfoCard({
   vehicles,
-  serviceHistory = [],
   onEditVehicle,
   initialVehicleId,
 }: VehicleInfoCardProps) {

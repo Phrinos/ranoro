@@ -22,6 +22,7 @@ import {
   type MoneyChannel,
 } from './finance-metrics';
 import { isInRange, parseAnyDate, type DateRange } from './date-mx';
+import { displayServiceFolio } from './service-folio';
 
 type Loose = Record<string, unknown>;
 type WithId = Loose & { id: string };
@@ -151,7 +152,7 @@ export function buildMovementRows(input: MovementInput, range: DateRange, costs?
     const d = serviceDate(s);
     if (!isDeliveredService(s) || !d || !isInRange(d, range)) continue;
     const m = serviceMetrics(s, costs);
-    const folio = str(s.folio) || s.id.slice(0, 8);
+    const folio = displayServiceFolio(s);
     const plate = str(s.vehiclePlate) || str(s.vehicleIdentifier) || str(s.licensePlate);
     rows.push({
       key: `svc:${s.id}`, id: s.id, date: d, kind: 'Servicio',

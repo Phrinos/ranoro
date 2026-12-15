@@ -19,14 +19,22 @@ import { es } from "date-fns/locale";
 import { AutosaveIndicator } from "./autosave-indicator";
 import type { AutosaveStatus } from "@/hooks/useAutosave";
 
+// Entregado y Cancelado solo se alcanzan con «Entregar y Cobrar» y «Cancelar orden» (SRV-05); D27 retiró «Proveedor
+// Externo». Las etiquetas siguen para mostrar el estado de una orden que ya lo tiene.
 const STATUS_OPTIONS: { value: ServiceFormValues["status"]; label: string }[] = [
   { value: "Cotizacion", label: "Cotización" },
   { value: "Agendado", label: "Agendado" },
   { value: "En Taller", label: "En Taller" },
-  { value: "Entregado", label: "Entregado" },
-  { value: "Cancelado", label: "Cancelado" },
-  { value: "Proveedor Externo", label: "Proveedor Externo" },
 ];
+
+const STATUS_LABELS: Record<string, string> = {
+  Cotizacion: "Cotización",
+  Agendado: "Agendado",
+  "En Taller": "En Taller",
+  Entregado: "Entregado",
+  Cancelado: "Cancelado",
+  "Proveedor Externo": "Proveedor Externo",
+};
 
 const SUB_STATUS_OPTIONS = [
   "En Diagnóstico",
@@ -39,9 +47,12 @@ const SUB_STATUS_OPTIONS = [
 
 interface StatusControlsCardProps {
   onSave: () => void;
-  onCancel: () => void;
+  /** Abre el diálogo de cancelar con motivo; sin él no se muestra el botón. */
+  onCancel?: () => void;
   isSubmitting?: boolean;
   isReadOnly?: boolean;
+  /** El Técnico no cambia el estado (lo descarta su guardado). */
+  canChangeStatus?: boolean;
   autosaveStatus?: AutosaveStatus;
   lastSavedAt?: Date | null;
   hasUnsavedChanges?: boolean;
@@ -52,14 +63,14 @@ export function StatusControlsCard({
   onCancel,
   isSubmitting,
   isReadOnly,
+  canChangeStatus = true,
   autosaveStatus = "idle",
   lastSavedAt = null,
   hasUnsavedChanges = false,
 }: StatusControlsCardProps) {
-  // `deliveryDateTime` no está en el esquema (es passthrough): se tipa aquí para no ampliar el contrato del formulario.
-  const { control, watch, setValue } = useFormContext<ServiceFormValues & { deliveryDateTime?: string }>();
+  const { control, watch, setValue } = useFormContext<ServiceFormValues>();
   const status = watch("status");
-  const isFinal = status === "Entregado" || status === "Cancelado";
+  const isLocked = status === "Entregado" || status === "Cancelado";
 
   // Appointment datetime picker state
   const [apptDialogOpen, setApptDialogOpen] = useState(false);
@@ -74,10 +85,6 @@ export function StatusControlsCard({
     }
     if (newStatus === "Agendado") {
       setApptDialogOpen(true);
-    }
-    if (newStatus === "Entregado") {
-      // Caja y reportes cuentan la orden por su fecha de entrega: sin ella no aparece en ningún corte.
-      setValue("deliveryDateTime", new Date().toISOString(), { shouldDirty: true });
     }
   };
 
@@ -106,10 +113,10 @@ export function StatusControlsCard({
                 key={`status-${field.value}`}
                 onValueChange={(v) => handleStatusChange(v as ServiceFormValues["status"])}
                 value={field.value}
-                disabled={isFinal || isReadOnly}
+                disabled={isLocked || isReadOnly || !canChangeStatus}
               >
                 <SelectTrigger className="font-bold bg-card h-10">
-                  <SelectValue>{STATUS_OPTIONS.find((s) => s.value === field.value)?.label}</SelectValue>
+                  <SelectValue>{STATUS_LABELS[field.value] ?? field.value}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {STATUS_OPTIONS.map((s) => (
@@ -176,16 +183,18 @@ export function StatusControlsCard({
               )}
               Guardar
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onCancel}
-              disabled={isSubmitting}
-              className="h-10"
-            >
-              <Ban className="mr-2 h-4 w-4" />
-              {status === "Cotizacion" ? "Eliminar" : "Cancelar"}
-            </Button>
+            {onCancel && status !== "Cancelado" && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onCancel}
+                disabled={isSubmitting}
+                className="h-10"
+              >
+                <Ban className="mr-2 h-4 w-4" />
+                {status === "Cotizacion" ? "Cancelar cotización" : "Cancelar orden"}
+              </Button>
+            )}
           </div>
         )}
       </div>

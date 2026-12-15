@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatCurrency } from "@/lib/utils";
 import { Separator } from "@/components/ui/separator";
 import type { Payment } from "@/types";
+import { serviceMetrics } from "@/lib/finance-metrics";
 
 const toNumber = (v: unknown): number => {
   if (typeof v === "number") return Number.isFinite(v) ? v : 0;
@@ -21,7 +22,7 @@ const toNumber = (v: unknown): number => {
  * Total, costo y pagos de la orden. Los pagos son de solo lectura: el editor no los guarda (saveService nunca escribe
  * `payments`) y se capturan al cobrar, en el diálogo de «Entregar y Cobrar»; editables aquí se perderían sin aviso.
  */
-export function ServiceSummary() {
+export function ServiceSummary({ showProfit = false }: { showProfit?: boolean }) {
   const { control } = useFormContext();
   const items = useWatch({ control, name: "serviceItems" }) as any[] | undefined;
   const watchedPayments = useWatch({ control, name: "payments" }) as Payment[] | undefined;
@@ -31,23 +32,11 @@ export function ServiceSummary() {
     [items]
   );
 
-  const { costOfSupplies, workProfit } = useMemo(() => {
-    const suppliesCost = (items ?? [])
-      .flatMap((i) => (Array.isArray(i?.suppliesUsed) ? i.suppliesUsed : []))
-      .reduce(
-        (s, su) =>
-          s + toNumber(su?.unitCost ?? su?.unitPrice) * toNumber(su?.quantity),
-        0
-      );
-
-    // Ganancia = precio cliente directo menos costo de insumos (sin IVA)
-    const profit = totalAmount - suppliesCost;
-
-    return {
-        costOfSupplies: suppliesCost,
-        workProfit: profit
-    };
-  }, [totalAmount, items]);
+  // La misma utilidad que caja y reportes (D25): ingreso sin IVA − insumos − comisión de los pagos registrados.
+  const { cost: costOfSupplies, profit: workProfit } = useMemo(
+    () => serviceMetrics({ totalCost: totalAmount, serviceItems: items ?? [], payments: watchedPayments ?? [] }),
+    [totalAmount, items, watchedPayments]
+  );
 
   const payments = (watchedPayments ?? []).filter((p) => toNumber(p?.amount) !== 0);
   const totalPaid = payments.reduce((sum, p) => sum + toNumber(p.amount), 0);
@@ -91,17 +80,21 @@ export function ServiceSummary() {
             <span className="text-primary">{formatCurrency(totalAmount)}</span>
           </div>
 
-          <Separator className="my-2" />
+          {showProfit && (
+            <>
+              <Separator className="my-2" />
 
-          <div className="flex justify-between items-center">
-            <span className="text-muted-foreground">Costo Insumos:</span>
-            <span className="font-medium text-red-600">-{formatCurrency(costOfSupplies)}</span>
-          </div>
+              <div className="flex justify-between items-center">
+                <span className="text-muted-foreground">Costo Insumos:</span>
+                <span className="font-medium text-red-600">-{formatCurrency(costOfSupplies)}</span>
+              </div>
 
-          <div className="flex justify-between items-center">
-            <span className="font-semibold text-green-700">Ganancia:</span>
-            <span className="font-medium text-green-600">{formatCurrency(workProfit)}</span>
-          </div>
+              <div className="flex justify-between items-center">
+                <span className="font-semibold text-green-700">Utilidad (sin IVA):</span>
+                <span className="font-medium text-green-600">{formatCurrency(workProfit)}</span>
+              </div>
+            </>
+          )}
         </div>
       </CardContent>
     </Card>

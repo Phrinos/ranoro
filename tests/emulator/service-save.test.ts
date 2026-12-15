@@ -359,7 +359,11 @@ describe.skipIf(!emulatorTestsEnabled)('saveService contra el emulador', () => {
     const id2 = `${RUN}-cobro`;
     const toCharge = new Editor(null, draft(id2, { status: 'En Taller', vehicleId: ghost }));
     const saved = await toCharge.save('explicit');
-    await svc.completeService(saved.record, { payments: [{ method: 'Efectivo', amount: 4000 }] });
+    await svc.completeService({
+      serviceId: saved.record.id,
+      payments: [{ method: 'Efectivo', amount: 4000 }],
+      actor: { id: 'emu-superadmin', name: 'Superadmin Emu' },
+    });
     expect((await getMain(id2)).status).toBe('Entregado');
     const movements = await admin.collection('cashDrawerTransactions').where('relatedId', '==', id2).get();
     expect(movements.size).toBe(1);

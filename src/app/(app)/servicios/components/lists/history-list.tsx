@@ -28,8 +28,12 @@ import {
   Loader2,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { formatCurrency, cn } from "@/lib/utils";
-import { calcEffectiveProfit, calcSuppliesCostFromItems } from "@/lib/money-helpers";
+import { cn } from "@/lib/utils";
+import { serviceMetrics } from "@/lib/finance-metrics";
+import { toNumber } from "@/lib/money";
+import { displayServiceFolio } from "@/lib/service-folio";
+import { serviceAbilities } from "@/lib/service-permissions";
+import { usePermissions } from "@/hooks/usePermissions";
 import { exportToCsv } from "@/lib/services/export.service";
 import { HistorySummary } from "../shared/history-summary";
 import type { ServiceRecord, Vehicle, User } from "@/types";
@@ -40,23 +44,25 @@ import {
   startOfMonth,
   endOfMonth,
   startOfWeek,
-  endOfWeek,
   subMonths,
   startOfDay,
   endOfDay,
   addDays,
 } from "date-fns";
 import { es } from "date-fns/locale";
-import { parseDate } from "@/lib/forms";
 import { serviceService } from "@/lib/services";
 
 const MIN_SEARCH_LENGTH = 2;
 
-const toNumber = (v: unknown) => {
-  if (typeof v === "number" && !Number.isNaN(v)) return v;
-  const n = parseFloat(String(v ?? 0));
-  return Number.isFinite(n) ? n : 0;
-};
+/** Entregada sin cobrar completo: lo pagado sin contar Crédito no llega al total (SRV-23). */
+function isUncollected(s: ServiceRecord): boolean {
+  if (s.status !== "Entregado") return false;
+  const collected = (s.payments ?? []).reduce(
+    (sum, p) => (p.method === "Crédito" ? sum : sum + toNumber(p.amount)),
+    0
+  );
+  return collected < serviceMetrics(s).revenue - 0.01;
+}
 
 type QuickFilter = "sin-tecnico" | "sin-cobrar" | "sin-insumos" | "cancelados";
 
@@ -85,7 +91,6 @@ interface HistoryListProps {
   currentUser: User | null;
   onView: (service: ServiceRecord) => void;
   onShowTicket: (service: ServiceRecord) => void;
-  onDelete: (id: string) => Promise<void>;
 }
 
 export function HistoryList({
@@ -94,14 +99,15 @@ export function HistoryList({
   currentUser,
   onView,
   onShowTicket,
-  onDelete,
 }: HistoryListProps) {
   const router = useRouter();
   const { toast } = useToast();
+  const showProfit = serviceAbilities(usePermissions(), currentUser?.role).viewProfits;
   const [activeQuickFilters, setActiveQuickFilters] = useState<Set<QuickFilter>>(new Set());
   const [remoteServices, setRemoteServices] = useState<ServiceRecord[]>([]);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
-  const [dateField, setDateField] = useState<'serviceDate' | 'deliveryDateTime'>('serviceDate');
+  // Por fecha de entrega: así cuadra con Finanzas y con el día real del cobro (SRV-22).
+  const [dateField, setDateField] = useState<'serviceDate' | 'deliveryDateTime'>('deliveryDateTime');
 
   // Default: Monday to Saturday of current week
   const initialRange = useMemo(() => getCurrentWeekRange(), []);
@@ -147,11 +153,7 @@ export function HistoryList({
     return tm.fullFilteredData.filter((s) => {
       for (const f of activeQuickFilters) {
         if (f === "sin-tecnico" && (s.technicianId || s.technicianName)) return false;
-        if (f === "sin-cobrar") {
-          const hasPay = Array.isArray(s.payments) && s.payments.length > 0;
-          const hasTotal = toNumber(s.totalCost) > 0;
-          if (hasPay || hasTotal) return false;
-        }
+        if (f === "sin-cobrar" && !isUncollected(s)) return false;
         if (f === "sin-insumos") {
           const hasIns = s.serviceItems?.some(
             (i) => Array.isArray(i.suppliesUsed) && i.suppliesUsed.length > 0
@@ -202,12 +204,12 @@ export function HistoryList({
     }
     const rows = dataToExport.map((s) => {
       const v = vehicles.find((veh) => veh.id === s.vehicleId);
-      const totalCost = toNumber(s.totalCost || (s as any).total || 0);
+      const m = serviceMetrics(s);
       const payMethod = s.payments?.length
         ? Array.from(new Set(s.payments.map((p) => p.method))).join(" / ")
-        : (s as any).paymentMethod || "N/A";
+        : s.paymentMethod || "N/A";
       return {
-        folio: s.folio || s.id.slice(-6),
+        folio: displayServiceFolio(s),
         fecha: s.deliveryDateTime
           ? formatFns(new Date(s.deliveryDateTime), "dd/MM/yyyy HH:mm", { locale: es })
           : "",
@@ -217,10 +219,10 @@ export function HistoryList({
         placas: v?.licensePlate || "N/A",
         trabajos: s.serviceItems.map((i) => i.name).join("; "),
         metodo_pago: payMethod,
-        total_cliente: totalCost,
-        costo_insumos: calcSuppliesCostFromItems(s.serviceItems),
-        comision_banco: toNumber(s.cardCommission),
-        ganancia_real: calcEffectiveProfit(s),
+        total_cliente: m.revenue,
+        costo_insumos: m.cost,
+        comision_banco: m.commission,
+        utilidad_sin_iva: m.profit,
         asesor: s.serviceAdvisorName || "N/A",
         tecnico: s.technicianName || "N/A",
         estatus: s.status,
@@ -239,9 +241,13 @@ export function HistoryList({
         { key: "trabajos", label: "Trabajos" },
         { key: "metodo_pago", label: "Método de Pago" },
         { key: "total_cliente", label: "Total Cobrado" },
-        { key: "costo_insumos", label: "Costo Insumos" },
-        { key: "comision_banco", label: "Comisión Bancaria" },
-        { key: "ganancia_real", label: "Ganancia Real" },
+        ...(showProfit
+          ? [
+              { key: "costo_insumos", label: "Costo Insumos" },
+              { key: "comision_banco", label: "Comisión Bancaria" },
+              { key: "utilidad_sin_iva", label: "Utilidad (sin IVA)" },
+            ]
+          : []),
         { key: "asesor", label: "Asesor" },
         { key: "tecnico", label: "Técnico" },
         { key: "estatus", label: "Estatus" },
@@ -263,7 +269,7 @@ export function HistoryList({
   return (
     <div className="space-y-4">
       {/* Summary Cards — always reflect the full filtered + quick-filtered data */}
-      <HistorySummary filteredServices={quickFilteredData} />
+      <HistorySummary filteredServices={quickFilteredData} showProfit={showProfit} />
 
       {/* ═══ LINE 1: Date range picker, date field selector, preset buttons, export button ═══ */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2">

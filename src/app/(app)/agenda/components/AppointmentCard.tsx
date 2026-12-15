@@ -81,11 +81,15 @@ export function AppointmentCard({
   const config = STATUS_CONFIG[appointment.status] ?? STATUS_CONFIG["Pendiente"];
   const StatusIcon = config.icon;
   const isCancelled = appointment.status === "Cancelada";
-  const hasQuote = !!appointment.relatedQuoteId;
   const isTemporal = appointment.vehicleId === "temporal";
+  // La orden que nació de esta cita se abre (AUTH-05); si la cita trae cotización, se trabaja sobre ella.
+  const linkedId = appointment.relatedServiceId || appointment.relatedQuoteId;
   const startHref = isTemporal
     ? `/vehiculos`
-    : `/servicios/nuevo?vehicleId=${appointment.vehicleId}&appointmentId=${appointment.id}`;
+    : linkedId
+      ? `/servicios/${encodeURIComponent(linkedId)}`
+      : `/servicios/nuevo?vehicleId=${encodeURIComponent(appointment.vehicleId)}&appointmentId=${encodeURIComponent(appointment.id)}`;
+  const startLabel = isTemporal ? "Crear Auto" : appointment.relatedServiceId ? "Ver orden" : "Iniciar";
 
   return (
     <Card
@@ -147,7 +151,7 @@ export function AppointmentCard({
             {["Pendiente", "Confirmada"].includes(appointment.status) && (
               <Link href={startHref}>
                 <Button variant="default" size="sm" className="h-7 px-2.5 text-[10px] uppercase font-bold tracking-wider mr-1 shadow-md bg-slate-800 hover:bg-slate-700 text-white">
-                  {isTemporal ? "Crear Auto" : "Iniciar"}
+                  {startLabel}
                 </Button>
               </Link>
             )}

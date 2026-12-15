@@ -10,6 +10,7 @@ import { cn, formatCurrency, formatNumber, normalizeDataUrl } from "@/lib/utils"
 import { parseDate } from '@/lib/forms';
 import Image from 'next/image';
 import { IVA_RATE } from '@/lib/money';
+import { displayServiceFolio } from '@/lib/service-folio';
 import { toTicketSettings, type TicketSettings } from '@/lib/workshop/config';
 import { useWorkshopConfig } from '@/lib/workshop/use-workshop-config';
 
@@ -42,7 +43,7 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
     } = settings;
 
     const operation = sale || service;
-    const operationId = sale?.id || service?.folio || service?.id;
+    const operationId = sale ? sale.id : displayServiceFolio(service);
 
     const operationDate = useMemo(() => {
       if (sale) return parseDate(sale.saleDate);

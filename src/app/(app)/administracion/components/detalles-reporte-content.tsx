@@ -33,6 +33,7 @@ import {
 import { canRunAction, linkedDocumentHref, movementActionFor, runMovementAction, type MovementAction } from "../lib/movement-actions";
 import { ReasonDialog } from "./dialogs/reason-dialog";
 import { DataStatus } from "./data-status";
+import { displayServiceFolio } from "@/lib/service-folio";
 
 export interface PickerRange {
   from: Date | undefined;
@@ -98,7 +99,7 @@ function ServicioDetail({ row, costs }: { row: MovementRow; costs: CostLookup })
   return (
     <div className="space-y-4">
       <div className="divide-y">
-        <DetailField label="Folio" value={`#${text(s.folio) || row.id.slice(0, 8)}`} />
+        <DetailField label="Folio" value={`#${displayServiceFolio({ ...s, id: row.id })}`} />
         <DetailField label="Vehículo" value={text(s.vehiclePlate) || text(s.vehicleIdentifier) || "—"} />
         {text(s.technicianName) && <DetailField label="Técnico" value={text(s.technicianName)} />}
         {text(s.serviceAdvisorName) && <DetailField label="Asesor" value={text(s.serviceAdvisorName)} />}

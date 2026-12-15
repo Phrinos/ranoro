@@ -2,7 +2,7 @@
 // src/app/(app)/servicios/components/PaymentDetailsDialog.tsx
 "use client";
 
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { PaymentSection } from "./PaymentSection";
@@ -14,13 +14,13 @@ import { useToast } from "@/hooks/use-toast";
 import { MileageServiceCard as NextServiceInfoCard } from '@/app/(app)/servicios/components/cards/mileage-service-card';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { parseISO } from 'date-fns';
-import { z } from 'zod';
 
 interface PaymentDetailsDialogProps {
   open: boolean;
   onOpenChange: (isOpen: boolean) => void;
   record: ServiceRecord | SaleReceipt | null;
-  onConfirm: (recordId: string, values: PaymentDetailsFormValues) => void;
+  /** Se espera a que termine: el botón queda deshabilitado mientras tanto y un segundo clic no vuelve a cobrar (FIN-V01). */
+  onConfirm: (recordId: string, values: PaymentDetailsFormValues) => Promise<void>;
   recordType: 'service' | 'sale';
   isCompletionFlow?: boolean;
 }
@@ -66,6 +66,8 @@ export function PaymentDetailsDialog({
   });
 
   const { handleSubmit, formState: { isSubmitting }, reset } = methods;
+  // isSubmitting llega en el siguiente render: un doble clic rápido entraría dos veces sin este candado.
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     if (open && record) {
@@ -101,7 +103,8 @@ export function PaymentDetailsDialog({
     }
   }, [record, totalAmount, open, reset]);
 
-  const processSubmit = (values: PaymentDetailsFormValues) => {
+  const processSubmit = async (values: PaymentDetailsFormValues) => {
+    if (submittingRef.current) return;
     const normalized = {
       ...values,
       payments: (values.payments || []).map(p => ({
@@ -120,14 +123,20 @@ export function PaymentDetailsDialog({
       return;
     }
 
-    if (record) onConfirm((record as any).id, normalized);
+    if (!record) return;
+    submittingRef.current = true;
+    try {
+      await onConfirm((record as any).id, normalized);
+    } finally {
+      submittingRef.current = false;
+    }
   };
 
   if (!record) return null;
   const vehicle = 'vehicle' in record ? (record as ServiceRecord).vehicle : null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next && submittingRef.current) return; onOpenChange(next); }}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Completar y Cobrar {recordType === 'service' ? 'Servicio' : 'Venta'}</DialogTitle>

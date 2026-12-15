@@ -338,6 +338,58 @@ export interface ServiceWritePlan {
   conflicts: PlannedField[];
   /** Campos de intención cambiados que el autoguardado no escribe (esperan un guardado explícito). */
   deferred: IntentField[];
+  /** La orden ya está entregada o cancelada: estos cambios no se escribieron y el editor trae lo guardado. */
+  locked?: PlannedField[];
+}
+
+// ── Estados ───────────────────────────────────────────────────────────────────
+
+/** Estados que se eligen en el editor. D27 retiró «Proveedor Externo»; las órdenes que lo tengan lo conservan. */
+export const EDITABLE_STATUSES = ['Cotizacion', 'Agendado', 'En Taller'] as const;
+
+/** Solo se llega con «Entregar y Cobrar» (completeService) o «Cancelar orden» (cancelService), nunca guardando (SRV-05). */
+export const isFinalStatus = (status: unknown): boolean => status === 'Entregado' || status === 'Cancelado';
+
+/** En una orden entregada o cancelada su dinero y su stock ya se movieron: estos campos no se reescriben (SRV-V03). */
+export const FINAL_LOCKED_FIELDS = ['serviceItems', 'totalCost', 'status'] as const;
+
+export class ServiceStateError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ServiceStateError';
+  }
+}
+
+/**
+ * Estados finales protegidos (muta `plan`). Si la orden ya está entregada o cancelada en el servidor, los trabajos, el
+ * total y el estado que traiga el formulario no se escriben y se traen los guardados, aunque el editor se haya abierto
+ * antes del cobro (`locked`). Si no, el guardado no puede llevarla a un estado final ni a uno retirado: eso lanza.
+ */
+export function protectFinalState(plan: ServiceWritePlan, remoteRaw: Record<string, unknown> | null): ServiceWritePlan {
+  if (remoteRaw && isFinalStatus(remoteRaw.status)) {
+    const locked: PlannedField[] = [];
+    for (const f of FINAL_LOCKED_FIELDS) {
+      const touched = plan.writes[f] !== undefined || plan.conflicts.includes(f);
+      if (!touched) continue;
+      delete plan.writes[f];
+      plan.conflicts = plan.conflicts.filter((c) => c !== f);
+      if (!plan.pulls.includes(f)) plan.pulls.push(f);
+      locked.push(f);
+    }
+    if (locked.length) plan.locked = locked;
+    return plan;
+  }
+  const next = plan.writes.status;
+  if (next !== undefined && !(EDITABLE_STATUSES as readonly unknown[]).includes(next)) {
+    throw new ServiceStateError(
+      next === 'Entregado'
+        ? 'Para entregar la orden usa «Entregar y Cobrar».'
+        : next === 'Cancelado'
+          ? 'Para cancelar la orden usa «Cancelar orden»: pide el motivo.'
+          : `El estado «${String(next)}» ya no se usa.`
+    );
+  }
+  return plan;
 }
 
 /**

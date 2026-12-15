@@ -8,10 +8,12 @@ import type { ServiceRecord, Vehicle, User } from "@/types";
 import { ServiceListCard } from "../cards/service-list-card";
 import { DailyEarnings } from "../shared/daily-earnings";
 import { serviceService } from "@/lib/services";
-import { startOfDay, endOfDay, isWithinInterval, isValid, compareAsc, compareDesc } from "date-fns";
+import { startOfDay, endOfDay, isWithinInterval, isValid, compareDesc } from "date-fns";
 import { toZonedTime } from "date-fns-tz";
 import { parseDate } from "@/lib/forms";
 import { Loader2 } from "lucide-react";
+import { usePermissions } from "@/hooks/usePermissions";
+import { serviceAbilities } from "@/lib/service-permissions";
 
 const TZ = "America/Mexico_City";
 
@@ -21,7 +23,6 @@ interface ActiveServicesListProps {
   currentUser: User | null;
   onView: (service: ServiceRecord) => void;
   onShowTicket: (service: ServiceRecord) => void;
-  onComplete: (service: ServiceRecord) => void;
 }
 
 const STATUS_ORDER: Record<string, number> = {
@@ -45,9 +46,9 @@ export function ActiveServicesList({
   currentUser,
   onView,
   onShowTicket,
-  onComplete,
 }: ActiveServicesListProps) {
   const router = useRouter();
+  const showProfit = serviceAbilities(usePermissions(), currentUser?.role).viewProfits;
   const [activeData, setActiveData] = useState<ServiceRecord[]>([]);
   const [todayDelivered, setTodayDelivered] = useState<ServiceRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -134,7 +135,7 @@ export function ActiveServicesList({
 
   return (
     <>
-      <DailyEarnings services={allServices} />
+      <DailyEarnings services={allServices} showProfit={showProfit} />
       <Card>
         <CardHeader>
           <CardTitle>Servicios Activos del Día</CardTitle>

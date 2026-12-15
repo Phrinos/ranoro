@@ -6,14 +6,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Wrench, DollarSign, TrendingUp, Wallet, CreditCard, Landmark } from "lucide-react";
 import { formatCurrency, getPaymentMethodVariant } from "@/lib/utils";
-import { calcEffectiveProfit } from "@/lib/money-helpers";
+import { serviceMetrics } from "@/lib/finance-metrics";
+import { toNumber } from "@/lib/money";
 import type { ServiceRecord, PaymentMethod } from "@/types";
-
-const toNumber = (v: unknown): number => {
-  if (typeof v === "number" && !Number.isNaN(v)) return v;
-  const n = parseFloat(String(v ?? 0));
-  return Number.isFinite(n) ? n : 0;
-};
 
 const PAYMENT_ICONS: Partial<Record<PaymentMethod, React.ElementType>> = {
   Efectivo: Wallet,
@@ -26,26 +21,25 @@ const PAYMENT_ICONS: Partial<Record<PaymentMethod, React.ElementType>> = {
 
 interface HistorySummaryProps {
   filteredServices: ServiceRecord[];
+  /** services:view_profits: sin él no se muestra la utilidad. */
+  showProfit: boolean;
 }
 
-export function HistorySummary({ filteredServices }: HistorySummaryProps) {
+/** Ingreso y utilidad con la misma fuente que Finanzas y el resumen diario (serviceMetrics, SRV-22). */
+export function HistorySummary({ filteredServices, showProfit }: HistorySummaryProps) {
   const stats = useMemo(() => {
     const delivered = filteredServices.filter((s) => s.status === "Entregado");
     const count = delivered.length;
 
-    const getRevenue = (s: ServiceRecord) => {
-      if (Array.isArray(s.payments) && s.payments.length > 0) {
-        return s.payments.reduce((sum, p) => sum + toNumber(p.amount), 0);
-      }
-      return toNumber((s as any).totalCost ?? 0);
-    };
-
     let totalRevenue = 0;
+    let totalProfit = 0;
     const byMethod = new Map<PaymentMethod, { count: number; total: number }>();
 
     delivered.forEach((s) => {
-      const rev = getRevenue(s);
+      const m = serviceMetrics(s);
+      const rev = m.revenue;
       totalRevenue += rev;
+      totalProfit += m.profit;
 
       if (s.payments && s.payments.length > 0) {
         s.payments.forEach((p) => {
@@ -60,7 +54,6 @@ export function HistorySummary({ filteredServices }: HistorySummaryProps) {
       }
     });
 
-    const totalProfit = delivered.reduce((sum, s) => sum + calcEffectiveProfit(s), 0);
     return { count, totalRevenue, totalProfit, byMethod };
   }, [filteredServices]);
 
@@ -83,10 +76,12 @@ export function HistorySummary({ filteredServices }: HistorySummaryProps) {
         </CardHeader>
         <CardContent>
           <div className="text-2xl font-bold">{formatCurrency(stats.totalRevenue)}</div>
-          <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
-            <TrendingUp className="h-3 w-3 text-green-500" />
-            Ganancia: {formatCurrency(stats.totalProfit)}
-          </p>
+          {showProfit && (
+            <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
+              <TrendingUp className="h-3 w-3 text-green-500" />
+              Utilidad (sin IVA): {formatCurrency(stats.totalProfit)}
+            </p>
+          )}
         </CardContent>
       </Card>
 

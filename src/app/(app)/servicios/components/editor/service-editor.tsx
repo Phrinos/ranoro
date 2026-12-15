@@ -55,10 +55,19 @@ export interface ServiceEditorProps {
   serviceTypes: ServiceTypeRecord[];
   categories: InventoryCategory[];
   suppliers: Supplier[];
-  serviceHistory: ServiceRecord[];
   onSave: (values: ServiceFormValues) => Promise<ServiceRecord | void>;
+  /** «Entregar y Cobrar»; sin él (rol sin permiso de cobro) no se muestra. */
   onComplete?: () => void;
-  onCancel: () => void;
+  /** Abre «Cancelar orden»; sin él no se muestra. */
+  onCancel?: () => void;
+  /** Vehículo que trae la cita al crear la orden desde la Agenda. */
+  presetVehicleId?: string;
+  /** El Técnico no cambia el estado. */
+  canChangeStatus?: boolean;
+  /** Orden entregada o cancelada: sus trabajos ya no se editan (su stock y su caja ya se movieron). */
+  lockItems?: boolean;
+  /** services:view_profits */
+  showProfit?: boolean;
   onValidationErrors: (errors: FieldErrors<ServiceFormValues>) => void;
   onOpenNewVehicleDialog: (vehicle?: Partial<Vehicle> | null) => void;
   onNewInventoryItemCreated: (values: InventoryItemFormValues) => Promise<InventoryItem>;
@@ -84,10 +93,13 @@ export function ServiceEditor({
   serviceTypes,
   categories,
   suppliers,
-  serviceHistory,
   onSave,
   onComplete,
   onCancel,
+  presetVehicleId,
+  canChangeStatus = true,
+  lockItems = false,
+  showProfit = false,
   onValidationErrors,
   onOpenNewVehicleDialog,
   onNewInventoryItemCreated,
@@ -183,9 +195,8 @@ export function ServiceEditor({
                 <div className="w-full">
                   <VehicleInfoCard
                     vehicles={vehicles}
-                    serviceHistory={serviceHistory}
                     onEditVehicle={(v) => onOpenNewVehicleDialog(v)}
-                    initialVehicleId={initialData?.vehicleId}
+                    initialVehicleId={presetVehicleId ?? initialData?.vehicleId}
                   />
                 </div>
               </div>
@@ -214,6 +225,7 @@ export function ServiceEditor({
               onCancel={onCancel}
               isSubmitting={isBusy}
               isReadOnly={isReadOnly}
+              canChangeStatus={canChangeStatus}
               autosaveStatus={autosaveStatus}
               lastSavedAt={lastSavedAt}
               hasUnsavedChanges={hasUnsavedChanges}
@@ -335,11 +347,11 @@ export function ServiceEditor({
                     onNewInventoryItemCreated={onNewInventoryItemCreated}
                     categories={categories}
                     suppliers={suppliers}
-                    isReadOnly={isReadOnly}
+                    isReadOnly={isReadOnly || lockItems}
                   />
                 </div>
                 <div className="xl:col-span-4 sticky top-48 space-y-4">
-                  <PaymentSummary />
+                  <PaymentSummary showProfit={showProfit} />
 
                   {!!initialData?.id &&
                     onComplete &&
@@ -349,17 +361,19 @@ export function ServiceEditor({
                       <Button
                         type="button"
                         onClick={() => onComplete?.()}
-                        disabled={isBusy || totalCost <= 0 || watch("status") === "Cotizacion"}
+                        disabled={isBusy || !(serviceItems?.length) || watch("status") === "Cotizacion"}
                         className="w-full bg-blue-600 hover:bg-blue-700 shadow-md h-12 text-base font-semibold"
                         title={
                           watch("status") === "Cotizacion"
                             ? "No puedes entregar un servicio en estado Cotización."
-                            : totalCost <= 0
-                              ? "Agrega al menos un trabajo con importe > $0 para cobrar."
-                              : "Entregar y cobrar este servicio"
+                            : !(serviceItems?.length)
+                              ? "Agrega al menos un trabajo para entregar."
+                              : totalCost <= 0
+                                ? "Entregar sin cobro: el total es $0 (garantía)."
+                                : "Entregar y cobrar este servicio"
                         }
                       >
-                        <DollarSign className="mr-2 h-5 w-5" /> Entregar y Cobrar
+                        <DollarSign className="mr-2 h-5 w-5" /> {totalCost > 0 ? "Entregar y Cobrar" : "Entregar"}
                       </Button>
                     )}
                 </div>

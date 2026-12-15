@@ -20,6 +20,9 @@ import { capitalizeWords, formatCurrency, cn } from "@/lib/utils";
 import type { ItemFormValues as InventoryItemFormValues } from "../../punto-de-venta/components/dialogs/item-dialog";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { usePermissions } from "@/hooks/usePermissions";
+import { useAuthContext } from "@/lib/contexts/auth-context";
+import { serviceAbilities } from "@/lib/service-permissions";
+import { round2, splitIva } from "@/lib/money";
 import { ServiceSuppliesArray } from "./ServiceSuppliesArray";
 import { Separator } from "@/components/ui/separator";
 
@@ -109,7 +112,9 @@ export function ServiceItemCard({
 }: ServiceItemCardProps) {
   const { control, formState: { errors } } = useFormContext<ServiceFormValues>();
   const permissions = usePermissions();
+  const { currentUser } = useAuthContext();
   const canViewCosts = permissions.has("inventory:view_costs");
+  const canViewProfit = serviceAbilities(permissions, currentUser?.role).viewProfits;
 
   const sellingPrice = useWatch({ control, name: `serviceItems.${serviceIndex}.sellingPrice` });
   const serviceTypeStr = useWatch({ control, name: `serviceItems.${serviceIndex}.name` });
@@ -124,8 +129,8 @@ export function ServiceItemCard({
       const qty = toNumber((s as any)?.quantity);
       return sum + unit * qty;
     }, 0);
-    // Ganancia = precio cliente minus costo insumos (sin IVA)
-    return { totalCostOfSupplies: suppliesCost, profit: price - suppliesCost };
+    // Utilidad sin IVA (D25), igual que serviceMetrics: precio sin IVA − insumos.
+    return { totalCostOfSupplies: suppliesCost, profit: round2(splitIva(price).net - suppliesCost) };
   }, [sellingPrice, suppliesUsed]);
 
   const serviceItemErrors = errors.serviceItems?.[serviceIndex];
@@ -311,10 +316,12 @@ export function ServiceItemCard({
             <span className="font-medium text-red-600">-{formatCurrency(totalCostOfSupplies)}</span>
           </div>
         )}
-        <div className="flex justify-between items-center text-base pt-1 border-t">
-          <span className="font-semibold text-green-700">Ganancia:</span>
-          <span className="font-bold text-lg text-green-600">{formatCurrency(profit)}</span>
-        </div>
+        {canViewProfit && (
+          <div className="flex justify-between items-center text-base pt-1 border-t">
+            <span className="font-semibold text-green-700">Utilidad (sin IVA):</span>
+            <span className="font-bold text-lg text-green-600">{formatCurrency(profit)}</span>
+          </div>
+        )}
       </div>
         </div>
       )}

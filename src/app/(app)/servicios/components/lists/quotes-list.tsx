@@ -17,10 +17,9 @@ interface QuotesListProps {
   personnel: User[];
   currentUser: User | null;
   onView: (service: ServiceRecord) => void;
-  onDelete: (id: string) => Promise<void>;
 }
 
-export function QuotesList({ vehicles, personnel, currentUser, onView, onDelete }: QuotesListProps) {
+export function QuotesList({ vehicles, personnel, currentUser, onView }: QuotesListProps) {
   const router = useRouter();
   const [allActive, setAllActive] = useState<ServiceRecord[]>([]);
 

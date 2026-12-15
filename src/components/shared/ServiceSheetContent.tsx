@@ -52,6 +52,7 @@ import {
 } from "@/components/ui/tabs";
 import { toWaMe } from "@/lib/constants/business";
 import { IVA_RATE } from "@/lib/money";
+import { displayServiceFolio } from "@/lib/service-folio";
 import { workshopMapsUrl, type WorkshopConfig } from "@/lib/workshop/config";
 import { useWorkshopConfig } from "@/lib/workshop/use-workshop-config";
 
@@ -115,7 +116,7 @@ const SheetHeader = React.memo(
         <div className="text-left sm:text-right bg-white px-4 py-2 rounded-xl shadow-xs border border-slate-100 flex flex-col items-start sm:items-end">
           <p className="text-xs uppercase tracking-widest text-slate-400 font-bold mb-0.5">Orden de Servicio</p>
           <p className="font-black text-xl text-slate-800 leading-none">
-            {service.folio || service.id?.slice(-8).toUpperCase()}
+            {displayServiceFolio(service)}
           </p>
           <p className="text-xs text-slate-500 mt-1.5 font-medium">
             {formattedCreationDate}

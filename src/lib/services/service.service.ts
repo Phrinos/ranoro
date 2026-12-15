@@ -5,19 +5,19 @@ import {
   onSnapshot,
   doc,
   getDoc,
-  writeBatch,
   query,
   where,
   getDocs,
   orderBy,
   serverTimestamp,
-  type WriteBatch,
+  writeBatch,
   increment,
   runTransaction,
   deleteField,
+  type DocumentReference,
 } from 'firebase/firestore';
 import { db } from '../firebaseClient';
-import type { ServiceRecord, Vehicle, User } from '@/types';
+import type { Payment, ServiceRecord, User } from '@/types';
 import { cleanObjectForFirestore } from '../forms';
 import {
   DERIVED_FIELDS,
@@ -25,6 +25,7 @@ import {
   clearedFields,
   omitEmpty,
   planServiceWrite,
+  protectFinalState,
   recordToPayload,
   sameValue,
   toDateValue,
@@ -35,11 +36,14 @@ import {
   type ServiceWritePlan,
 } from '../service-record';
 import { inventoryService } from './inventory.service';
-import { adminService } from './admin.service';
+import { adminService, logAudit } from './admin.service';
 import { nanoid } from 'nanoid';
-import { getCardCommissionRate } from '../money-helpers';
 import { generateTicketId } from '../utils';
-import { deliveryDatePatch } from '../service-delivery-date';
+import { deliveryDatePatch, isMissingDeliveryDate } from '../service-delivery-date';
+import { classifyCashTx, commissionRate, isOfferedPaymentMethod, paymentsCommission, type CashOrigin } from '../finance-metrics';
+import { buildReversalData, reversalDocId, type CashActor } from '../finance-reversal';
+import { formatMXN, round2 } from '../money';
+import { displayServiceFolio } from '../service-folio';
 
 const toNumber = (v: any): number =>
   typeof v === 'number'
@@ -48,9 +52,10 @@ const toNumber = (v: any): number =>
       ? (Number(v.replace(/[^\d.-]/g, '')) || 0)
       : 0;
 
+// `totalCost` primero: es el que guarda el editor (Σ partidas) y el que se cobra. El `total` legacy solo si falta (SRV-25).
 const pickTotal = (o: any): number => {
   if (!o) return 0;
-  const candidates = [o.total, o.totalCost, o.Total, o.serviceTotal];
+  const candidates = [o.totalCost, o.total, o.Total, o.serviceTotal];
   for (const c of candidates) {
     const n = toNumber(c);
     if (n > 0) return n;
@@ -160,14 +165,6 @@ function buildPublicData(svc: any) {
   });
 }
 
-const onServicesUpdate = (callback: (services: ServiceRecord[]) => void): (() => void) => {
-  if (!db) return () => {};
-  const q = query(collection(db, 'serviceRecords'), orderBy('serviceDate', 'desc'));
-  return onSnapshot(q, (snapshot) => {
-    callback(snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as ServiceRecord)));
-  });
-};
-
 const onActiveServicesUpdate = (callback: (services: ServiceRecord[]) => void): (() => void) => {
   if (!db) return () => {};
   // Recovers only the active states to prevent fetching thousands of historical records.
@@ -200,12 +197,6 @@ const onHistoricalServicesUpdate = (
     const data = snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as ServiceRecord));
     callback(data.filter(s => s.status === 'Entregado' || s.status === 'Cancelado'));
   });
-};
-
-const onServicesUpdatePromise = async (): Promise<ServiceRecord[]> => {
-  if (!db) return [];
-  const snapshot = await getDocs(query(collection(db, 'serviceRecords')));
-  return snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as ServiceRecord));
 };
 
 const onServicesForVehicleUpdate = (
@@ -264,7 +255,9 @@ const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v
  * otro usuario. Lo que ambos cambiaron distinto (`plan.conflicts`) no se escribe; el resto sí, y el editor le pregunta
  * al usuario qué versión queda. Nunca escribe pagos ni folio; estado y cita solo en el guardado explícito; `publicId`
  * y `createdAt` solo al crear. En una orden sin entregar, el total queda igual a la suma de las partidas
- * (`totalCostCorrection`): es el que cobra «Entregar y Cobrar».
+ * (`totalCostCorrection`): es el que cobra «Entregar y Cobrar». Estados finales protegidos (`protectFinalState`, Corte
+ * 6): nunca lleva una orden a Entregado ni a Cancelado, y en una ya entregada o cancelada no reescribe trabajos, total
+ * ni estado.
  */
 const saveService = async ({ values, base, mode }: SaveServiceInput): Promise<SaveServiceResult> => {
   if (!db) throw new Error('Database not initialized.');
@@ -277,7 +270,7 @@ const saveService = async ({ values, base, mode }: SaveServiceInput): Promise<Sa
     const snap = await tx.get(serviceRef);
     const remoteRaw = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     const remote = remoteRaw ? recordToPayload(remoteRaw) : null;
-    const plan = planServiceWrite({ base, local, remote, mode });
+    const plan = protectFinalState(planServiceWrite({ base, local, remote, mode }), remoteRaw);
     const correctedTotal = totalCostCorrection(remoteRaw, plan);
     if (correctedTotal !== undefined) plan.writes.totalCost = correctedTotal;
 
@@ -298,12 +291,18 @@ const saveService = async ({ values, base, mode }: SaveServiceInput): Promise<Sa
     const enriched = await denormalizeService(merged);
 
     const docWrite: Record<string, unknown> = { ...plan.writes };
-    if (created) Object.assign(docWrite, { id: serviceId, status: merged.status, createdAt: serverTimestamp() });
+    // folioPending: el folio RNR lo asigna el servidor después de crear (assignServiceFolioAction); la marca permite
+    // reintentarlo y distingue una orden nueva de una vieja sin folio, que no se toca (D27).
+    if (created) Object.assign(docWrite, { id: serviceId, status: merged.status, createdAt: serverTimestamp(), folioPending: true });
     if (remoteRaw?.publicId !== publicId) docWrite.publicId = publicId;
     const hasChanges = Object.keys(docWrite).length > 0;
     if (hasChanges) {
       for (const field of DERIVED_FIELDS) {
         if (enriched[field] !== undefined && !sameValue(enriched[field], remoteRaw?.[field])) docWrite[field] = enriched[field];
+      }
+      // Una «Entregado» sin fecha de entrega no existe para caja ni reportes: se completa al tocarla (acta 004).
+      if (enriched.status === 'Entregado' && isMissingDeliveryDate(remoteRaw?.deliveryDateTime) && typeof enriched.deliveryDateTime === 'string') {
+        docWrite.deliveryDateTime = enriched.deliveryDateTime;
       }
     }
 
@@ -335,7 +334,9 @@ const saveService = async ({ values, base, mode }: SaveServiceInput): Promise<Sa
     }
 
     const synced: Record<string, unknown> = { ...merged };
-    for (const field of DERIVED_FIELDS) if (docWrite[field] !== undefined) synced[field] = docWrite[field];
+    for (const field of [...DERIVED_FIELDS, 'deliveryDateTime', 'folioPending'] as const) {
+      if (docWrite[field] !== undefined) synced[field] = docWrite[field];
+    }
     return { plan, created, synced, base: baseAfterWrite({ base, remote, plan, synced }) };
   });
 
@@ -368,259 +369,359 @@ const updateService = async (id: string, data: Partial<ServiceRecord>) => {
   await batch.commit();
 };
 
-const completeService = async (service: ServiceRecord, paymentDetails: any, batch?: WriteBatch) => {
-  const manageBatch = !batch;
-  const workBatch = batch || writeBatch(db);
+// ── Cobro, cancelación y borrado (Corte 6) ────────────────────────────────────
+// Dinero de una orden: todo en una transacción que relee la orden, con ids fijos en caja para que un reintento o un
+// doble clic no dupliquen nada (FIN-V01) y con contra-asiento al cancelar (D25: un movimiento nunca se borra).
 
-  const serviceRef = doc(db, 'serviceRecords', service.id);
-  if (manageBatch) {
-    const currentSnap = await getDoc(serviceRef);
-    if (currentSnap.exists() && currentSnap.data()?.status === 'Entregado') {
-      return;
+export type ServiceOrderErrorCode =
+  | 'NOT_FOUND'
+  | 'NO_ACTOR'
+  | 'INVALID'
+  | 'ALREADY_DELIVERED'
+  | 'ALREADY_CHARGED'
+  | 'CANCELLED'
+  | 'NOT_DELIVERABLE'
+  | 'TOTAL_MISMATCH'
+  | 'INVOICED'
+  | 'NOT_DELETABLE';
+
+export class ServiceOrderError extends Error {
+  constructor(readonly code: ServiceOrderErrorCode, message: string) {
+    super(message);
+    this.name = 'ServiceOrderError';
+  }
+}
+
+function requireActor(actor: CashActor | null | undefined): CashActor {
+  if (!actor?.id) throw new ServiceOrderError('NO_ACTOR', 'No hay sesión activa.');
+  return { id: actor.id, name: actor.name ?? '' };
+}
+
+/** Ids fijos de los movimientos de caja de un cobro: el pago `i` y su comisión de terminal. */
+export const servicePaymentCashId = (serviceId: string, index: number) => `${serviceId}__pay_${index}`;
+export const serviceFeeCashId = (serviceId: string, index: number) => `${serviceId}__fee_${index}`;
+
+/** Insumos de inventario de las partidas, sumados por artículo (los repetidos no se pisan). */
+export function aggregateServiceSupplies(serviceItems: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!Array.isArray(serviceItems)) return out;
+  for (const item of serviceItems) {
+    const supplies = Array.isArray((item as { suppliesUsed?: unknown })?.suppliesUsed) ? (item as { suppliesUsed: unknown[] }).suppliesUsed : [];
+    for (const raw of supplies) {
+      const s = raw as { isService?: unknown; supplyId?: unknown; quantity?: unknown };
+      const qty = Number(s?.quantity);
+      if (s?.isService || !isNonEmptyString(s?.supplyId) || !(qty > 0)) continue;
+      out[s.supplyId] = (out[s.supplyId] ?? 0) + qty;
     }
   }
-  const publicServiceRef = doc(db, 'publicServices', (service as any).publicId || service.id);
+  return out;
+}
 
-  const suppliesToDiscount = (service.serviceItems || [])
-    .flatMap((item: any) => item.suppliesUsed || [])
-    .filter((supply: any) => !supply.isService && supply.supplyId && supply.quantity > 0);
+/** CFDI timbrado y no cancelado (BILL-04): la orden no se cancela hasta cancelar el CFDI. */
+export const hasActiveInvoice = (record: Record<string, unknown>): boolean =>
+  isNonEmptyString(record.invoiceId) && record.invoiceStatus !== 'canceled' && record.invoiceStatus !== 'cancelled';
 
-  // Optimización de concurrencia: Agrupamos por supplyId para que los suministros repetidos no se sobreescriban en el batch.
-  const aggregatedSupplies = suppliesToDiscount.reduce((acc: Record<string, number>, supply: any) => {
-    acc[supply.supplyId] = (acc[supply.supplyId] || 0) + supply.quantity;
-    return acc;
-  }, {});
+export interface CompleteServiceInput {
+  serviceId: string;
+  payments: ReadonlyArray<{ method?: unknown; amount?: unknown; folio?: unknown }>;
+  nextServiceInfo?: unknown;
+  actor: CashActor | null;
+}
 
-  for (const [supplyId, quantity] of Object.entries(aggregatedSupplies)) {
-    const itemRef = doc(db, 'inventoryItems', supplyId);
-    workBatch.update(itemRef, { stock: increment(-quantity) });
+export interface CompleteServiceResult {
+  /** La orden como quedó (para el ticket y el enlace). */
+  record: ServiceRecord;
+  deliveryDateTime: string;
+}
+
+function normalizePayments(raw: CompleteServiceInput['payments'], date: string): Payment[] {
+  const out: Payment[] = [];
+  for (const p of raw ?? []) {
+    const amount = round2(Number(p?.amount));
+    if (!Number.isFinite(amount) || amount < 0) throw new ServiceOrderError('INVALID', 'Un pago tiene un importe inválido.');
+    if (amount === 0) continue;
+    const method = typeof p?.method === 'string' ? p.method.trim() : '';
+    if (!method) throw new ServiceOrderError('INVALID', 'Falta el método de un pago.');
+    if (!isOfferedPaymentMethod(method)) throw new ServiceOrderError('INVALID', `«${method}» ya no se ofrece como forma de pago.`);
+    const folio = typeof p?.folio === 'string' ? p.folio.trim() : '';
+    out.push({ method: method as Payment['method'], amount, date, ...(folio ? { folio } : {}) });
   }
+  return out;
+}
 
-  const cleanedNextServiceInfo = cleanObjectForFirestore(paymentDetails.nextServiceInfo);
-  const deliveryTime = new Date().toISOString();
+/**
+ * «Entregar y Cobrar» (SRV-04, FIN-V01). En una transacción relee la orden y aborta si ya está entregada, cancelada o
+ * es cotización, o si los pagos no suman su total; si no, la entrega, descuenta el stock una sola vez (y guarda cuánto en
+ * `stockDiscounted` para devolverlo igual al cancelar) y registra los cobros y comisiones en caja con ids fijos. Dos
+ * cobros a la vez: el segundo vuelve a leer la orden ya entregada y falla con ALREADY_DELIVERED. Una orden reabierta
+ * que ya se cobró o canceló (marcas en la orden o ids de caja ocupados) falla con ALREADY_CHARGED.
+ */
+const completeService = async (input: CompleteServiceInput): Promise<CompleteServiceResult> => {
+  if (!db) throw new Error('Database not initialized.');
+  const actor = requireActor(input.actor);
+  const serviceId = input.serviceId;
+  const serviceRef = doc(db, 'serviceRecords', serviceId);
+  const deliveryDateTime = new Date().toISOString();
+  const payments = normalizePayments(input.payments, deliveryDateTime);
+  const nextServiceInfo = input.nextServiceInfo === undefined ? undefined : cleanObjectForFirestore(input.nextServiceInfo);
 
-  const updateData = {
-    status: 'Entregado' as const,
-    payments: paymentDetails.payments,
-    deliveryDateTime: deliveryTime,
-    updatedAt: serverTimestamp(),
-    nextServiceInfo: cleanedNextServiceInfo,
-  };
-
-  workBatch.update(serviceRef, updateData);
-  workBatch.set(publicServiceRef, {
-    status: 'Entregado',
-    deliveryDateTime: deliveryTime,
-    payments: paymentDetails.payments,
-    updatedAt: serverTimestamp(),
-  }, { merge: true });
-
-  // Update last service date on vehicle. Si el vehículo ya no existe, un update tumbaría todo el cobro (SRV-34).
-  if (service.vehicleId) {
-    const vehicleRef = doc(db, 'vehicles', service.vehicleId);
-    if ((await getDoc(vehicleRef)).exists()) {
-      workBatch.update(vehicleRef, { lastServiceDate: deliveryTime });
+  const written = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(serviceRef);
+    if (!snap.exists()) throw new ServiceOrderError('NOT_FOUND', 'La orden ya no existe.');
+    const data = snap.data() as Record<string, unknown>;
+    if (data.status === 'Entregado') throw new ServiceOrderError('ALREADY_DELIVERED', 'La orden ya se entregó y cobró.');
+    if (data.status === 'Cancelado') throw new ServiceOrderError('CANCELLED', 'La orden está cancelada.');
+    if (data.status === 'Cotizacion' || !isNonEmptyString(data.status)) {
+      throw new ServiceOrderError('NOT_DELIVERABLE', 'Una cotización no se entrega: pásala a «En Taller» y guarda.');
     }
-  }
 
-  for (const payment of paymentDetails.payments) {
-    if (payment.amount > 0 && payment.method !== 'Crédito') {
-      const cashTransactionRef = doc(collection(db, 'cashDrawerTransactions'));
-      workBatch.set(cashTransactionRef, {
-        date: deliveryTime,
-        type: 'Entrada',
-        amount: payment.amount,
-        concept: `Pago de servicio #${(service as any).folio || service.id.slice(-6)}`,
-        userId: service.serviceAdvisorId,
-        userName: service.serviceAdvisorName,
-        relatedType: 'Servicio',
-        relatedId: service.id,
-        paymentMethod: payment.method,
-      });
+    // D25: un movimiento de caja nunca se reescribe. Una orden que ya se cobró o canceló y alguien regresó a un estado
+    // abierto (hoy las reglas se lo dejan al Técnico: Corte 15) no se vuelve a cobrar; tx.set sobre `__pay_i` pisaría el
+    // cobro original y una segunda cancelación se saltaría su reversa porque `__pay_i__rev` ya existe.
+    const alreadyCharged = () =>
+      new ServiceOrderError('ALREADY_CHARGED', 'Esta orden ya se cobró o se canceló antes: no se vuelve a cobrar. Revisa sus movimientos en Caja.');
+    if (data.deliveredByUid != null || data.stockDiscounted != null || data.cancellationTimestamp != null) throw alreadyCharged();
+
+    const total = round2(Number(data.totalCost) || 0);
+    const paid = round2(payments.reduce((sum, p) => sum + p.amount, 0));
+    if (Math.abs(total - paid) > 0.01) {
+      throw new ServiceOrderError('TOTAL_MISMATCH', `La orden suma ${formatMXN(total)} y los pagos ${formatMXN(paid)}. Vuelve a abrir el cobro.`);
     }
-    const commissionRate = getCardCommissionRate(payment.method);
-    if (commissionRate > 0) {
-      const commAmount = Math.round((payment.amount || 0) * commissionRate * 100) / 100;
-      if (commAmount > 0) {
-        const commTransactionRef = doc(collection(db, 'cashDrawerTransactions'));
-        workBatch.set(commTransactionRef, {
-          date: deliveryTime,
-          type: 'Salida',
-          amount: commAmount,
-          concept: `Comisión Terminal (${payment.method}) - Servicio #${(service as any).folio || service.id.slice(-6)}`,
-          userId: service.serviceAdvisorId,
-          userName: service.serviceAdvisorName,
-          relatedType: 'Servicio',
-          relatedId: service.id,
-          paymentMethod: payment.method,
-        });
+
+    const cashWrites: Array<{ id: string; type: 'Entrada' | 'Salida'; amount: number; method: string; fee: boolean }> = [];
+    payments.forEach((payment, i) => {
+      if (payment.method !== 'Crédito') {
+        cashWrites.push({ id: servicePaymentCashId(serviceId, i), type: 'Entrada', amount: payment.amount, method: payment.method, fee: false });
+      }
+      const fee = round2(payment.amount * commissionRate(payment.method));
+      if (fee > 0) cashWrites.push({ id: serviceFeeCashId(serviceId, i), type: 'Salida', amount: fee, method: payment.method, fee: true });
+    });
+    for (const w of cashWrites) {
+      if ((await tx.get(doc(db, 'cashDrawerTransactions', w.id))).exists()) throw alreadyCharged();
+    }
+
+    const vehicleRef = isNonEmptyString(data.vehicleId) ? doc(db, 'vehicles', data.vehicleId) : null;
+    const vehicleSnap = vehicleRef ? await tx.get(vehicleRef) : null;
+    const publicRef = doc(db, 'publicServices', isNonEmptyString(data.publicId) ? data.publicId : serviceId);
+    const publicSnap = await tx.get(publicRef);
+    // Un artículo borrado del inventario no debe tumbar el cobro: solo se descuenta (y se recuerda) lo que existe.
+    const stockDiscounted: Record<string, number> = {};
+    const stockRefs: Array<[DocumentReference, number]> = [];
+    for (const [supplyId, qty] of Object.entries(aggregateServiceSupplies(data.serviceItems))) {
+      const ref = doc(db, 'inventoryItems', supplyId);
+      if ((await tx.get(ref)).exists()) {
+        stockRefs.push([ref, qty]);
+        stockDiscounted[supplyId] = qty;
       }
     }
-  }
 
-  if (manageBatch) {
-    await workBatch.commit();
-  }
-};
+    for (const [ref, qty] of stockRefs) tx.update(ref, { stock: increment(-qty) });
 
-const deleteService = async (id: string): Promise<void> => {
-  if (!db) throw new Error('Database not initialized.');
-  const serviceRef = doc(db, 'serviceRecords', id);
-  const serviceSnap = await getDoc(serviceRef);
-  const serviceData = serviceSnap.exists() ? (serviceSnap.data() as ServiceRecord) : null;
-
-  const batch = writeBatch(db);
-  if (serviceData?.status === 'Entregado') {
-    const suppliesToReturn = (serviceData.serviceItems || [])
-      .flatMap((item: any) => item.suppliesUsed || [])
-      .filter((supply: any) => !supply.isService && supply.supplyId && supply.quantity > 0);
-    const aggregatedSupplies = suppliesToReturn.reduce((acc: Record<string, number>, supply: any) => {
-      acc[supply.supplyId] = (acc[supply.supplyId] || 0) + supply.quantity;
-      return acc;
-    }, {});
-    for (const [supplyId, quantity] of Object.entries(aggregatedSupplies)) {
-      batch.update(doc(db, 'inventoryItems', supplyId), { stock: increment(quantity) });
+    const update: Record<string, unknown> = {
+      status: 'Entregado',
+      payments,
+      deliveryDateTime,
+      cardCommission: paymentsCommission(payments),
+      stockDiscounted,
+      deliveredByUid: actor.id,
+      deliveredByName: actor.name,
+      updatedAt: serverTimestamp(),
+    };
+    if (nextServiceInfo !== undefined) update.nextServiceInfo = nextServiceInfo;
+    tx.update(serviceRef, cleanObjectForFirestore(update));
+    if (publicSnap.exists()) {
+      tx.set(publicRef, cleanObjectForFirestore({ status: 'Entregado', deliveryDateTime, payments, updatedAt: serverTimestamp() }), { merge: true });
     }
-  }
-
-  const cashDocs = await getDocs(
-    query(collection(db, 'cashDrawerTransactions'), where('relatedId', '==', id))
-  );
-  cashDocs.forEach((d) => batch.delete(d.ref));
-
-  const publicId = serviceData?.publicId || id;
-  batch.delete(serviceRef);
-  batch.delete(doc(db, 'publicServices', publicId));
-  if (publicId !== id) {
-    batch.delete(doc(db, 'publicServices', id));
-  }
-  await batch.commit();
-};
-
-const saveMigratedServices = async (services: ServiceRecord[], vehicles: Vehicle[]): Promise<void> => {
-  if (!db) throw new Error('Database not initialized.');
-
-  let batch = writeBatch(db);
-  let opsCount = 0;
-  const flushIfNeeded = async (needed = 1) => {
-    if (opsCount + needed > 450) {
-      await batch.commit();
-      batch = writeBatch(db);
-      opsCount = 0;
+    if (vehicleRef && vehicleSnap?.exists()) {
+      const current = toDateValue(vehicleSnap.get('lastServiceDate'));
+      if (!current || current < new Date(deliveryDateTime)) tx.update(vehicleRef, { lastServiceDate: deliveryDateTime });
     }
-  };
 
-  for (const vehicle of vehicles) {
-    await flushIfNeeded(1);
-    const vehicleRef = doc(db, 'vehicles', vehicle.id);
-    batch.set(vehicleRef, cleanObjectForFirestore(vehicle));
-    opsCount += 1;
-  }
+    const folio = displayServiceFolio({ ...data, id: serviceId });
+    const cashBase = {
+      date: deliveryDateTime,
+      userId: actor.id,
+      userName: actor.name,
+      relatedType: 'Servicio',
+      relatedId: serviceId,
+      source: 'taller',
+      createdAt: serverTimestamp(),
+    };
+    for (const w of cashWrites) {
+      tx.set(doc(db, 'cashDrawerTransactions', w.id), {
+        ...cashBase,
+        type: w.type,
+        amount: w.amount,
+        concept: w.fee ? `Comisión Terminal (${w.method}) - Servicio #${folio}` : `Pago de servicio #${folio}`,
+        paymentMethod: w.method,
+        origin: (w.fee ? 'card_fee' : 'service') satisfies CashOrigin,
+      });
+    }
 
-  for (const service of services) {
-    await flushIfNeeded(2);
-    const serviceRef = doc(db, 'serviceRecords', service.id);
-    const denormalizedData = await denormalizeService(service);
-    batch.set(serviceRef, cleanObjectForFirestore(denormalizedData));
+    return { ...data, ...update, id: serviceId, updatedAt: deliveryDateTime } as unknown as ServiceRecord;
+  });
 
-    const publicId = (service as any).publicId || service.id;
-    const publicRef = doc(db, 'publicServices', publicId);
-    const publicData: Record<string, unknown> = buildPublicData(denormalizedData);
-    publicData.createdAt = denormalizedData.createdAt || serverTimestamp();
-    batch.set(publicRef, cleanObjectForFirestore(publicData));
-    opsCount += 2;
-  }
-
-  if (opsCount > 0) {
-    await batch.commit();
-  }
+  const folio = displayServiceFolio(written);
+  await logAudit('Pagar', `Entregó y cobró la orden #${folio} por ${formatMXN(written.totalCost)} (${payments.map((p) => p.method).join(', ') || 'sin cobro'}).`, {
+    entityType: 'Servicio',
+    entityId: serviceId,
+    userId: actor.id,
+    userName: actor.name,
+  });
+  return { record: written, deliveryDateTime };
 };
 
-const cancelService = async (serviceId: string, reason: string): Promise<void> => {
-  if (!db) throw new Error('Database not initialized.');
+export interface CancelServiceInput {
+  reason: string;
+  actor: CashActor | null;
+  /** Quien cancela puede revertir dinero (services:delete + finances:delete_entries). Se revisa contra la orden leída. */
+  allowDelivered: boolean;
+}
 
+export interface CancelServiceResult {
+  alreadyCancelled: boolean;
+  wasDelivered: boolean;
+  /** Contra-asientos de caja registrados. */
+  reversals: number;
+}
+
+/**
+ * Cancelar una orden (SRV-11, FIN-04): siempre con motivo y autor, en una transacción. Si ya estaba entregada, cada
+ * cobro y comisión de caja recibe su contra-asiento (`<id>__rev`, el de Corte 4) con fecha de hoy y el stock que se
+ * descontó regresa al inventario; nada se borra. Repetirla no hace nada. Con CFDI vigente no se cancela (BILL-04).
+ */
+const cancelService = async (serviceId: string, input: CancelServiceInput): Promise<CancelServiceResult> => {
+  if (!db) throw new Error('Database not initialized.');
+  const actor = requireActor(input.actor);
+  const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+  if (!reason) throw new ServiceOrderError('INVALID', 'Escribe el motivo de la cancelación.');
   const serviceRef = doc(db, 'serviceRecords', serviceId);
-  const serviceDoc = await getDoc(serviceRef);
+  const now = new Date().toISOString();
 
-  if (!serviceDoc.exists()) {
-    throw new Error('Service not found.');
-  }
+  // Una consulta no puede ir dentro de la transacción: aquí salen los movimientos viejos (ids aleatorios); los de un
+  // cobro nuevo se derivan dentro, de los pagos que se leen ahí (ids fijos), así que un cobro que llegue entre esta
+  // consulta y la transacción tampoco se escapa.
+  const linked = await getDocs(query(collection(db, 'cashDrawerTransactions'), where('relatedId', '==', serviceId)));
+  const linkedIds = linked.docs.map((d) => d.id);
 
-  const service = serviceDoc.data() as ServiceRecord;
-  if (service.status === 'Cancelado') return;
-  const batch = writeBatch(db);
+  const outcome = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(serviceRef);
+    if (!snap.exists()) throw new ServiceOrderError('NOT_FOUND', 'La orden ya no existe.');
+    const data = snap.data() as Record<string, unknown>;
+    if (data.status === 'Cancelado') return { alreadyCancelled: true, wasDelivered: false, reversals: 0, data };
+    if (hasActiveInvoice(data)) {
+      throw new ServiceOrderError('INVOICED', 'La orden tiene un CFDI vigente: cancélalo primero en Facturación.');
+    }
+    const wasDelivered = data.status === 'Entregado';
+    if (wasDelivered && !input.allowDelivered) {
+      throw new ServiceOrderError('NOT_DELIVERABLE', 'La orden ya se entregó y cobró: solo quien puede revertir cobros la cancela.');
+    }
+    const publicRef = doc(db, 'publicServices', isNonEmptyString(data.publicId) ? data.publicId : serviceId);
+    const publicSnap = await tx.get(publicRef);
 
-  // IMPORTANTE: Solo devolvemos stock y caja si el servicio *ya* estaba en estado 'Entregado'.
-  if (service.status === 'Entregado') {
-    const suppliesToReturn = (service.serviceItems || [])
-      .flatMap((item: any) => item.suppliesUsed || [])
-      .filter((supply: any) => !supply.isService && supply.supplyId && supply.quantity > 0);
-
-    const aggregatedSupplies = suppliesToReturn.reduce((acc: Record<string, number>, supply: any) => {
-      acc[supply.supplyId] = (acc[supply.supplyId] || 0) + supply.quantity;
-      return acc;
-    }, {});
-
-    for (const [supplyId, quantity] of Object.entries(aggregatedSupplies)) {
-      const itemRef = doc(db, 'inventoryItems', supplyId);
-      batch.update(itemRef, { stock: increment(quantity) });
+    const reversals: Array<[DocumentReference, ReturnType<typeof buildReversalData>]> = [];
+    const stockRefs: Array<[DocumentReference, number]> = [];
+    if (wasDelivered) {
+      const ids = new Set(linkedIds);
+      const payments = Array.isArray(data.payments) ? data.payments : [];
+      payments.forEach((_, i) => {
+        ids.add(servicePaymentCashId(serviceId, i));
+        ids.add(serviceFeeCashId(serviceId, i));
+      });
+      for (const id of ids) {
+        const original = await tx.get(doc(db, 'cashDrawerTransactions', id));
+        if (!original.exists()) continue;
+        const tx0: Record<string, unknown> & { id: string } = { ...(original.data() as Record<string, unknown>), id };
+        if (tx0.relatedId !== serviceId || isNonEmptyString(tx0.reversalOf)) continue;
+        const c = classifyCashTx(tx0);
+        if (c.origin === 'legacy_fleet' || !(c.amount > 0)) continue;
+        const revRef = doc(db, 'cashDrawerTransactions', reversalDocId(id));
+        if ((await tx.get(revRef)).exists()) continue;
+        reversals.push([revRef, buildReversalData(tx0, { reason, actor, date: now })]);
+      }
+      const discounted = data.stockDiscounted && typeof data.stockDiscounted === 'object'
+        ? (data.stockDiscounted as Record<string, number>)
+        : aggregateServiceSupplies(data.serviceItems);
+      for (const [supplyId, qty] of Object.entries(discounted)) {
+        if (!(Number(qty) > 0)) continue;
+        const ref = doc(db, 'inventoryItems', supplyId);
+        if ((await tx.get(ref)).exists()) stockRefs.push([ref, Number(qty)]);
+      }
     }
 
-    const cashDocs = await getDocs(
-      query(collection(db, 'cashDrawerTransactions'), where('relatedId', '==', serviceId))
-    );
-    cashDocs.forEach((d) => batch.delete(d.ref));
+    for (const [ref, data0] of reversals) tx.set(ref, cleanObjectForFirestore({ ...data0, createdAt: serverTimestamp() }));
+    for (const [ref, qty] of stockRefs) tx.update(ref, { stock: increment(qty) });
+    tx.update(serviceRef, cleanObjectForFirestore({
+      status: 'Cancelado',
+      cancellationReason: reason,
+      cancellationTimestamp: now,
+      cancelledByUid: actor.id,
+      cancelledByName: actor.name,
+      previousStatus: isNonEmptyString(data.status) ? data.status : null,
+      updatedAt: serverTimestamp(),
+    }));
+    if (publicSnap.exists()) tx.set(publicRef, { status: 'Cancelado', updatedAt: serverTimestamp() }, { merge: true });
+    return { alreadyCancelled: false, wasDelivered, reversals: reversals.length, data };
+  });
+
+  if (!outcome.alreadyCancelled) {
+    const folio = displayServiceFolio({ ...outcome.data, id: serviceId });
+    const money = outcome.wasDelivered
+      ? ` entregada: ${outcome.reversals} contra-asiento${outcome.reversals === 1 ? '' : 's'} de caja y el stock de insumos de regreso`
+      : '';
+    await logAudit('Cancelar', `Canceló la orden #${folio}${money}. Motivo: ${reason}`, {
+      entityType: 'Servicio',
+      entityId: serviceId,
+      userId: actor.id,
+      userName: actor.name,
+    });
   }
-
-  // Update service status
-  const updateData = {
-    status: 'Cancelado' as const,
-    cancellationReason: reason,
-    cancellationTimestamp: new Date().toISOString(),
-    updatedAt: serverTimestamp(),
-  };
-  batch.update(serviceRef, updateData);
-
-  // Update public document (merge para no fallar si no existe)
-  const publicId = service.publicId || serviceId;
-  const publicRef = doc(db, 'publicServices', publicId);
-  batch.set(publicRef, {
-    status: 'Cancelado',
-    updatedAt: serverTimestamp(),
-  }, { merge: true });
-
-  await batch.commit();
+  return { alreadyCancelled: outcome.alreadyCancelled, wasDelivered: outcome.wasDelivered, reversals: outcome.reversals };
 };
 
 /**
- * Returns a real-time listener for scheduled (Agendado) services only.
- * This is used by the Agenda module to display scheduled appointments
- * without loading the full active services set.
+ * Borrado físico (D25): solo una cotización (nunca se cobró ni entregó), solo el Superadministrador (lo exigen las
+ * reglas) y con bitácora. Una orden se cancela con motivo, no se borra.
  */
-const onScheduledServicesUpdate = (callback: (services: ServiceRecord[]) => void): (() => void) => {
-  if (!db) return () => {};
-  const q = query(
-    collection(db, 'serviceRecords'),
-    where('status', '==', 'Agendado'),
-    orderBy('appointmentDateTime', 'asc')
-  );
-  return onSnapshot(q, (snapshot) => {
-    callback(snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as ServiceRecord)));
+const deleteQuote = async (serviceId: string, actorInput: CashActor | null): Promise<void> => {
+  if (!db) throw new Error('Database not initialized.');
+  const actor = requireActor(actorInput);
+  const serviceRef = doc(db, 'serviceRecords', serviceId);
+  const data = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(serviceRef);
+    if (!snap.exists()) throw new ServiceOrderError('NOT_FOUND', 'La cotización ya no existe.');
+    const record = snap.data() as Record<string, unknown>;
+    const paid = Array.isArray(record.payments) && record.payments.length > 0;
+    if (record.status !== 'Cotizacion' || paid || hasActiveInvoice(record)) {
+      throw new ServiceOrderError('NOT_DELETABLE', 'Solo se borran cotizaciones sin cobros; una orden se cancela con motivo.');
+    }
+    const publicIds = new Set([isNonEmptyString(record.publicId) ? record.publicId : serviceId, serviceId]);
+    const publicRefs: DocumentReference[] = [];
+    for (const id of publicIds) {
+      const ref = doc(db, 'publicServices', id);
+      const pub = await tx.get(ref);
+      if (pub.exists() && (id === record.publicId || pub.get('serviceId') === serviceId)) publicRefs.push(ref);
+    }
+    for (const ref of publicRefs) tx.delete(ref);
+    tx.delete(serviceRef);
+    return record;
+  });
+  await logAudit('Eliminar', `Borró la cotización #${displayServiceFolio({ ...data, id: serviceId })} por ${formatMXN(data.totalCost)}.`, {
+    entityType: 'Servicio',
+    entityId: serviceId,
+    userId: actor.id,
+    userName: actor.name,
   });
 };
 
 export const serviceService = {
-  onServicesUpdate,
   onActiveServicesUpdate,
   onHistoricalServicesUpdate,
-  onServicesUpdatePromise,
   onServicesForVehicleUpdate,
-  onScheduledServicesUpdate,
   getDocById,
   saveService,
   updateService,
   completeService,
-  deleteService,
-  saveMigratedServices,
   cancelService,
+  deleteQuote,
 };
