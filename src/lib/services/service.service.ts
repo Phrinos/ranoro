@@ -12,13 +12,28 @@ import {
   orderBy,
   serverTimestamp,
   type WriteBatch,
-  addDoc,
-  updateDoc,
   increment,
+  runTransaction,
+  deleteField,
 } from 'firebase/firestore';
 import { db } from '../firebaseClient';
-import type { ServiceRecord, Vehicle, InventoryItem, User } from '@/types';
-import { cleanObjectForFirestore, parseDate } from '../forms';
+import type { ServiceRecord, Vehicle, User } from '@/types';
+import { cleanObjectForFirestore } from '../forms';
+import {
+  DERIVED_FIELDS,
+  baseAfterWrite,
+  clearedFields,
+  omitEmpty,
+  planServiceWrite,
+  recordToPayload,
+  sameValue,
+  toDateValue,
+  toServicePayload,
+  totalCostCorrection,
+  type SaveMode,
+  type ServicePayload,
+  type ServiceWritePlan,
+} from '../service-record';
 import { inventoryService } from './inventory.service';
 import { adminService } from './admin.service';
 import { nanoid } from 'nanoid';
@@ -108,22 +123,24 @@ async function denormalizeService(base: any): Promise<any> {
 }
 
 // --- PUBLIC DATA: Structure for the public-facing document ---
+// Sin null ni vacíos (se escribe con merge): un campo ausente en la orden no borra lo que la copia pública ya tiene,
+// p. ej. una firma que el cliente dejó desde el portal. `createdAt` lo pone quien crea la copia, nunca se reescribe.
 function buildPublicData(svc: any) {
-  return {
+  return omitEmpty({
     serviceId: svc.id, // Reference to the main service document
-    folio: svc.folio || null,
-    status: svc.status || null,
-    subStatus: svc.subStatus ?? null,
-    customerName: svc.customerName || null,
-    customerPhone: svc.customerPhone || null,
-    serviceAdvisorName: svc.serviceAdvisorName || null,
-    serviceAdvisorSignatureDataUrl: svc.serviceAdvisorSignatureDataUrl || null,
-    vehicleId: svc.vehicleId || null,
-    vehicleIdentifier: svc.vehicleIdentifier || null,
-    receptionDateTime: svc.receptionDateTime || null,
-    deliveryDateTime: svc.deliveryDateTime || null,
-    appointmentDateTime: svc.appointmentDateTime || null,
-    appointmentStatus: svc.appointmentStatus || null,
+    folio: svc.folio,
+    status: svc.status,
+    subStatus: svc.subStatus,
+    customerName: svc.customerName,
+    customerPhone: svc.customerPhone,
+    serviceAdvisorName: svc.serviceAdvisorName,
+    serviceAdvisorSignatureDataUrl: svc.serviceAdvisorSignatureDataUrl,
+    vehicleId: svc.vehicleId,
+    vehicleIdentifier: svc.vehicleIdentifier,
+    receptionDateTime: svc.receptionDateTime,
+    deliveryDateTime: svc.deliveryDateTime,
+    appointmentDateTime: svc.appointmentDateTime,
+    appointmentStatus: svc.appointmentStatus,
     serviceItems: Array.isArray(svc.serviceItems)
       ? svc.serviceItems.map((item: any) => ({
           name: item.name,
@@ -132,16 +149,15 @@ function buildPublicData(svc: any) {
         }))
       : [],
     totalCost: toNumber(svc.totalCost),
-    recommendations: svc.recommendations || null,
-    customerSignatureReception: svc.customerSignatureReception || null,
-    customerSignatureDelivery: svc.customerSignatureDelivery || null,
+    recommendations: svc.recommendations,
+    customerSignatureReception: svc.customerSignatureReception,
+    customerSignatureDelivery: svc.customerSignatureDelivery,
     isPublic: true,
     updatedAt: serverTimestamp(),
-    createdAt: svc.createdAt || serverTimestamp(),
     workshopInfo: svc.workshopInfo,
     nextServiceInfo: svc.nextServiceInfo,
     mileage: svc.mileage,
-  };
+  });
 }
 
 const onServicesUpdate = (callback: (services: ServiceRecord[]) => void): (() => void) => {
@@ -221,44 +237,111 @@ const getDocById = async (collectionName: 'serviceRecords', id: string): Promise
   return snap.exists() ? ({ id: snap.id, ...snap.data() } as any) : null;
 };
 
-const saveService = async (data: ServiceRecord): Promise<ServiceRecord> => {
+export interface SaveServiceInput {
+  /** Valores del formulario del editor (ya hidratados). */
+  values: Record<string, unknown>;
+  /** Proyección de lo último que el editor cargó o guardó (`recordToPayload`); null en un borrador nuevo. */
+  base: ServicePayload | null;
+  mode: SaveMode;
+}
+
+export interface SaveServiceResult {
+  /** La orden tal como quedó en Firestore después de guardar (para mostrar y para cobrar). */
+  record: ServiceRecord;
+  /** Lo que había en Firestore dentro de la transacción más lo escrito: de aquí salen los valores que se traen. */
+  synced: Record<string, unknown>;
+  /** Base de la siguiente fusión (`baseAfterWrite`), calculada dentro de la transacción. */
+  base: ServicePayload;
+  plan: ServiceWritePlan;
+  created: boolean;
+}
+
+const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
+
+/**
+ * Guarda la orden del editor sin perder ni pisar datos (Corte 3): en una transacción lee la orden, escribe solo la
+ * lista blanca de campos que el usuario cambió (`planServiceWrite`) y respeta lo que cambiaron el portal, la caja u
+ * otro usuario. Lo que ambos cambiaron distinto (`plan.conflicts`) no se escribe; el resto sí, y el editor le pregunta
+ * al usuario qué versión queda. Nunca escribe pagos ni folio; estado y cita solo en el guardado explícito; `publicId`
+ * y `createdAt` solo al crear. En una orden sin entregar, el total queda igual a la suma de las partidas
+ * (`totalCostCorrection`): es el que cobra «Entregar y Cobrar».
+ */
+const saveService = async ({ values, base, mode }: SaveServiceInput): Promise<SaveServiceResult> => {
   if (!db) throw new Error('Database not initialized.');
 
-  const isNew = !data.id;
-  const serviceId = isNew ? generateTicketId() : (data.id as string);
-
-  const serviceData: any = {
-    ...data,
-    id: serviceId,
-    publicId: data.publicId || nanoid(10), // Ensure publicId exists
-    updatedAt: serverTimestamp(),
-    createdAt: (data as any).createdAt?.toDate
-      ? (data as any).createdAt
-      : (data as any).createdAt || serverTimestamp(),
-  };
-
-  const denormalizedData = await denormalizeService(serviceData);
-
+  const serviceId = isNonEmptyString(values.id) ? values.id : generateTicketId();
   const serviceRef = doc(db, 'serviceRecords', serviceId);
-  const publicRef = doc(db, 'publicServices', denormalizedData.publicId);
+  const local = toServicePayload(values);
 
-  const batch = writeBatch(db);
-  batch.set(serviceRef, cleanObjectForFirestore(denormalizedData), { merge: true });
-  batch.set(publicRef, cleanObjectForFirestore(buildPublicData(denormalizedData)), { merge: true });
+  const outcome = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(serviceRef);
+    const remoteRaw = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+    const remote = remoteRaw ? recordToPayload(remoteRaw) : null;
+    const plan = planServiceWrite({ base, local, remote, mode });
+    const correctedTotal = totalCostCorrection(remoteRaw, plan);
+    if (correctedTotal !== undefined) plan.writes.totalCost = correctedTotal;
 
-  // If status is 'Entregado', update lastServiceDate on the vehicle
-  if (denormalizedData.status === 'Entregado' && denormalizedData.vehicleId) {
-    const vehicleRef = doc(db, 'vehicles', denormalizedData.vehicleId);
-    batch.update(vehicleRef, {
-      lastServiceDate: denormalizedData.deliveryDateTime || new Date().toISOString(),
-    });
-  }
+    const created = remoteRaw === null;
+    // Una orden vieja sin publicId tiene su copia pública canónica en publicServices/{id}: se adopta, no se duplica.
+    const publicId = isNonEmptyString(remoteRaw?.publicId)
+      ? remoteRaw.publicId
+      : !created
+        ? serviceId
+        : isNonEmptyString(values.publicId)
+          ? values.publicId
+          : nanoid(10);
+    const publicRef = doc(db, 'publicServices', publicId);
+    const publicSnap = await tx.get(publicRef);
 
-  await batch.commit();
+    const merged: Record<string, unknown> = { ...(remoteRaw ?? {}), ...plan.writes, id: serviceId, publicId };
+    if (created && !isNonEmptyString(merged.status)) merged.status = 'Cotizacion';
+    const enriched = await denormalizeService(merged);
+
+    const docWrite: Record<string, unknown> = { ...plan.writes };
+    if (created) Object.assign(docWrite, { id: serviceId, status: merged.status, createdAt: serverTimestamp() });
+    if (remoteRaw?.publicId !== publicId) docWrite.publicId = publicId;
+    const hasChanges = Object.keys(docWrite).length > 0;
+    if (hasChanges) {
+      for (const field of DERIVED_FIELDS) {
+        if (enriched[field] !== undefined && !sameValue(enriched[field], remoteRaw?.[field])) docWrite[field] = enriched[field];
+      }
+    }
+
+    const vehicleId = isNonEmptyString(enriched.vehicleId) ? enriched.vehicleId : null;
+    const vehicleRef = hasChanges && enriched.status === 'Entregado' && vehicleId ? doc(db, 'vehicles', vehicleId) : null;
+    const vehicleSnap = vehicleRef ? await tx.get(vehicleRef) : null;
+
+    if (hasChanges) {
+      tx.set(serviceRef, cleanObjectForFirestore({ ...docWrite, updatedAt: serverTimestamp() }), { merge: true });
+    }
+    if (hasChanges || mode === 'explicit' || !publicSnap.exists()) {
+      const publicData: Record<string, unknown> = buildPublicData({ ...enriched, ...docWrite });
+      if (!publicSnap.exists()) {
+        // En producción el createdAt de las órdenes viejas es el centinela serializado ({_methodName}): no se copia.
+        const createdAt = remoteRaw?.createdAt;
+        publicData.createdAt = toDateValue(createdAt) ? createdAt : serverTimestamp();
+      }
+      // Sin null en la copia, pero lo que el usuario vació aquí tampoco se queda con el valor viejo.
+      for (const field of clearedFields(plan.writes)) {
+        if (publicSnap.get(field) !== undefined) publicData[field] = deleteField();
+      }
+      tx.set(publicRef, cleanObjectForFirestore(publicData), { merge: true });
+    }
+    // Un vehículo borrado no debe tumbar el guardado de la orden (CAT-V01); y la fecha solo avanza.
+    if (vehicleRef && vehicleSnap?.exists()) {
+      const delivered = toDateValue(enriched.deliveryDateTime) ?? new Date();
+      const current = toDateValue(vehicleSnap.get('lastServiceDate'));
+      if (!current || current < delivered) tx.update(vehicleRef, { lastServiceDate: delivered.toISOString() });
+    }
+
+    const synced: Record<string, unknown> = { ...merged };
+    for (const field of DERIVED_FIELDS) if (docWrite[field] !== undefined) synced[field] = docWrite[field];
+    return { plan, created, synced, base: baseAfterWrite({ base, remote, plan, synced }) };
+  });
 
   const saved = await getDoc(serviceRef);
-  if (!saved.exists()) throw new Error('Failed to save or retrieve the document.');
-  return { ...saved.data(), id: serviceId } as ServiceRecord;
+  if (!saved.exists()) throw new Error('No se pudo leer la orden después de guardarla.');
+  return { record: { ...saved.data(), id: serviceId } as ServiceRecord, ...outcome };
 };
 
 const updateService = async (id: string, data: Partial<ServiceRecord>) => {
@@ -277,7 +360,10 @@ const updateService = async (id: string, data: Partial<ServiceRecord>) => {
 
   const publicId = denormalized.publicId || id;
   const publicRef = doc(db, 'publicServices', publicId);
-  batch.set(publicRef, cleanObjectForFirestore(buildPublicData(denormalized)), { merge: true });
+  const publicData: Record<string, unknown> = buildPublicData(denormalized);
+  // En producción el createdAt de las órdenes viejas es el centinela serializado ({_methodName}): no se copia.
+  if (toDateValue(denormalized.createdAt)) publicData.createdAt = denormalized.createdAt;
+  batch.set(publicRef, cleanObjectForFirestore(publicData), { merge: true });
 
   await batch.commit();
 };
@@ -329,10 +415,12 @@ const completeService = async (service: ServiceRecord, paymentDetails: any, batc
     updatedAt: serverTimestamp(),
   }, { merge: true });
 
-  // Update last service date on vehicle
+  // Update last service date on vehicle. Si el vehículo ya no existe, un update tumbaría todo el cobro (SRV-34).
   if (service.vehicleId) {
     const vehicleRef = doc(db, 'vehicles', service.vehicleId);
-    workBatch.update(vehicleRef, { lastServiceDate: deliveryTime });
+    if ((await getDoc(vehicleRef)).exists()) {
+      workBatch.update(vehicleRef, { lastServiceDate: deliveryTime });
+    }
   }
 
   for (const payment of paymentDetails.payments) {
@@ -437,7 +525,9 @@ const saveMigratedServices = async (services: ServiceRecord[], vehicles: Vehicle
 
     const publicId = (service as any).publicId || service.id;
     const publicRef = doc(db, 'publicServices', publicId);
-    batch.set(publicRef, cleanObjectForFirestore(buildPublicData(denormalizedData)));
+    const publicData: Record<string, unknown> = buildPublicData(denormalizedData);
+    publicData.createdAt = denormalizedData.createdAt || serverTimestamp();
+    batch.set(publicRef, cleanObjectForFirestore(publicData));
     opsCount += 2;
   }
 

@@ -35,8 +35,7 @@ import { purchaseService } from "@/lib/services";
 import { useToast } from "@/hooks/use-toast";
 import { InventorySearchDialog } from "@/components/shared/InventorySearchDialog";
 import { ItemDialog, type ItemFormValues } from "@/app/(app)/punto-de-venta/components/dialogs/item-dialog";
-import { db } from "@/lib/firebaseClient";
-import { addDoc, collection, serverTimestamp } from "firebase/firestore";
+import { createInventoryItemFromForm } from "../new-inventory-item";
 
 const PAYMENT_METHODS = ["Efectivo", "Tarjeta", "Tarjeta 3 MSI", "Tarjeta 6 MSI", "Transferencia", "Crédito"];
 const inputCls = "bg-white border-slate-200 focus:border-primary h-10";
@@ -114,14 +113,9 @@ export function ServicePurchaseDialog({
   // ── Create new inventory item, then add to purchase ──────────────────────
   const handleNewItemSaved = useCallback(async (values: ItemFormValues) => {
     try {
-      const docRef = await addDoc(collection(db, "inventoryItems"), {
-        ...values,
-        stock: values.isService ? 0 : (values.stock ?? 0),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const created = await createInventoryItemFromForm(values);
       append({
-        inventoryItemId: docRef.id,
+        inventoryItemId: created.id,
         itemName: values.name,
         quantity: 1,
         purchasePrice: values.costPrice || 0,
@@ -432,7 +426,14 @@ export function ServicePurchaseDialog({
               </div>
 
               <Form {...form}>
-                <form onSubmit={form.handleSubmit(handleSubmit)} className="flex flex-col flex-1">
+                <form
+                  onSubmit={(e) => {
+                    // El diálogo vive en un portal dentro del editor: su submit no debe llegar a ningún form de afuera.
+                    e.stopPropagation();
+                    void form.handleSubmit(handleSubmit)(e);
+                  }}
+                  className="flex flex-col flex-1"
+                >
                   <div className="flex-1 px-4 py-4 space-y-3 overflow-y-auto">
 
                     {/* Fecha */}

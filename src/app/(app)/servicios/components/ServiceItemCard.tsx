@@ -112,7 +112,7 @@ export function ServiceItemCard({
   const canViewCosts = permissions.has("inventory:view_costs");
 
   const sellingPrice = useWatch({ control, name: `serviceItems.${serviceIndex}.sellingPrice` });
-  const serviceTypeStr = useWatch({ control, name: `serviceItems.${serviceIndex}.serviceType` });
+  const serviceTypeStr = useWatch({ control, name: `serviceItems.${serviceIndex}.name` });
   const itemNameStr = useWatch({ control, name: `serviceItems.${serviceIndex}.itemName` });
   const suppliesUsed = useWatch({ control, name: `serviceItems.${serviceIndex}.suppliesUsed` }) as any[] | undefined;
 
@@ -128,7 +128,8 @@ export function ServiceItemCard({
     return { totalCostOfSupplies: suppliesCost, profit: price - suppliesCost };
   }, [sellingPrice, suppliesUsed]);
 
-  const serviceItemErrors = (errors as any)?.serviceItems?.[serviceIndex];
+  const serviceItemErrors = errors.serviceItems?.[serviceIndex];
+  const missingFields = [serviceItemErrors?.name && "tipo", serviceItemErrors?.itemName && "descripción"].filter(Boolean);
 
   const sortedServiceTypes = useMemo(
     () => [...serviceTypes].sort((a, b) => a.name.localeCompare(b.name)),
@@ -159,6 +160,9 @@ export function ServiceItemCard({
             <div className="text-sm border-l pl-3 ml-1 flex items-center gap-2">
               <span className="font-semibold text-foreground">{String(itemNameStr || "Sin nombre")}</span>
               <span className="text-muted-foreground">({String(serviceTypeStr || "Tipo no asig.")})</span>
+              {missingFields.length > 0 && (
+                <span className="text-xs font-semibold text-destructive">Falta {missingFields.join(" y ")}</span>
+              )}
               <span className={cn("font-bold ml-2", palette.accent)}>{formatCurrency(toNumber(sellingPrice))}</span>
             </div>
           )}
@@ -209,9 +213,12 @@ export function ServiceItemCard({
           name={`serviceItems.${serviceIndex}.name`}
           render={({ field }) => (
             <FormItem>
-              <Label>Tipo de Servicio</Label>
+              <Label className={cn(serviceItemErrors?.name && "text-destructive")}>Tipo de Servicio</Label>
               <Select onValueChange={field.onChange} value={field.value ?? ""} disabled={isReadOnly}>
-                <SelectTrigger className="bg-card">
+                <SelectTrigger
+                  className={cn("bg-card", serviceItemErrors?.name && "border-destructive focus:ring-destructive")}
+                  aria-invalid={!!serviceItemErrors?.name}
+                >
                   <SelectValue placeholder="Tipo..." />
                 </SelectTrigger>
                 <SelectContent>
@@ -220,6 +227,9 @@ export function ServiceItemCard({
                   ))}
                 </SelectContent>
               </Select>
+              {serviceItemErrors?.name?.message && (
+                <p className="text-xs font-medium text-destructive">{serviceItemErrors.name.message}</p>
+              )}
             </FormItem>
           )}
         />
@@ -241,7 +251,11 @@ export function ServiceItemCard({
                   "bg-card",
                   serviceItemErrors?.itemName && "border-destructive focus-visible:ring-destructive"
                 )}
+                aria-invalid={!!serviceItemErrors?.itemName}
               />
+              {serviceItemErrors?.itemName?.message && (
+                <p className="text-xs font-medium text-destructive">{serviceItemErrors.itemName.message}</p>
+              )}
             </FormItem>
           )}
         />

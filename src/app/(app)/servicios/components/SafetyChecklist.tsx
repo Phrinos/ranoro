@@ -156,7 +156,7 @@ export const SafetyChecklist = ({ isWizardOpen, setIsWizardOpen }: SafetyCheckli
 
   const onPhotoUploaded = (fieldName: `safetyInspection.${string}`, url: string) => {
     const currentPhotos = watch(`${fieldName}.photos`) || [];
-    setValue(`${fieldName}.photos`, [...currentPhotos, url]);
+    setValue(`${fieldName}.photos`, [...currentPhotos, url], { shouldDirty: true });
   };
   
 

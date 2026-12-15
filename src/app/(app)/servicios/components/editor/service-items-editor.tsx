@@ -55,7 +55,7 @@ export function ServiceItemsEditor({
   categories,
   suppliers,
 }: ServiceItemsEditorProps) {
-  const { control, setValue, watch } = useFormContext<ServiceFormValues>();
+  const { control, setValue, watch, getFieldState, formState: { submitCount } } = useFormContext<ServiceFormValues>();
 
   const { fields, append, remove } = useFieldArray({
     control,
@@ -63,6 +63,15 @@ export function ServiceItemsEditor({
   });
 
   const [editingItemIndex, setEditingItemIndex] = useState<number | null>(fields.length === 1 ? 0 : null);
+
+  // Al intentar guardar con una partida incompleta, se abre esa tarjeta para que el mensaje quede a la vista.
+  useEffect(() => {
+    if (!submitCount) return;
+    const itemErrors = getFieldState("serviceItems").error;
+    if (!Array.isArray(itemErrors)) return;
+    const firstInvalid = itemErrors.findIndex(Boolean);
+    if (firstInvalid >= 0) setEditingItemIndex(firstInvalid);
+  }, [submitCount, getFieldState]);
 
   const items = watch("serviceItems");
   const stableItems = useMemo(() => items ?? [], [items]);

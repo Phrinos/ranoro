@@ -24,13 +24,14 @@ import type {
 } from "@/types";
 import { VehicleDialog } from "@/app/(app)/vehiculos/components/vehicle-dialog";
 import type { VehicleFormValues } from "@/schemas/vehicle-form-schema";
-import { serviceFormSchema, type ServiceFormValues } from "@/schemas/service-form";
+import { serviceAutosaveSchema, serviceFormSchema, type ServiceFormValues } from "@/schemas/service-form";
 import { PageHeader } from "@/components/page-header";
 import { AUTH_USER_LOCALSTORAGE_KEY } from "@/lib/constants/app";
 import { Button } from "@/components/ui/button";
 import {
   FormProvider,
   useForm,
+  type FieldErrors,
   type SubmitErrorHandler,
   type Resolver,
 } from "react-hook-form";
@@ -42,76 +43,59 @@ import { PhotoReportModal } from "@/app/(app)/servicios/components/PhotoReportMo
 import { PaymentDetailsDialog } from "@/components/shared/PaymentDetailsDialog";
 import { formatCurrency } from "@/lib/utils";
 import { useAutosave } from "@/hooks/useAutosave";
+import { nanoid } from "nanoid";
+import {
+  FIELD_LABELS,
+  editorMoneyGuard,
+  hydrateServiceRecord,
+  recordToPayload,
+  toServicePayload,
+  type SaveMode,
+} from "@/lib/service-record";
+import { createServiceSaveQueue, SaveBlockedError } from "@/lib/service-save-queue";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import type { SaveServiceResult } from "@/lib/services/service.service";
+import type { ItemFormValues as InventoryItemFormValues } from "@/app/(app)/punto-de-venta/components/dialogs/item-dialog";
+import { createInventoryItemFromForm } from "../components/new-inventory-item";
 
-// ── Normalization helpers (unchanged from old page) ──────────────────────────
+type LooseSetValue = (name: string, value: unknown, options?: { shouldDirty?: boolean }) => void;
 
-function normalizeAdvisor(record: any, users: User[]): Partial<ServiceFormValues> {
-  const id = record?.serviceAdvisorId ?? "";
-  const user = users.find((u) => u.id === id);
-  return {
-    serviceAdvisorId: id,
-    serviceAdvisorName: record?.serviceAdvisorName || user?.name || "",
-    serviceAdvisorSignatureDataUrl:
-      record?.serviceAdvisorSignatureDataUrl || user?.signatureDataUrl || null,
-  };
-}
-
-function normalizeTechnician(record: any, users: User[]): Partial<ServiceFormValues> {
-  const id = record?.technicianId ?? "";
-  const user = users.find((u) => u.id === id);
-  return {
-    technicianId: id,
-    technicianName: record?.technicianName || user?.name || "",
-    technicianSignatureDataUrl:
-      record?.technicianSignatureDataUrl || user?.signatureDataUrl || null,
-  };
-}
-
-function normalizeDates(record: any): Partial<ServiceFormValues> {
-  return {
-    serviceDate: record?.serviceDate ? new Date(record.serviceDate) : new Date(),
-    appointmentDateTime: record?.appointmentDateTime
-      ? new Date(record.appointmentDateTime)
-      : undefined,
-    receptionDateTime: record?.receptionDateTime
-      ? new Date(record.receptionDateTime)
-      : undefined,
-    deliveryDateTime: record?.deliveryDateTime
-      ? new Date(record.deliveryDateTime)
-      : undefined,
-  } as Partial<ServiceFormValues>;
-}
-
-function normalizeForForm(record: any, users: User[]): ServiceFormValues {
-  const serviceItems = (Array.isArray(record.serviceItems) ? record.serviceItems : []).map(
-    (item: any) => ({
-      ...item,
-      name: item.serviceType || item.name,
-      itemName: item.name || item.itemName,
-      suppliesUsed: (item.suppliesUsed ?? []).map((s: any) => ({
-        ...s,
-        unitType: s?.unitType ?? undefined,
-      })),
-    })
-  );
-
-  const mileageValue =
-    record.mileage !== undefined &&
-    record.mileage !== null &&
-    !isNaN(Number(record.mileage))
-      ? Number(record.mileage)
-      : null;
-
-  return {
-    ...record,
-    ...normalizeAdvisor(record, users),
-    ...normalizeTechnician(record, users),
-    ...normalizeDates(record),
-    serviceItems,
-    status: record.status ?? "Cotizacion",
-    vehicleId: record.vehicleId ?? "",
-    mileage: mileageValue,
-  } as ServiceFormValues;
+/** Errores de zod → un mensaje por línea, con el número de trabajo cuando el error es de una partida. */
+function collectErrorMessages(errors: FieldErrors<ServiceFormValues>): string[] {
+  const messages: string[] = [];
+  for (const [key, error] of Object.entries(errors)) {
+    if (!error) continue;
+    if (key === "serviceItems") {
+      const itemErrors = error as unknown as Array<Record<string, { message?: string } | undefined> | undefined> & {
+        message?: string;
+        root?: { message?: string };
+      };
+      if (Array.isArray(itemErrors)) {
+        itemErrors.forEach((itemError, index) => {
+          if (!itemError) return;
+          for (const field of ["name", "itemName", "sellingPrice"]) {
+            const message = itemError[field]?.message;
+            if (message) messages.push(`Trabajo #${index + 1}: ${message}`);
+          }
+        });
+      }
+      const arrayMessage = itemErrors.message ?? itemErrors.root?.message;
+      if (arrayMessage) messages.push(arrayMessage);
+      continue;
+    }
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === "string" && message) messages.push(message);
+  }
+  return [...new Set(messages)];
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -149,6 +133,11 @@ export default function ServicioEditorPage() {
 
   const redirectUrl = useRef<string | null>(null);
   const hydratedRef = useRef<string | null>(null);
+  // Campos en conflicto ya avisados: el autoguardado no vuelve a abrir el diálogo cada 30 s por el mismo conflicto.
+  const lastConflictRef = useRef<string>("");
+  // Sube cada vez que el usuario resuelve un conflicto: un autoguardado que ya estaba en vuelo no vuelve a abrir el aviso.
+  const conflictEpochRef = useRef(0);
+  const [conflict, setConflict] = useState<{ result: SaveServiceResult; mode: SaveMode } | null>(null);
 
   // ── Form ──
   const methods = useForm<ServiceFormValues>({
@@ -168,6 +157,31 @@ export default function ServicioEditorPage() {
     },
   });
 
+  // Guardados en fila (autoguardado, «Guardar», cobro, conflicto); cada uno toma la foto y la base al ejecutarse.
+  const usersRef = useRef<User[]>(users);
+  useEffect(() => {
+    usersRef.current = users;
+  }, [users]);
+  const [savesInFlight, setSavesInFlight] = useState(0);
+  const [saveQueue] = useState(() =>
+    createServiceSaveQueue({
+      getValues: () => methods.getValues() as Record<string, unknown>,
+      setField: (field, value) => (methods.setValue as unknown as LooseSetValue)(field, value, { shouldDirty: false }),
+      getDefaults: () => ({ ...(methods.formState.defaultValues ?? {}) }) as Record<string, unknown>,
+      canSave: (mode, values) =>
+        (mode === "explicit" ? serviceFormSchema : serviceAutosaveSchema).safeParse(values).success,
+      guard: (values, persisted) =>
+        editorMoneyGuard({
+          local: toServicePayload(values),
+          base: persisted?.base ?? null,
+          payments: (persisted?.record as { payments?: unknown } | undefined)?.payments,
+        }),
+      save: (input) => serviceService.saveService(input),
+      getUsers: () => usersRef.current,
+      onPendingChange: setSavesInFlight,
+    })
+  );
+
   // ── Hydrate form when data arrives ──
   // Reset whenever BOTH initialData and users are available.
   // We track a composite key so that we re-reset when users arrive after initialData.
@@ -179,11 +193,11 @@ export default function ServicioEditorPage() {
     const key = `${initialData.id}|u=${users.length}`;
     if (lastHydrationKey.current === key) return;
 
-    const normalized = normalizeForForm(initialData, users);
-    methods.reset(normalized);
+    methods.reset(hydrateServiceRecord(initialData, users));
+    saveQueue.load(isEditMode ? { record: initialData, base: recordToPayload(initialData) } : null);
     lastHydrationKey.current = key;
     hydratedRef.current = initialData.id;
-  }, [initialData, users, methods]);
+  }, [initialData, users, methods, isEditMode, saveQueue]);
 
   // ── Sync advisor name when id changes ──
   const advisorId = methods.watch("serviceAdvisorId");
@@ -234,12 +248,14 @@ export default function ServicioEditorPage() {
           else setInitialData(serviceData);
         } else if (user) {
           const newId = doc(collection(db, "serviceRecords")).id;
+          // El publicId nace con el borrador: cada guardado reusa el mismo y no deja copias públicas huérfanas (SRV-V01).
           const draft = {
             id: newId,
+            publicId: nanoid(10),
             status: "Cotizacion",
             serviceDate: new Date(),
             vehicleId: "",
-            serviceItems: [{ id: "item_1", name: "", sellingPrice: undefined, suppliesUsed: [] }],
+            serviceItems: [{ id: "item_1", name: "", itemName: "", sellingPrice: undefined, suppliesUsed: [] }],
             serviceAdvisorId: user.id,
             serviceAdvisorName: user.name,
             serviceAdvisorSignatureDataUrl: user.signatureDataUrl ?? null,
@@ -289,18 +305,40 @@ export default function ServicioEditorPage() {
 
   // ── Form handlers ──
   const onValidationErrors: SubmitErrorHandler<ServiceFormValues> = (errors) => {
-    const messages = Object.values(errors)
-      .map((e) => e?.message)
-      .filter(Boolean)
-      .join("\n");
+    const messages = collectErrorMessages(errors);
     toast({
       title: "Formulario Incompleto",
-      description: messages || "Por favor, revise todos los campos marcados.",
+      description: messages.join("\n") || "Por favor, revise todos los campos marcados.",
       variant: "destructive",
     });
   };
 
-  const handleSaveService = async (values: ServiceFormValues) => {
+  /** Guardado explícito (estado y cita incluidos), en la fila. Deja como defaults lo que quedó guardado. */
+  const saveExplicit = useCallback(async (): Promise<SaveServiceResult> => {
+    const { result, defaults } = await saveQueue.run("explicit");
+    methods.reset(defaults as ServiceFormValues, { keepValues: true, keepErrors: true });
+    if (!result) throw new Error("No se pudo guardar la orden.");
+    return result;
+  }, [saveQueue, methods]);
+
+  // Lo demás ya se guardó; los campos en conflicto esperan a que el usuario elija versión.
+  const showConflict = useCallback((result: SaveServiceResult, mode: SaveMode) => {
+    const key = result.plan.conflicts.join(",");
+    if (mode === "autosave" && lastConflictRef.current === key) return;
+    lastConflictRef.current = key;
+    setConflict({ result, mode });
+  }, []);
+
+  const notifySaveError = useCallback(
+    (error: unknown, title: string) => {
+      if (error instanceof SaveBlockedError && error.incompleteForm) void methods.trigger();
+      const description = error instanceof Error ? error.message : "No se pudo guardar la orden.";
+      toast({ title, description, variant: "destructive" });
+    },
+    [toast, methods]
+  );
+
+  const handleSaveService = async () => {
     setIsSubmitting(true);
     try {
       const authUserStr = localStorage.getItem(AUTH_USER_LOCALSTORAGE_KEY);
@@ -309,20 +347,13 @@ export default function ServicioEditorPage() {
 
       toast({ title: isEditMode ? "Guardando cambios…" : "Creando cotización…" });
 
-      const cleaned = {
-        ...values,
-        serviceItems: (values.serviceItems || [])
-          .map((item) => ({
-            ...item,
-            suppliesUsed: (item.suppliesUsed || []).filter(
-              (s) => s.supplyId && s.quantity > 0
-            ),
-          }))
-          .filter((item) => (item.name || "").trim() !== ""),
-      };
-
-      const payload = normalizeForForm(cleaned, users);
-      const saved = await serviceService.saveService(payload as unknown as ServiceRecord);
+      const result = await saveExplicit();
+      if (result.plan.conflicts.length) {
+        showConflict(result, "explicit");
+        return;
+      }
+      lastConflictRef.current = "";
+      const saved = result.record;
 
       adminService.logAudit(
         isEditMode ? "Editar" : "Crear",
@@ -345,37 +376,28 @@ export default function ServicioEditorPage() {
         toast({ title: "Cotización Creada Exitosamente" });
         handleShowShareDialog(saved, `/servicios?tab=cotizaciones`);
       }
-    } catch (e: any) {
-      toast({ title: "Error al Guardar", description: e.message, variant: "destructive" });
+    } catch (e) {
+      notifySaveError(e, "Error al Guardar");
     } finally {
       setIsSubmitting(false);
     }
   };
 
   /**
-   * Quiet save — persists the form to Firestore WITHOUT navigating away.
-   * Used by the autosave timer and the "Entregar y Cobrar" pre-save.
+   * Autoguardado: escribe solo los campos del editor que cambiaron (firmas incluidas). El estado, la cita y la recepción
+   * esperan a «Guardar» o a «Entregar y Cobrar» (siguen marcados como pendientes). La fila toma la foto al ejecutarse.
    */
-  const handleQuietSave = useCallback(async (values: ServiceFormValues) => {
-    try {
-      const cleaned = {
-        ...values,
-        serviceItems: (values.serviceItems || [])
-          .map((item) => ({
-            ...item,
-            suppliesUsed: (item.suppliesUsed || []).filter(
-              (s) => s.supplyId && s.quantity > 0
-            ),
-          }))
-          .filter((item) => (item.name || "").trim() !== ""),
-      };
-      const payload = normalizeForForm(cleaned, users);
-      await serviceService.saveService(payload as unknown as ServiceRecord);
-    } catch (err) {
-      console.error("[Autosave] Quiet save failed:", err);
-      throw err;
+  const handleQuietSave = useCallback(async (): Promise<ServiceFormValues | null> => {
+    const epoch = conflictEpochRef.current;
+    const { result, defaults, skipped } = await saveQueue.run("autosave");
+    if (skipped === "blocked") return null;
+    if (result?.plan.conflicts.length) {
+      if (epoch === conflictEpochRef.current) showConflict(result, "autosave");
+    } else if (result) {
+      lastConflictRef.current = "";
     }
-  }, [users]);
+    return defaults as ServiceFormValues;
+  }, [saveQueue, showConflict]);
 
   // ── Autosave ──
   const isDeliveredOrCancelled =
@@ -386,6 +408,7 @@ export default function ServicioEditorPage() {
     onSave: handleQuietSave,
     interval: 30_000,
     enabled: !isDeliveredOrCancelled && !isLoading && !!initialData?.id,
+    canSave: (values) => serviceAutosaveSchema.safeParse(values).success,
   });
 
   const formMode: "quote" | "service" = isEditMode
@@ -393,16 +416,6 @@ export default function ServicioEditorPage() {
       ? "quote"
       : "service"
     : "quote";
-
-  const handleCancelService = async (reason: string) => {
-    if (!initialData?.id) return;
-    await serviceService.updateService(initialData.id, {
-      status: "Cancelado",
-      cancellationReason: reason,
-    });
-    toast({ title: "Servicio Cancelado" });
-    router.push("/servicios?tab=historial");
-  };
 
   const handleDeleteQuote = async () => {
     if (!initialData?.id) return;
@@ -474,10 +487,90 @@ export default function ServicioEditorPage() {
     setIsVehicleFormDialogOpen(false);
   };
 
+  const handleNewInventoryItem = useCallback(async (values: InventoryItemFormValues): Promise<InventoryItem> => {
+    const created = await createInventoryItemFromForm(values);
+    setInventoryItems((prev) => [...prev, created]);
+    return created;
+  }, []);
+
   const handleOpenCompletionDialog = useCallback((service: ServiceRecord) => {
     setServiceToComplete(service);
     setIsPaymentDialogOpen(true);
   }, []);
+
+  // Guarda de forma explícita (estado y firmas incluidos) y cobra sobre lo que quedó en Firestore.
+  const handleDeliverAndCharge = () =>
+    methods.handleSubmit(async () => {
+      try {
+        const result = await saveExplicit();
+        if (result.plan.conflicts.length) {
+          showConflict(result, "explicit");
+          return;
+        }
+        // Otra persona pudo entregarla o cancelarla con el editor abierto: lo trajo el guardado y ya no se cobra.
+        const status = result.record.status;
+        if (status === "Entregado" || status === "Cancelado") {
+          toast({
+            title: "No se abrió el cobro",
+            description: `La orden quedó ${status === "Entregado" ? "entregada" : "cancelada"}.`,
+            variant: "destructive",
+          });
+          return;
+        }
+        handleOpenCompletionDialog(result.record);
+      } catch (e) {
+        notifySaveError(e, "Error al Guardar");
+      }
+    }, onValidationErrors)();
+
+  /**
+   * El usuario elige qué versión se queda en los campos en conflicto. «La guardada» la trae al formulario; «la mía» toma
+   * lo del servidor como base (ya lo vio) y vuelve a guardar, así su valor se escribe sobre esa versión.
+   */
+  const resolveConflict = async (choice: "server" | "mine") => {
+    const pending = conflict;
+    setConflict(null);
+    if (!pending) return;
+    const { result, mode } = pending;
+    const fields = result.plan.conflicts;
+    lastConflictRef.current = "";
+    conflictEpochRef.current += 1;
+
+    if (choice === "server") {
+      await saveQueue.acceptRemote(fields, result.synced, () => {
+        const serverForm: Record<string, unknown> = { ...hydrateServiceRecord(result.synced, users) };
+        const defaults: Record<string, unknown> = { ...(methods.formState.defaultValues ?? {}) };
+        const setFormField = methods.setValue as unknown as LooseSetValue;
+        for (const field of fields) {
+          setFormField(field, serverForm[field], { shouldDirty: false });
+          defaults[field] = serverForm[field];
+        }
+        methods.reset(defaults as ServiceFormValues, { keepValues: true, keepErrors: true });
+      });
+      return;
+    }
+
+    void saveQueue.acceptRemote(fields, result.synced);
+    const schema = mode === "explicit" ? serviceFormSchema : serviceAutosaveSchema;
+    if (!schema.safeParse(methods.getValues()).success) {
+      toast({ title: "Revisa el formulario", description: "Corrige lo marcado y vuelve a guardar para conservar tus cambios." });
+      return;
+    }
+    try {
+      const { result: again, defaults, skipped } = await saveQueue.run(mode);
+      methods.reset(defaults as ServiceFormValues, { keepValues: true, keepErrors: true });
+      if (again?.plan.conflicts.length) {
+        showConflict(again, mode);
+      } else if (skipped === "blocked") {
+        toast({ title: "Revisa el formulario", description: "Corrige lo marcado y vuelve a guardar para conservar tus cambios." });
+      } else {
+        autosave.markSaved();
+        toast({ title: "Se guardaron tus cambios" });
+      }
+    } catch (e) {
+      notifySaveError(e, "Error al Guardar");
+    }
+  };
 
   const handleConfirmCompletion = useCallback(
     async (service: ServiceRecord, paymentDetails: any) => {
@@ -512,7 +605,16 @@ export default function ServicioEditorPage() {
   const folio = initialData?.folio || initialData?.id?.slice(-6) || "";
   const pageTitle = (
     <div className="flex items-center gap-2">
-      <Button variant="ghost" size="icon" onClick={() => router.back()} className="h-8 w-8 text-muted-foreground mr-1">
+      <Button
+        variant="ghost"
+        size="icon"
+        onClick={() => {
+          // Estado, cita y recepción solo se guardan con «Guardar»: no salir en silencio si quedan pendientes.
+          if (autosave.hasUnsavedChanges && !window.confirm("Hay cambios sin guardar en esta orden. ¿Salir de todos modos?")) return;
+          router.back();
+        }}
+        className="h-8 w-8 text-muted-foreground mr-1"
+      >
         <ArrowLeft className="h-5 w-5" />
       </Button>
       <span>
@@ -610,13 +712,9 @@ export default function ServicioEditorPage() {
         serviceHistory={serviceHistory}
         onSave={handleSaveService}
         onValidationErrors={onValidationErrors}
-        onComplete={() =>
-          methods.handleSubmit(
-            () => handleOpenCompletionDialog(methods.getValues() as any),
-            onValidationErrors
-          )()
-        }
+        onComplete={handleDeliverAndCharge}
         onCancel={handleConfirmDelete}
+        onNewInventoryItemCreated={handleNewInventoryItem}
         onOpenNewVehicleDialog={handleOpenNewVehicleDialog}
         isReadOnly={isReadOnly}
         currentUser={currentUser}
@@ -627,7 +725,7 @@ export default function ServicioEditorPage() {
         autosaveStatus={autosave.status}
         lastSavedAt={autosave.lastSavedAt}
         hasUnsavedChanges={autosave.hasUnsavedChanges}
-        onSaveQuiet={autosave.saveNow}
+        isSaving={savesInFlight > 0}
       />
 
       {/* Modals */}
@@ -657,6 +755,24 @@ export default function ServicioEditorPage() {
           isCompletionFlow={true}
         />
       )}
+
+      {/* Cerrar sin elegir deja los campos pendientes: el siguiente «Guardar» vuelve a preguntar. */}
+      <AlertDialog open={!!conflict} onOpenChange={(open) => { if (!open) setConflict(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Otra persona cambió esta orden</AlertDialogTitle>
+            <AlertDialogDescription>
+              Mientras editabas, alguien más cambió{" "}
+              {conflict?.result.plan.conflicts.map((field) => FIELD_LABELS[field]).join(", ")}. Lo demás ya se guardó.
+              ¿Qué versión se queda en esos campos?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => void resolveConflict("server")}>Usar la versión guardada</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void resolveConflict("mine")}>Conservar mis cambios</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </FormProvider>
   );
 }

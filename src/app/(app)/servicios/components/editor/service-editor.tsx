@@ -29,6 +29,7 @@ import type {
   NextServiceInfo,
 } from "@/types";
 import type { ServiceFormValues } from "@/schemas/service-form";
+import type { ItemFormValues as InventoryItemFormValues } from "@/app/(app)/punto-de-venta/components/dialogs/item-dialog";
 
 import { VehicleInfoCard } from "../cards/vehicle-info-card";
 import { MileageServiceCard } from "../cards/mileage-service-card";
@@ -60,6 +61,7 @@ export interface ServiceEditorProps {
   onCancel: () => void;
   onValidationErrors: (errors: FieldErrors<ServiceFormValues>) => void;
   onOpenNewVehicleDialog: (vehicle?: Partial<Vehicle> | null) => void;
+  onNewInventoryItemCreated: (values: InventoryItemFormValues) => Promise<InventoryItem>;
   isReadOnly?: boolean;
   currentUser?: User | null;
   activeTab?: string;
@@ -70,7 +72,8 @@ export interface ServiceEditorProps {
   autosaveStatus?: AutosaveStatus;
   lastSavedAt?: Date | null;
   hasUnsavedChanges?: boolean;
-  onSaveQuiet?: () => Promise<void>;
+  /** Hay un guardado en vuelo o en fila (autoguardado incluido): «Guardar» y «Entregar y Cobrar» esperan. */
+  isSaving?: boolean;
 }
 
 export function ServiceEditor({
@@ -87,6 +90,7 @@ export function ServiceEditor({
   onCancel,
   onValidationErrors,
   onOpenNewVehicleDialog,
+  onNewInventoryItemCreated,
   isReadOnly,
   currentUser,
   activeTab = "jobs",
@@ -96,9 +100,11 @@ export function ServiceEditor({
   autosaveStatus,
   lastSavedAt,
   hasUnsavedChanges,
-  onSaveQuiet,
+  isSaving = false,
 }: ServiceEditorProps) {
   const { handleSubmit, watch, setValue, control, formState: { isSubmitting } } = useFormContext<ServiceFormValues>();
+  // isSubmitting de react-hook-form no basta: un reset() del autoguardado lo regresa a false a mitad de un «Guardar».
+  const isBusy = isSubmitting || isSaving;
 
   const [signatureOpen, setSignatureOpen] = useState(false);
   const [signatureType, setSignatureType] = useState<"reception" | "delivery" | "advisor" | "technician" | null>(null);
@@ -147,7 +153,7 @@ export function ServiceEditor({
   const handleSaveSig = (dataUrl: string) => {
     const map: Record<string, string> = {
       reception: "customerSignatureReception",
-      delivery: "deliverySignatureDataUrl",
+      delivery: "customerSignatureDelivery",
       advisor: "serviceAdvisorSignatureDataUrl",
       technician: "technicianSignatureDataUrl",
     };
@@ -158,7 +164,9 @@ export function ServiceEditor({
 
   return (
     <>
-      <form id="service-form" onSubmit={handleSubmit(onSave, onValidationErrors)}>
+      {/* Sin <form>: los diálogos con formulario propio (compra, alta de insumo) se montan en portales dentro de este
+          árbol y su submit subía por React hasta el form de la orden, que la guardaba y navegaba (SRV-10). */}
+      <div id="service-form">
         {/* ── STICKY HEADER ─────────────────────────────────────── */}
         <div
           className={cn(
@@ -204,7 +212,7 @@ export function ServiceEditor({
             <StatusControlsCard
               onSave={() => handleSubmit(onSave, onValidationErrors)()}
               onCancel={onCancel}
-              isSubmitting={isSubmitting}
+              isSubmitting={isBusy}
               isReadOnly={isReadOnly}
               autosaveStatus={autosaveStatus}
               lastSavedAt={lastSavedAt}
@@ -324,17 +332,14 @@ export function ServiceEditor({
                     serviceTypes={serviceTypes}
                     technicians={technicians}
                     mode="service"
-                    onNewInventoryItemCreated={async () => ({} as InventoryItem)}
+                    onNewInventoryItemCreated={onNewInventoryItemCreated}
                     categories={categories}
                     suppliers={suppliers}
                     isReadOnly={isReadOnly}
                   />
                 </div>
                 <div className="xl:col-span-4 sticky top-48 space-y-4">
-                  <PaymentSummary
-                    onOpenValidateDialog={() => {}}
-                    validatedFolios={{}}
-                  />
+                  <PaymentSummary />
 
                   {!!initialData?.id &&
                     onComplete &&
@@ -343,14 +348,8 @@ export function ServiceEditor({
                     !isReadOnly && (
                       <Button
                         type="button"
-                        onClick={async () => {
-                          // Save first, then open completion dialog
-                          if (onSaveQuiet && hasUnsavedChanges) {
-                            await onSaveQuiet();
-                          }
-                          onComplete?.();
-                        }}
-                        disabled={isSubmitting || totalCost <= 0 || watch("status") === "Cotizacion"}
+                        onClick={() => onComplete?.()}
+                        disabled={isBusy || totalCost <= 0 || watch("status") === "Cotizacion"}
                         className="w-full bg-blue-600 hover:bg-blue-700 shadow-md h-12 text-base font-semibold"
                         title={
                           watch("status") === "Cotizacion"
@@ -388,7 +387,7 @@ export function ServiceEditor({
             </TabsContent>
           </Tabs>
         </div>
-      </form>
+      </div>
 
       <SignatureDialog
         open={signatureOpen}
