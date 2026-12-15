@@ -165,7 +165,7 @@ function buildPublicData(svc: any) {
   });
 }
 
-const onActiveServicesUpdate = (callback: (services: ServiceRecord[]) => void): (() => void) => {
+const onActiveServicesUpdate = (callback: (services: ServiceRecord[]) => void, onError?: (error: unknown) => void): (() => void) => {
   if (!db) return () => {};
   // Recovers only the active states to prevent fetching thousands of historical records.
   // The 'in' operator handles up to 10 equalities.
@@ -176,7 +176,7 @@ const onActiveServicesUpdate = (callback: (services: ServiceRecord[]) => void): 
   );
   return onSnapshot(q, (snapshot) => {
     callback(snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as ServiceRecord)));
-  });
+  }, onError);
 };
 
 const onHistoricalServicesUpdate = (

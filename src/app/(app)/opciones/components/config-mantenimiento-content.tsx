@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import {
   Wrench, Loader2, CalendarDays, Car, DollarSign, FileJson,
   CheckCircle2, AlertTriangle, PlayCircle, RefreshCw, ShieldCheck,
-  CalendarX2, Truck, PackageX, Scale, Ticket,
+  CalendarX2, PackageX, Scale, Ticket,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { collection, getDocs, query, where, writeBatch, doc, type QueryDocumentSnapshot, type DocumentData } from "firebase/firestore";
@@ -199,7 +199,7 @@ function CategoryCard({ icon: Icon, title, accentColor, borderColor, headerGradi
           <span className="font-bold text-white text-sm tracking-wide">{title}</span>
         </div>
         <Badge className="bg-white/25 text-white border-white/30 text-[10px] font-black px-2 py-0.5 shadow-none">
-          {count} acción{count !== 1 ? 'es' : ''}
+          {count} {count === 1 ? 'acción' : 'acciones'}
         </Badge>
       </div>
       <CardContent className="p-4 space-y-2.5">
@@ -274,7 +274,7 @@ export function ConfigMantenimientoPageContent() {
       : "El calendario de citas se encuentra completamente limpio.";
   };
 
-  // ── 2. Integridad de Flotilla ─────────────────────────────────────────────
+  // ── 2. Integridad de Vehículos ────────────────────────────────────────────
 
   const executeAuditVehicles = async () => {
     const snap = await getDocs(collection(db, "vehicles"));
@@ -283,13 +283,13 @@ export function ConfigMantenimientoPageContent() {
 
     snap.forEach((d) => {
       const v = d.data();
-      if (!v.ownerId) orphans++;
+      if (typeof v.ownerName !== 'string' || v.ownerName.trim() === '') orphans++;
       if (!v.licensePlate || v.licensePlate.trim() === '') missingPlates++;
     });
 
     if (orphans === 0 && missingPlates === 0)
-      return "Toda la flotilla cuenta con dueños y placas registrados.";
-    return `Alerta: ${orphans} vehículo${orphans !== 1 ? 's' : ''} sin dueño asignado, ${missingPlates} sin placa válida. Revisa el catálogo de flotilla.`;
+      return "Todos los vehículos tienen propietario y placa registrados.";
+    return `Alerta: ${orphans} vehículo${orphans !== 1 ? 's' : ''} sin propietario, ${missingPlates} sin placa válida. Revísalos en Vehículos › Auditoría de Datos.`;
   };
 
   const executeSyncVehicleStates = async () => {
@@ -434,7 +434,7 @@ export function ConfigMantenimientoPageContent() {
         <div className="relative mt-4 grid grid-cols-4 gap-2">
           {[
             { label: 'Cronología', count: 2, color: 'text-blue-400' },
-            { label: 'Flotilla',   count: 2, color: 'text-orange-400' },
+            { label: 'Vehículos',  count: 2, color: 'text-orange-400' },
             { label: 'Finanzas',   count: 2, color: 'text-emerald-400' },
             { label: 'Fiscal',     count: 1, color: 'text-purple-400' },
           ].map(({ label, count, color }) => (
@@ -480,10 +480,10 @@ export function ConfigMantenimientoPageContent() {
           />
         </CategoryCard>
 
-        {/* ── Integridad Flotilla ──────────────────────────────────────── */}
+        {/* ── Integridad de Vehículos ──────────────────────────────────── */}
         <CategoryCard
-          icon={Truck}
-          title="Integridad Flotilla"
+          icon={Car}
+          title="Integridad de Vehículos"
           accentColor="orange"
           borderColor="ring-orange-100"
           headerGradient="bg-linear-to-r from-orange-500 to-amber-500"
@@ -491,22 +491,22 @@ export function ConfigMantenimientoPageContent() {
         >
           <ActionRow
             icon={Car}
-            title="Auditar Vehículos Huérfanos"
-            description="Detecta autos sin dueño asignado o sin placa capturada en el catálogo."
-            actionId="fleet_audit"
+            title="Auditar Vehículos sin Propietario"
+            description="Detecta vehículos sin propietario o sin placa capturada."
+            actionId="vehicles_audit"
             accentColor="orange"
             loadingAction={loadingAction}
-            result={result('fleet_audit')}
+            result={result('vehicles_audit')}
             onRun={(id) => run(id, executeAuditVehicles)}
           />
           <ActionRow
             icon={RefreshCw}
-            title="Sincronizar Estados de Flotilla"
-            description="Actualiza lastServiceDate de cada vehículo con base en sus tickets reales."
-            actionId="fleet_sync"
+            title="Sincronizar Último Servicio"
+            description="Actualiza la fecha de último servicio de cada vehículo con base en sus órdenes reales."
+            actionId="vehicles_sync"
             accentColor="orange"
             loadingAction={loadingAction}
-            result={result('fleet_sync')}
+            result={result('vehicles_sync')}
             onRun={(id) => run(id, executeSyncVehicleStates)}
           />
         </CategoryCard>

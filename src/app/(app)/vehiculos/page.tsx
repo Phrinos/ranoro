@@ -1,20 +1,22 @@
-
 // src/app/(app)/vehiculos/page.tsx
 "use client";
 import { withSuspense } from "@/lib/withSuspense";
-import { useRouter } from "next/navigation";
 import React, { useState, useEffect } from 'react';
-import { Button } from "@/components/ui/button";
-import { PlusCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import type { Vehicle } from "@/types";
 import { useToast } from "@/hooks/use-toast";
+import { Button } from "@/components/ui/button";
 import { VehiclesTable } from './components/vehicles-table';
 import { VehicleCatalogManager } from './components/vehicle-catalog-manager';
 import { VehicleAuditManager } from './components/vehicle-audit-manager';
 import { inventoryService } from '@/lib/services';
 import { VehicleDialog } from './components/vehicle-dialog';
 import { usePermissions } from "@/hooks/usePermissions";
+import { RequirePermission } from "@/components/auth/RequirePermission";
 import { cn } from "@/lib/utils";
+import type { VehicleFormValues } from "@/schemas/vehicle-form-schema";
+import { VEHICLE_PAGE_PERMISSIONS, vehicleAccess } from "@/lib/vehicles/permissions";
+import { VehicleRuleError, logVehicleError, vehicleErrorMessage } from "@/lib/vehicles/errors";
 
 type ActiveView = "vehiculos" | "marcas" | "auditoria";
 
@@ -25,66 +27,73 @@ const TABS: { value: ActiveView; label: string }[] = [
 ];
 
 function PageInner() {
-  const router = useRouter();
   const { toast } = useToast();
   const userPermissions = usePermissions();
+  const { canManage, canDelete } = vehicleAccess(userPermissions);
 
   const [activeView, setActiveView] = useState<ActiveView>("vehiculos");
-  const [isLoading, setIsLoading] = useState(true);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [reloadKey, setReloadKey] = useState(0);
   const [allVehicles, setAllVehicles] = useState<Vehicle[]>([]);
-  const [systemStats, setSystemStats] = useState<any>(null);
 
   const [isVehicleDialogOpen, setIsVehicleDialogOpen] = useState(false);
   const [editingVehicle, setEditingVehicle] = useState<Partial<Vehicle> | null>(null);
 
   useEffect(() => {
-    setIsLoading(true);
-    const unsub = inventoryService.onVehiclesUpdate((data) => {
-      setAllVehicles(data);
-      setIsLoading(false);
-    });
-    
-    // Fallback if the export isn't defined yet (since it's a hot change)
-    let unsubStats = () => {};
-    if (inventoryService.onSystemVehicleStatsUpdate) {
-        unsubStats = inventoryService.onSystemVehicleStatsUpdate((stats) => {
-            setSystemStats(stats);
-        });
+    let cancelled = false;
+    const unsub = inventoryService.onVehiclesUpdate(
+      (data) => {
+        if (cancelled) return;
+        setAllVehicles(data);
+        setLoadState('ready');
+      },
+      // Un permission-denied pasajero (renovación del token) no borra la lista ya cargada; solo sin datos se
+      // ofrece reintentar.
+      () => {
+        if (!cancelled) setLoadState((prev) => (prev === 'ready' ? prev : 'error'));
+      }
+    );
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [reloadKey]);
+
+  const handleSaveVehicle = async (data: VehicleFormValues) => {
+    if (!canManage) throw new VehicleRuleError("No tienes permiso para registrar o editar vehículos.");
+    const isEdit = Boolean(editingVehicle?.id);
+    await inventoryService.saveVehicle(data, editingVehicle?.id);
+    toast({ title: `Vehículo ${isEdit ? 'actualizado' : 'registrado'} correctamente` });
+  };
+
+  const handleDeleteVehicle = async (id: string) => {
+    if (!canDelete) {
+      toast({ title: "Sin permiso", description: "No tienes permiso para eliminar vehículos.", variant: "destructive" });
+      return;
     }
-
-    return () => { unsub(); unsubStats(); };
-  }, []);
-
-  const handleSaveVehicle = async (data: any) => {
     try {
-      await inventoryService.saveVehicle(data, editingVehicle?.id);
-      toast({ title: `Vehículo ${editingVehicle?.id ? 'Actualizado' : 'Registrado'} correctamente` });
-      setIsVehicleDialogOpen(false);
-      setEditingVehicle(null);
+      await inventoryService.deleteVehicle(id);
+      toast({ title: "Vehículo eliminado" });
     } catch (error) {
+      logVehicleError("Error deleting vehicle:", error);
       toast({
-        title: "Error al guardar",
-        description: `${error instanceof Error ? error.message : 'Intenta de nuevo.'}`,
+        title: "No se eliminó el vehículo",
+        description: vehicleErrorMessage(error, "No se pudo eliminar el vehículo. Intenta de nuevo."),
         variant: "destructive",
       });
     }
   };
 
-  const handleDeleteVehicle = async (id: string) => {
-    try {
-      await inventoryService.deleteCollectionDoc('vehicles', id);
-      toast({ title: "Vehículo eliminado" });
-    } catch {
-      toast({ title: "Error", description: "No se pudo eliminar el vehículo.", variant: "destructive" });
-    }
-  };
-
   const handleOpenVehicleDialog = (vehicle: Partial<Vehicle> | null = null) => {
+    if (!canManage) {
+      toast({ title: "Sin permiso", description: "No tienes permiso para registrar o editar vehículos.", variant: "destructive" });
+      return;
+    }
     setEditingVehicle(vehicle);
     setIsVehicleDialogOpen(true);
   };
 
-  if (isLoading) {
+  if (loadState === 'loading') {
     return (
       <div className="flex justify-center flex-col items-center h-[60vh] gap-4">
         <Loader2 className="h-10 w-10 animate-spin text-primary" />
@@ -93,9 +102,20 @@ function PageInner() {
     );
   }
 
+  if (loadState === 'error') {
+    return (
+      <div className="flex justify-center flex-col items-center h-[60vh] gap-4 text-center">
+        <p className="text-slate-700 font-semibold">No se pudo cargar el directorio de vehículos.</p>
+        <Button variant="outline" onClick={() => { setLoadState('loading'); setReloadKey((key) => key + 1); }}>
+          Reintentar
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
-      
+
       {/* ── Top Header Row (Title + Tabs) ────────────────────── */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -109,7 +129,9 @@ function PageInner() {
         <div className="flex gap-1 p-1.5 bg-muted/70 backdrop-blur-xs rounded-xl overflow-x-auto ring-1 ring-muted mb-4">
           {TABS.map((tab) => (
             <button
+              type="button"
               key={tab.value}
+              aria-pressed={activeView === tab.value}
               onClick={() => setActiveView(tab.value)}
               className={cn(
                 "shrink-0 flex-1 min-w-[100px] px-4 py-2.5 rounded-lg text-sm font-bold transition-all duration-200 whitespace-nowrap",
@@ -128,9 +150,7 @@ function PageInner() {
       {activeView === 'vehiculos' && (
         <VehiclesTable
           vehicles={allVehicles}
-          systemStats={systemStats}
           permissions={userPermissions}
-          onSave={handleSaveVehicle}
           onDelete={handleDeleteVehicle}
           onAdd={() => handleOpenVehicleDialog()}
           onEdit={(v) => handleOpenVehicleDialog(v)}
@@ -138,15 +158,15 @@ function PageInner() {
       )}
 
       {activeView === 'marcas' && (
-        <VehicleCatalogManager />
+        <VehicleCatalogManager canManage={canManage} />
       )}
 
       {activeView === 'auditoria' && (
-        <VehicleAuditManager 
-          vehicles={allVehicles} 
-          permissions={userPermissions} 
-          onEdit={(v) => handleOpenVehicleDialog(v)} 
-          onDelete={handleDeleteVehicle} 
+        <VehicleAuditManager
+          vehicles={allVehicles}
+          permissions={userPermissions}
+          onEdit={(v) => handleOpenVehicleDialog(v)}
+          onDelete={handleDeleteVehicle}
         />
       )}
 
@@ -163,4 +183,12 @@ function PageInner() {
   );
 }
 
-export default withSuspense(PageInner, null);
+const SuspendedPage = withSuspense(PageInner, null);
+
+export default function VehiclesPage() {
+  return (
+    <RequirePermission permission={VEHICLE_PAGE_PERMISSIONS}>
+      <SuspendedPage />
+    </RequirePermission>
+  );
+}

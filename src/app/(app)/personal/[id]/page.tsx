@@ -132,7 +132,6 @@ function StaffProfilePage() {
         {/* Documents */}
         <TabsContent value="docs" className="mt-6">
           <DocumentsTab
-            context="staff"
             person={{
               name: member.name,
               phone: member.phone,

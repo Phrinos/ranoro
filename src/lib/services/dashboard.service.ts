@@ -12,7 +12,7 @@ function getTodayStartMxIso(): string {
   return fromZonedTime(startOfDay(nowMx), TZ).toISOString();
 }
 
-const onDashboardStatsUpdate = (callback: (stats: any) => void): (() => void) => {
+const onDashboardStatsUpdate = (callback: (stats: any) => void, onError?: (error: unknown) => void): (() => void) => {
   if (!db) return () => {};
   const ref = doc(db, 'system', 'dashboard_stats');
   return onSnapshot(
@@ -26,11 +26,12 @@ const onDashboardStatsUpdate = (callback: (stats: any) => void): (() => void) =>
     },
     (err) => {
       console.warn('Error listening to dashboard_stats:', err);
+      onError?.(err);
     }
   );
 };
 
-const onSalesTodayUpdate = (callback: (sales: SaleReceipt[]) => void): (() => void) => {
+const onSalesTodayUpdate = (callback: (sales: SaleReceipt[]) => void, onError?: (error: unknown) => void): (() => void) => {
   if (!db) return () => {};
   const todayStart = getTodayStartMxIso();
   const q = query(
@@ -48,6 +49,7 @@ const onSalesTodayUpdate = (callback: (sales: SaleReceipt[]) => void): (() => vo
     },
     (err) => {
       console.warn('Error listening to today sales:', err);
+      onError?.(err);
     }
   );
 };

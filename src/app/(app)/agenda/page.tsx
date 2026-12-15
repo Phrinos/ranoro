@@ -418,7 +418,7 @@ function PageInner() {
 const AgendaWithSuspense = withSuspense(PageInner, null);
 export default function AgendaPage() {
   return (
-    <RequirePermission permission={["services:view", "services:create", "fleet:view"]}>
+    <RequirePermission permission={["services:view", "services:create", "agenda:view"]}>
       <AgendaWithSuspense />
     </RequirePermission>
   );

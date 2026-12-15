@@ -14,7 +14,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { PlusCircle, Edit, Trash2, ShieldAlert, Lock } from 'lucide-react';
 import { ALL_PERMISSIONS } from '@/lib/permissions';
-import { usePermissions } from '@/hooks/usePermissions';
+import { usePermissions, normalizePermissions } from '@/hooks/usePermissions';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { cn } from '@/lib/utils';
 
@@ -60,7 +60,8 @@ export function RolesPageContent({ currentUser, initialRoles }: RolesPageContent
   const openEdit = (role: AppRole) => {
     setEditingRole(role);
     setRoleName(role.name);
-    setSelectedPerms(new Set(role.permissions));
+    // Los ids legacy o retirados (p. ej. los de la flotilla) se traducen a los vigentes: guardar el rol ya no los arrastra.
+    setSelectedPerms(normalizePermissions(role.permissions));
     setIsDialogOpen(true);
   };
 
@@ -117,7 +118,9 @@ export function RolesPageContent({ currentUser, initialRoles }: RolesPageContent
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {initialRoles.map(role => (
+        {initialRoles.map(role => {
+          const effectivePerms = Array.from(normalizePermissions(role.permissions));
+          return (
           <Card key={role.id} className="relative">
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between">
@@ -136,20 +139,21 @@ export function RolesPageContent({ currentUser, initialRoles }: RolesPageContent
                   </div>
                 )}
               </div>
-              <CardDescription>{role.permissions.length} permiso(s)</CardDescription>
+              <CardDescription>{effectivePerms.length} permiso(s)</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="flex flex-wrap gap-1">
-                {role.permissions.slice(0, 6).map(p => (
+                {effectivePerms.slice(0, 6).map(p => (
                   <Badge key={p} variant="secondary" className="text-[10px] font-mono">{p}</Badge>
                 ))}
-                {role.permissions.length > 6 && (
-                  <Badge variant="outline" className="text-[10px]">+{role.permissions.length - 6} más</Badge>
+                {effectivePerms.length > 6 && (
+                  <Badge variant="outline" className="text-[10px]">+{effectivePerms.length - 6} más</Badge>
                 )}
               </div>
             </CardContent>
           </Card>
-        ))}
+          );
+        })}
       </div>
 
       {/* Edit/Create Dialog */}

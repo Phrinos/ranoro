@@ -29,7 +29,7 @@ service cloud.firestore {
 
     // Roles del sistema (producción usa 'Tecnico' sin acento; se aceptan ambas variantes):
     //   'Superadministrador' — acceso total
-    //   'Asesor'             — operaciones del taller (ventas, servicios, inventario, flotilla, caja)
+    //   'Asesor'             — operaciones del taller (ventas, servicios, inventario, vehículos, caja)
     //   'Tecnico' / 'Técnico' — lectura operativa + actualizar campos operativos de servicios
 
     function isSuperAdmin() {
@@ -37,7 +37,7 @@ service cloud.firestore {
     }
 
     function isStaff() {
-      // Superadmin o Asesor — pueden leer y escribir en operaciones, finanzas y flotilla
+      // Superadmin o Asesor — pueden leer y escribir en operaciones y finanzas
       return getUserRole() in ['Superadministrador', 'Asesor'];
     }
 
@@ -216,41 +216,9 @@ service cloud.firestore {
       allow write: if isStaff();
     }
 
-    // ─── Flotilla (solo Staff) ────────────────────────────────────────
-    match /drivers/{id} {
-      allow read: if isStaff();
-      allow write: if isStaff();
-    }
-
-    match /rentalPayments/{id} {
-      allow read: if isStaff();
-      allow write: if isStaff();
-    }
-
-    match /dailyRentalCharges/{id} {
-      allow read: if isStaff();
-      allow write: if isStaff();
-    }
-
-    match /manualDebts/{id} {
-      allow read: if isStaff();
-      allow write: if isStaff();
-    }
-
-    match /ownerWithdrawals/{id} {
-      allow read: if isStaff();
-      allow write: if isStaff();
-    }
-
-    match /vehicleExpenses/{id} {
-      allow read: if isStaff();
-      allow write: if isStaff();
-    }
-
-    match /fleetMonthlyBalances/{id} {
-      allow read: if isStaff();
-      allow write: if isStaff();
-    }
+    // Flotilla retirada (dic-2026): drivers, rentalPayments, dailyRentalCharges, manualDebts, ownerWithdrawals,
+    // vehicleExpenses y fleetMonthlyBalances quedan sin regla propia y los cierra el deny-by-default del final.
+    // Sus datos se conservan y solo se leen con Admin SDK (scripts/exportar-y-borrar-flotilla.ts).
 
     // ─── Caja y Finanzas (solo Staff) ─────────────────────────────────
     match /cashDrawerState/{id} {

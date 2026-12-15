@@ -8,7 +8,6 @@ export * from './export.service';
 export * from './inventory.service';
 export * from './personnel.service';
 export * from './purchase.service';
-export * from './rental.service';
 export * from './sale.service';
 export * from './service.service';
 export * from './dashboard.service';

@@ -13,7 +13,7 @@ import {
   Users, Truck, PlusCircle, ShoppingCart, Car,
   ListOrdered, BarChart3, FileJson, DollarSign,
   ChevronDown, Menu, X, CalendarDays,
-  HandCoins, TrendingDown, Gauge, FileText,
+  FileText,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -54,7 +54,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Agenda',
     items: [
-      { label: 'Agenda', path: '/agenda', icon: CalendarDays, permissions: ['services:view'] },
+      { label: 'Agenda', path: '/agenda', icon: CalendarDays, permissions: ['services:view', 'services:create', 'agenda:view'] },
     ],
   },
   {
@@ -69,7 +69,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Vehículos',
     items: [
-      { label: 'Ver Vehículos',    path: '/vehiculos',      icon: Car,        permissions: ['vehicles:view', 'vehicles:manage', 'fleet:view'] },
+      { label: 'Ver Vehículos',    path: '/vehiculos',      icon: Car,        permissions: ['vehicles:view', 'vehicles:manage'] },
       { label: 'Lista de Precios', path: '/listadeprecios', icon: ListOrdered, permissions: ['inventory:view', 'inventory:create', 'inventory:edit'] },
     ],
   },
@@ -81,15 +81,6 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Ventas',            path: '/punto-de-venta?tab=ventas',   icon: Receipt,     permissions: ['pos:view_sales'] },
       { label: 'Compras',           path: '/punto-de-venta?tab=compras',  icon: ShoppingCart, permissions: ['purchases:view'] },
       { label: 'Proveedores',       path: '/punto-de-venta?tab=proveedores', icon: Truck,   permissions: ['purchases:view'] },
-    ],
-  },
-  {
-    label: 'Flotilla',
-    items: [
-      { label: 'Ver Flotilla',        path: '/flotilla',                         icon: Truck,        permissions: ['fleet:view'] },
-      { label: 'Registrar Abono',     path: '/flotilla?action=abono',            icon: HandCoins,    permissions: ['fleet:manage_rentals'] },
-      { label: 'Registrar Cargo',     path: '/flotilla?action=cargo',            icon: TrendingDown, permissions: ['fleet:manage_rentals'] },
-      { label: 'Gastos y Retiros',    path: '/flotilla?tab=gastos',              icon: Gauge,        permissions: ['fleet:manage_rentals'] },
     ],
   },
   {
@@ -300,8 +291,7 @@ function AppTopNavInner({
                       g.label !== "Agenda" &&
                       g.label !== "Servicios" &&
                       g.label !== "Vehículos" &&
-                      g.label !== "Punto de Venta" &&
-                      g.label !== "Flotilla"
+                      g.label !== "Punto de Venta"
                   )
                   .map((group) => (
                     <div key={group.label} className="mt-2 text-white">
@@ -343,7 +333,7 @@ function AppTopNavInner({
       <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-black text-white backdrop-blur-none border-t pb-safe border-white/10 shadow-[0_-4px_12px_rgba(0,0,0,0.5)]">
         <div className="flex items-center justify-around h-16 px-2">
           {(() => {
-            const bottomNavLabels = ["Servicios", "Vehículos", "Punto de Venta", "Flotilla"];
+            const bottomNavLabels = ["Servicios", "Vehículos", "Punto de Venta"];
             const bottomGroups = visibleGroups.filter(g => bottomNavLabels.includes(g.label));
 
             // Map each group to its respective icon
@@ -351,7 +341,6 @@ function AppTopNavInner({
               "Servicios": Wrench,
               "Vehículos": Car,
               "Punto de Venta": Package,
-              "Flotilla": Truck,
             };
 
             const renderedGroups = bottomGroups.map(group => {

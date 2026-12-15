@@ -295,106 +295,12 @@ export interface Personnel {
   monthlySalary?: number;
 }
 
-export interface OwnerWithdrawal {
-  id: string;
-  ownerName: string;
-  date: string;
-  amount: number;
-  note?: string;
-}
-
-export interface VehicleExpense {
-  id: string;
-  vehicleId: string;
-  description: string;
-  amount: number;
-  date?: string;
-  vehicleLicensePlate?: string;
-  [k: string]: any;
-}
-
-export interface DailyRentalCharge {
-  id: string;
-  driverId: string;
-  amount: number;
-  date: string;
-  vehicleLicensePlate?: string;
-}
-
-export type RentalPayment = {
-  id: string;
-  date: string;
-  driverId: string;
-  amount: number;
-  paymentMethod?: PaymentMethod;
-  note?: string;
-  vehicleLicensePlate?: string;
-  registeredByName?: string;
-  driverName?: string;
-  paymentDate?: string;
-  [k: string]: any;
-};
-
-export interface ManualDebtEntry {
-  id: string;
-  driverId: string;
-  amount: number;
-  reason: string;
-  date: string;
-  note?: string;
-}
-
-export type Fine = {
-  id: string;
-  date: string;
-  type: string;
-  amount: number;
-  description: string;
-};
-
-export type Paperwork = {
-  id: string;
-  name: string;
-  dueDate?: string;
-  expirationDate?: string;
-  [k: string]: any;
-};
-
-export type FineCheck = {
-  id: string;
-  checkDate: string;
-  status: "Sin Multas" | "Con Multas" | "Pendiente";
-  note?: string;
-  fines?: Fine[];
-  checkedByName?: string;
-  [k: string]: any;
-};
-
-export interface Driver {
-  id: string;
-  name: string;
-  hasNotaryPower?: boolean;
-  notaryPowerRegistrationDate?: string;
-  notaryPowerExpirationDate?: string;
-  contractDate?: string;
-  assignedVehicleId?: string;
-  isArchived?: boolean;
-  phone?: string;
-  emergencyPhone?: string;
-  address?: string;
-  requiredDepositAmount?: number;
-  depositAmount?: number;
-  documents?: Record<string, string>;
-  assignedVehicleLicensePlate?: string;
-  [k: string]: any;
-}
-
+// Los docs viejos de `vehicles` pueden traer campos de la flotilla retirada: la app ya no los lee ni los escribe
+// (la lista y su limpieza están en scripts/exportar-y-borrar-flotilla.ts).
 export interface Vehicle {
   id: string;
   name: string;
   ownerName?: string;
-  ownerLicence?: string;
-  ownerAddress?: string;
   licensePlate: string;
   make: string;
   model: string;
@@ -402,32 +308,12 @@ export interface Vehicle {
   ownerPhone?: string;
   color?: string;
   vin?: string;
-  engineSerialNumber?: string; // ✅ Campo añadido
+  engineSerialNumber?: string;
   notes?: string;
-  isFleetVehicle?: boolean;
-  purchasePrice?: number;
-  dailyRentalCost?: number;
-  gpsCost?: number;
-  insuranceCost?: number;
-  adminCost?: number;
   currentMileage?: number;
-  assignedDriverId?: string | null;
   lastServiceDate?: string;
-  fineChecks?: FineCheck[];
-  paperwork?: Paperwork[];
-  documents?: Record<string, string>; // ✅ Campo añadido para almacenamiento de archivos
   engine?: string;
   chatMetaLink?: string;
-  assignedDriverName?: string;
-}
-
-// ── Legacy VehicleGroup (kept for migration safety) ─────────────────────────
-export interface GroupItemOption { inventoryItemId: string; name: string; quantity: number; }
-export interface VehicleGroup {
-  id: string; name: string; description?: string;
-  items: { aceites: GroupItemOption[]; filtrosAceite: GroupItemOption[]; filtrosAire: GroupItemOption[]; bujias: GroupItemOption[]; otros: GroupItemOption[]; };
-  members: { make: string; model: string; startYear?: number; endYear?: number; }[];
-  createdAt?: string; updatedAt?: string;
 }
 
 // ── Lista de Precios v2 ──────────────────────────────────────────────────────
@@ -514,12 +400,6 @@ export interface NextServiceInfo {
   mileage?: number;
 }
 
-export interface EngineData {
-  insumos?: any;
-  servicios?: any;
-  name?: string;
-}
-
 export interface ServiceTypeRecord {
   id: string;
   name: string;
@@ -561,21 +441,6 @@ export interface InitialCashBalance {
   timestamp: string;
 }
 
-export interface FinancialSummary {
-  totalTechnicianSalaries: number;
-  totalAdministrativeSalaries: number;
-  totalFixedExpenses: number;
-  totalVariableCommissions: number;
-  totalBaseExpenses: number;
-}
-
-export interface Infraction {
-  id: string;
-  totalAmount: number;
-  paidAmount: number;
-  payments: Payment[];
-}
-
 export interface MonthlyBalances {
   id: string; // ej. "2026-04"
   cashTotal: number;
@@ -585,21 +450,3 @@ export interface MonthlyBalances {
   updatedBy: string;
 }
 
-// ── Agenda del Taller (Citas) ───────────────────────────────────────
-
-export interface WorkshopAppointment {
-  id: string;
-  clientName: string;
-  clientPhone: string;
-  vehicleInfo: string;          // "Honda Civic 2020" o descripción breve
-  serviceType: string;          // "Cambio de aceite", "Afinación", etc.
-  date: string;                 // ISO date: "2026-04-16"
-  timeSlot: '08:30' | '13:30';
-  slotIndex: number;            // 0-3 (posición dentro del bloque)
-  status: 'scheduled' | 'confirmed' | 'completed' | 'cancelled';
-  notes?: string;
-  createdAt?: any;
-  createdBy?: string;
-  source?: 'platform' | 'whatsapp';
-  serviceRecordId?: string;     // Link al servicio creado
-}

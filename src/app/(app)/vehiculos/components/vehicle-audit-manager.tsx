@@ -9,18 +9,23 @@ import { format, differenceInDays } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { parseDate } from '@/lib/forms';
 import {
-  AlertTriangle, Check, Car, Phone,
+  AlertTriangle, Check, Car,
   Wrench, Edit2, Trash2,
   SearchX, CopyMinus, UserX, ShieldQuestion, CalendarX
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { vehicleAccess } from "@/lib/vehicles/permissions";
+import { groupDuplicatePlates } from "@/lib/vehicles/directory";
 
 interface VehicleAuditManagerProps {
   vehicles: Vehicle[];
-  permissions: any;
+  permissions: Set<string>;
   onEdit: (v: Vehicle) => void;
-  onDelete: (id: string) => void;
+  onDelete: (id: string) => Promise<void>;
 }
+
+const serviceTime = (v: Vehicle) => (v.lastServiceDate ? parseDate(v.lastServiceDate)?.getTime() || 0 : 0);
 
 function getServiceData(v: Vehicle) {
   if (!v.lastServiceDate) return { label: 'Sin registros', color: 'text-slate-400' };
@@ -36,29 +41,16 @@ function getServiceData(v: Vehicle) {
 
 export function VehicleAuditManager({ vehicles, permissions, onEdit, onDelete }: VehicleAuditManagerProps) {
   const [activeTab, setActiveTab] = useState<"duplicados" | "incompletos" | "sin-servicios">("duplicados");
+  const { canManage, canDelete } = vehicleAccess(permissions);
 
-  // ── Duplicate Analysis ──────────────────────────────────────────────
+  // ── Duplicate Analysis (placa normalizada: «ABC-123» y «abc 123» chocan) ──
   const duplicateGroups = useMemo(() => {
-    const map = new Map<string, Vehicle[]>();
-    vehicles.forEach(v => {
-      const plate = (v.licensePlate || '').trim().toUpperCase();
-      if (!plate) return;
-      if (!map.has(plate)) map.set(plate, []);
-      map.get(plate)!.push(v);
-    });
-
-    const groups: { plate: string; vehicles: Vehicle[] }[] = [];
-    map.forEach((list, plate) => {
-      if (list.length > 1) {
-        list.sort((a, b) => {
-          const dateA = a.lastServiceDate ? parseDate(a.lastServiceDate)?.getTime() || 0 : 0;
-          const dateB = b.lastServiceDate ? parseDate(b.lastServiceDate)?.getTime() || 0 : 0;
-          return dateB - dateA;
-        });
-        groups.push({ plate, vehicles: list });
-      }
-    });
-    return groups.sort((a, b) => b.vehicles.length - a.vehicles.length);
+    return groupDuplicatePlates(vehicles)
+      .map((group) => ({
+        plate: group.plate,
+        vehicles: [...group.vehicles].sort((a, b) => serviceTime(b) - serviceTime(a)),
+      }))
+      .sort((a, b) => b.vehicles.length - a.vehicles.length);
   }, [vehicles]);
 
   // ── Incomplete Analysis ─────────────────────────────────────────────
@@ -150,6 +142,8 @@ export function VehicleAuditManager({ vehicles, permissions, onEdit, onDelete }:
           return (
             <button
               key={tab.id}
+              type="button"
+              aria-pressed={isActive}
               onClick={() => setActiveTab(tab.id)}
               className={cn(
                 "px-5 py-2 rounded-lg text-sm font-semibold transition-all duration-200 flex items-center gap-2",
@@ -215,13 +209,23 @@ export function VehicleAuditManager({ vehicles, permissions, onEdit, onDelete }:
                                 <p className="text-xs text-muted-foreground font-mono mt-0.5">ID: {v.id}</p>
                               </div>
                               <div className="flex items-center gap-1">
-                                <Button size="icon" variant="outline" className="h-8 w-8 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200" onClick={() => onEdit(v)}>
-                                  <Edit2 className="w-3.5 h-3.5" />
-                                </Button>
-                                {permissions.has('vehicles:delete') && (
-                                  <Button size="icon" variant="outline" className="h-8 w-8 hover:bg-red-50 hover:text-red-600 hover:border-red-200" onClick={() => onDelete(v.id)}>
-                                    <Trash2 className="w-3.5 h-3.5 text-red-500" />
+                                {canManage && (
+                                  <Button size="icon" variant="outline" aria-label={`Editar ${v.licensePlate || 'vehículo'}`} className="h-8 w-8 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200" onClick={() => onEdit(v)}>
+                                    <Edit2 className="w-3.5 h-3.5" />
                                   </Button>
+                                )}
+                                {canDelete && (
+                                  <ConfirmDialog
+                                    triggerButton={
+                                      <Button size="icon" variant="outline" aria-label={`Eliminar ${v.licensePlate || 'vehículo'}`} className="h-8 w-8 hover:bg-red-50 hover:text-red-600 hover:border-red-200">
+                                        <Trash2 className="w-3.5 h-3.5 text-red-500" />
+                                      </Button>
+                                    }
+                                    title={`¿Eliminar este registro de ${group.plate}?`}
+                                    description={`${v.make || 'Sin marca'} ${v.model || ''} · ${v.ownerName || 'sin dueño'}. Solo se pueden eliminar registros sin órdenes de servicio ni citas. Esta acción no se puede deshacer.`}
+                                    confirmText="Eliminar"
+                                    onConfirm={() => onDelete(v.id)}
+                                  />
                                 )}
                               </div>
                             </div>
@@ -249,7 +253,7 @@ export function VehicleAuditManager({ vehicles, permissions, onEdit, onDelete }:
                     <div className="mt-4 p-3 bg-purple-50 rounded-lg text-sm text-purple-800 flex gap-3">
                       <AlertTriangle className="w-5 h-5 shrink-0 opacity-70" />
                       <p>
-                        <strong>Resolución recomendada:</strong> Compara los dueños y el historial de servicios. Conserva el registro más verídico y elimina los duplicados.
+                        <strong>Resolución recomendada:</strong> Compara los dueños y el historial de servicios. Si la placa de un registro está mal capturada, corrígela. Solo se puede eliminar un registro sin órdenes de servicio ni citas; si los dos tienen historial, consérvalos por ahora: la fusión de registros aún no está disponible.
                       </p>
                     </div>
                   </div>
@@ -283,11 +287,13 @@ export function VehicleAuditManager({ vehicles, permissions, onEdit, onDelete }:
                       </CardTitle>
                       <CardDescription className="font-mono text-xs mt-1">ID: {v.id.slice(-6)}</CardDescription>
                     </div>
-                    <div className="absolute right-4 top-4">
-                      <Button size="icon" variant="ghost" className="h-8 w-8 hover:bg-amber-100 hover:text-amber-700" onClick={() => onEdit(v)}>
-                        <Edit2 className="w-4 h-4" />
-                      </Button>
-                    </div>
+                    {canManage && (
+                      <div className="absolute right-4 top-4">
+                        <Button size="icon" variant="ghost" aria-label={`Editar ${v.licensePlate || 'vehículo'}`} className="h-8 w-8 hover:bg-amber-100 hover:text-amber-700" onClick={() => onEdit(v)}>
+                          <Edit2 className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    )}
                   </CardHeader>
                   <CardContent className="p-4 flex-1 flex flex-col bg-white">
                     {v.ownerName && (
@@ -344,11 +350,13 @@ export function VehicleAuditManager({ vehicles, permissions, onEdit, onDelete }:
                         {v.make || 'Sin Marca'} {v.model} {v.year ? `· ${v.year}` : ''}
                       </CardDescription>
                     </div>
-                    <div className="absolute right-4 top-4">
-                      <Button size="icon" variant="ghost" className="h-8 w-8 hover:bg-slate-200 hover:text-slate-700" onClick={() => onEdit(v)}>
-                        <Edit2 className="w-4 h-4" />
-                      </Button>
-                    </div>
+                    {canManage && (
+                      <div className="absolute right-4 top-4">
+                        <Button size="icon" variant="ghost" aria-label={`Editar ${v.licensePlate || 'vehículo'}`} className="h-8 w-8 hover:bg-slate-200 hover:text-slate-700" onClick={() => onEdit(v)}>
+                          <Edit2 className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    )}
                   </CardHeader>
                   <CardContent className="p-4 flex-1 flex flex-col bg-white">
                     {v.ownerName && (

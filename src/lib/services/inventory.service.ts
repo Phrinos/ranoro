@@ -8,7 +8,6 @@ import {
   addDoc,
   updateDoc,
   deleteDoc as fbDeleteDoc,
-  writeBatch,
   query,
   getDocs,
   where,
@@ -16,15 +15,20 @@ import {
   serverTimestamp,
   setDoc,
   limit,
-  orderBy,
   getCountFromServer,
   increment,
+  getDocFromServer,
+  getDocsFromServer,
+  runTransaction,
 } from 'firebase/firestore';
 import { db } from '../firebaseClient';
-import type { InventoryItem, ServiceTypeRecord, InventoryCategory, Supplier, Vehicle, MonthlyFixedExpense, Paperwork, FineCheck, ServiceItem, VehicleGroup } from "@/types";
+import type { InventoryItem, ServiceTypeRecord, InventoryCategory, Supplier, Vehicle, MonthlyFixedExpense, ServiceItem } from "@/types";
 import { cleanObjectForFirestore } from '../forms';
-import { nanoid } from 'nanoid';
 import { VEHICLE_COLLECTION, MASTER_CATALOG_COLLECTION } from '../vehicle-constants';
+import { normalizePlate } from '../vehicles/plate';
+import { plateLookupCandidates } from '../vehicles/plate-lookup';
+import { VehicleRuleError } from '../vehicles/errors';
+import { addModel, normalizeMakeName, removeModel, renameModel, sameCatalogName, type CatalogMake } from '../vehicles/catalog';
 
 const getDocById = async (collectionName: string, id: string): Promise<any> => {
     if (!db) throw new Error("Database not initialized.");
@@ -33,12 +37,7 @@ const getDocById = async (collectionName: string, id: string): Promise<any> => {
     return docSnap.exists() ? { id: docSnap.id, ...docSnap.data() } : null;
 };
 
-export const deleteCollectionDoc = async (collectionName: string, id: string) => {
-    if (!db) throw new Error("Database not initialized.");
-    await fbDeleteDoc(doc(db, collectionName, id));
-}
-
-const onItemsUpdate = (callback: (items: InventoryItem[]) => void): (() => void) => {
+const onItemsUpdate = (callback: (items: InventoryItem[]) => void, onError?: (error: unknown) => void): (() => void) => {
     if (!db) return () => {};
     const q = query(collection(db, "inventoryItems"));
     return onSnapshot(q, (snapshot) => {
@@ -61,7 +60,7 @@ const onItemsUpdate = (callback: (items: InventoryItem[]) => void): (() => void)
                 lowStockThreshold: Number(data.lowStockThreshold ?? 5),
             } as InventoryItem;
         }));
-    });
+    }, onError);
 };
 
 const onItemsUpdatePromise = async (): Promise<InventoryItem[]> => {
@@ -274,38 +273,10 @@ const getVehicleCount = async (): Promise<number> => {
     return snapshot.data().count;
 };
 
-const searchVehicles = async (term: string): Promise<Vehicle[]> => {
-    if (!db) return [];
-    const upperTerm = term.toUpperCase().trim();
-    if (!upperTerm) return [];
-    
-    // Simular un buscador sobre la db con prefijos limitados (para Placas y Nombres)
-    const qPlate = query(
-        collection(db, "vehicles"),
-        where("licensePlate", ">=", upperTerm),
-        where("licensePlate", "<=", upperTerm + '\uf8ff'),
-        limit(50)
-    );
-    // Nota: Nombres requieren coincidencia de mayúsculas o normalización. Lo más común es la placa.
-    const [snap1] = await Promise.all([getDocs(qPlate)]);
-    
-    const map = new Map<string, Vehicle>();
-    snap1.docs.forEach(d => map.set(d.id, { id: d.id, ...d.data() } as Vehicle));
-    return Array.from(map.values());
-};
-
-const onFleetVehiclesUpdate = (callback: (vehicles: Vehicle[]) => void): (() => void) => {
-    if (!db) return () => {};
-    const q = query(collection(db, "vehicles"), where("isFleetVehicle", "==", true));
-    return onSnapshot(q, (snapshot) => {
-        const vehicles = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Vehicle));
-        callback(vehicles);
-    }, (error) => {
-        console.warn("Error listening to fleet vehicles:", error);
-    });
-};
-
-const onVehiclesUpdate = (callback: (vehicles: Vehicle[]) => void): (() => void) => {
+const onVehiclesUpdate = (
+    callback: (vehicles: Vehicle[]) => void,
+    onError?: (error: unknown) => void
+): (() => void) => {
     if (!db) return () => {};
     const q = query(collection(db, "vehicles"));
     return onSnapshot(q, (snapshot) => {
@@ -316,6 +287,23 @@ const onVehiclesUpdate = (callback: (vehicles: Vehicle[]) => void): (() => void)
             return dateB - dateA;
         });
         callback(vehicles);
+    }, (error) => {
+        console.warn("Error listening to vehicles:", error);
+        onError?.(error);
+    });
+};
+
+const onVehicleDocUpdate = (
+    id: string,
+    callback: (vehicle: Vehicle | null) => void,
+    onError?: (error: unknown) => void
+): (() => void) => {
+    if (!db || !id) return () => {};
+    return onSnapshot(doc(db, "vehicles", id), (docSnap) => {
+        callback(docSnap.exists() ? ({ id: docSnap.id, ...docSnap.data() } as Vehicle) : null);
+    }, (error) => {
+        console.warn(`Error listening to vehicle ${id}:`, error);
+        onError?.(error);
     });
 };
 
@@ -330,101 +318,94 @@ const onVehiclesUpdatePromise = async (): Promise<Vehicle[]> => {
     });
 };
 
-const onSystemVehicleStatsUpdate = (callback: (stats: any) => void): (() => void) => {
-    if (!db) return () => {};
-    return onSnapshot(doc(db, "systemStats", "vehicles"), (docSnap) => {
-        if (docSnap.exists()) {
-            callback(docSnap.data());
-        } else {
-            callback(null);
-        }
-    });
-};
-
 const getVehicleById = async (id: string): Promise<Vehicle | undefined> => {
     if (!db) return undefined;
     const docSnap = await getDoc(doc(db, "vehicles", id));
     return docSnap.exists() ? { id: docSnap.id, ...docSnap.data() } as Vehicle : undefined;
 };
 
+const describeVehicle = (vehicle: Partial<Vehicle>): string => {
+    const car = [vehicle.make, vehicle.model, vehicle.year].filter(Boolean).join(' ');
+    const owner = vehicle.ownerName?.trim();
+    return [car, owner ? `de ${owner}` : ''].filter(Boolean).join(' ') || 'sin datos';
+};
+
+// Los chequeos que protegen una escritura leen del servidor: con la caché persistente, un getDocs sin red puede
+// contestar con datos viejos y dejar pasar un duplicado o un borrado.
+const findOtherVehicleWithPlate = async (rawPlate: string, ownId?: string): Promise<Vehicle | null> => {
+    const candidates = plateLookupCandidates(rawPlate);
+    if (candidates.length === 0) return null;
+    const snapshot = await getDocsFromServer(
+        query(collection(db, "vehicles"), where("licensePlate", "in", candidates), limit(5))
+    );
+    const match = snapshot.docs.find((d) => d.id !== ownId);
+    return match ? ({ id: match.id, ...match.data() } as Vehicle) : null;
+};
+
+// La placa se guarda normalizada y no se permite dar de alta (ni cambiar a) una placa que ya tiene otro vehículo.
+// Al editar sin cambiar la placa no se vuelve a revisar: los duplicados viejos se deben poder corregir.
+const prepareVehicleData = async (data: Partial<Vehicle>, id?: string): Promise<Partial<Vehicle>> => {
+    const { id: _ignoredId, ...rest } = data;
+    if (rest.licensePlate === undefined) return rest;
+
+    const plate = normalizePlate(rest.licensePlate);
+    if (plate.length < 3) throw new VehicleRuleError("La placa debe tener al menos 3 letras o números.");
+
+    if (id) {
+        const current = await getDocFromServer(doc(db, "vehicles", id));
+        if (!current.exists()) throw new VehicleRuleError("Este vehículo ya no existe; recarga la página.");
+        if (normalizePlate(current.data().licensePlate) === plate) return { ...rest, licensePlate: plate };
+    }
+
+    const other = await findOtherVehicleWithPlate(rest.licensePlate, id);
+    if (other) {
+        throw new VehicleRuleError(
+            `La placa ${plate} ya está registrada en otro vehículo (${describeVehicle(other)}). ` +
+            "Selecciona ese vehículo en lugar de registrarlo de nuevo, o corrige la placa."
+        );
+    }
+    return { ...rest, licensePlate: plate };
+};
+
 const saveVehicle = async (data: Partial<Vehicle>, id?: string): Promise<Vehicle> => {
     if (!db) throw new Error("Database not initialized.");
-    if(id) {
-      const vehicleRef = doc(db, 'vehicles', id);
-      await updateDoc(vehicleRef, cleanObjectForFirestore(data));
-      const updatedDoc = await getDoc(vehicleRef);
-      if (!updatedDoc.exists()) throw new Error("Failed to retrieve updated vehicle");
-      return { id, ...updatedDoc.data() } as Vehicle;
+    const payload = cleanObjectForFirestore(await prepareVehicleData(data, id));
+    if (id) {
+        const vehicleRef = doc(db, 'vehicles', id);
+        await updateDoc(vehicleRef, payload);
+        const updatedDoc = await getDoc(vehicleRef);
+        if (!updatedDoc.exists()) throw new Error("Failed to retrieve updated vehicle");
+        return { id, ...updatedDoc.data() } as Vehicle;
     }
-    const docRef = await addDoc(collection(db, 'vehicles'), cleanObjectForFirestore(data));
+    const docRef = await addDoc(collection(db, 'vehicles'), payload);
     const newDoc = await getDoc(docRef);
     if (!newDoc.exists()) throw new Error("Failed to create or retrieve new vehicle");
     return { id: docRef.id, ...newDoc.data() } as Vehicle;
 };
 
-const addVehicle = async (data: Partial<Vehicle>): Promise<Vehicle> => {
-    if (!db) throw new Error("Database not initialized.");
-    const docRef = await addDoc(collection(db, 'vehicles'), cleanObjectForFirestore(data));
-    const newDoc = await getDoc(docRef);
-    return { id: docRef.id, ...newDoc.data() } as Vehicle;
-};
+const addVehicle = (data: Partial<Vehicle>): Promise<Vehicle> => saveVehicle(data);
 
 const getVehicleDocRef = (id: string) => {
     if (!db) throw new Error("Database not initialized.");
     return doc(db, 'vehicles', id);
 }
 
+// Un vehículo con órdenes (o cotizaciones) o con citas no se borra: esas órdenes quedarían apuntando a un
+// vehicleId inexistente y completeService/saveService (Entregado) fallarían al actualizar vehicles/{id}, abortando
+// el cobro completo (CAT-V01). La fusión de duplicados con historial es otra operación, todavía pendiente.
 const deleteVehicle = async (id: string): Promise<void> => {
     if (!db) throw new Error("Database not initialized.");
+    const [services, appointments] = await Promise.all([
+        getDocsFromServer(query(collection(db, "serviceRecords"), where("vehicleId", "==", id), limit(1))),
+        getDocsFromServer(query(collection(db, "appointments"), where("vehicleId", "==", id), limit(1))),
+    ]);
+    if (!services.empty) {
+        throw new VehicleRuleError("Este vehículo tiene órdenes de servicio o cotizaciones; no se puede eliminar.");
+    }
+    if (!appointments.empty) {
+        throw new VehicleRuleError("Este vehículo tiene citas en la agenda; no se puede eliminar.");
+    }
     await fbDeleteDoc(doc(db, "vehicles", id));
-};
-
-const savePaperwork = async (vehicleId: string, paperwork: Omit<Paperwork, 'id'>, id?: string): Promise<void> => {
-    const vehicleRef = doc(db, 'vehicles', vehicleId);
-    const vehicleDoc = await getDoc(vehicleRef);
-    if (!vehicleDoc.exists()) throw new Error("Vehicle not found.");
-    
-    const existingPaperwork: Paperwork[] = (vehicleDoc.data() as any).paperwork || [];
-    if (id) {
-        const index = existingPaperwork.findIndex(p => p.id === id);
-        if (index >= 0) {
-            existingPaperwork[index] = { ...(paperwork as Paperwork), id };
-        } else {
-            existingPaperwork.push({ ...(paperwork as Paperwork), id });
-        }
-    } else {
-        existingPaperwork.push({ ...(paperwork as Paperwork), id: nanoid() });
-    }
-    await updateDoc(vehicleRef, { paperwork: existingPaperwork });
-};
-
-const deletePaperwork = async (vehicleId: string, paperworkId: string): Promise<void> => {
-    const vehicleRef = doc(db, 'vehicles', vehicleId);
-    const vehicleDoc = await getDoc(vehicleRef);
-    if (!vehicleDoc.exists()) throw new Error("Vehicle not found.");
-    
-    const existingPaperwork: Paperwork[] = (vehicleDoc.data() as any).paperwork || [];
-    const updatedPaperwork = existingPaperwork.filter(p => p.id !== paperworkId);
-    await updateDoc(vehicleRef, { paperwork: updatedPaperwork });
-};
-
-const saveFineCheck = async (vehicleId: string, fineCheck: Omit<FineCheck, 'id'>, id?: string): Promise<void> => {
-    const vehicleRef = doc(db, 'vehicles', vehicleId);
-    const vehicleDoc = await getDoc(vehicleRef);
-    if (!vehicleDoc.exists()) throw new Error("Vehicle not found.");
-    
-    const existingFineChecks: FineCheck[] = (vehicleDoc.data() as any).fineChecks || [];
-    if (id) {
-        const index = existingFineChecks.findIndex(f => f.id === id);
-        if (index >= 0) {
-            existingFineChecks[index] = { ...(fineCheck as FineCheck), id };
-        } else {
-            existingFineChecks.push({ ...(fineCheck as FineCheck), id });
-        }
-    } else {
-        existingFineChecks.push({ ...(fineCheck as FineCheck), id: nanoid() });
-    }
-    await updateDoc(vehicleRef, { fineChecks: existingFineChecks });
 };
 
 const onFixedExpensesUpdate = (callback: (expenses: MonthlyFixedExpense[]) => void): (() => void) => {
@@ -503,31 +484,6 @@ const deleteMasterMake = async (makeName: string): Promise<void> => {
     await fbDeleteDoc(doc(db, MASTER_CATALOG_COLLECTION, makeName));
 };
 
-// --- Vehicle Groups ---
-
-const onVehicleGroupsUpdate = (callback: (groups: VehicleGroup[]) => void): (() => void) => {
-    if (!db) return () => {};
-    const q = query(collection(db, "vehicleGroups"));
-    return onSnapshot(q, (snapshot) => {
-        callback(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as VehicleGroup)));
-    });
-};
-
-const saveVehicleGroup = async (group: Partial<VehicleGroup>, id?: string): Promise<void> => {
-    if (!db) throw new Error("Database not initialized.");
-    const dataToSave = { ...cleanObjectForFirestore(group), updatedAt: serverTimestamp() };
-    if (id) {
-        await updateDoc(doc(db, 'vehicleGroups', id), dataToSave);
-    } else {
-        await addDoc(collection(db, 'vehicleGroups'), { ...dataToSave, createdAt: serverTimestamp() });
-    }
-};
-
-const deleteVehicleGroup = async (id: string): Promise<void> => {
-    if (!db) throw new Error("Database not initialized.");
-    await fbDeleteDoc(doc(db, "vehicleGroups", id));
-};
-
 // ── Lista de Precios v2 — pricingGroups ────────────────────────────────────
 
 const PRICING_GROUPS_COLLECTION = "pricingGroups";
@@ -559,8 +515,6 @@ const deletePricingGroup = async (id: string): Promise<void> => {
 };
 
 // ── Oils Catalog (single doc: oilsCatalog/main) ───────────────────────────
-
-const OILS_CATALOG_DOC = "oilsCatalog/main";
 
 const getOilsCatalog = async (): Promise<any[]> => {
     if (!db) return [];
@@ -607,16 +561,78 @@ const deletePartType = async (id: string): Promise<void> => {
     await fbDeleteDoc(doc(db, "partTypesCatalog", id));
 };
 
-const createNewMake = async (makeName: string): Promise<void> => {
+// ── Catálogo de marcas y modelos (vehicleData/{MARCA}) ────────────────────
+
+const CATALOG_CACHE_TTL_MS = 5 * 60 * 1000;
+let catalogCache: { loadedAt: number; promise: Promise<CatalogMake[]> } | null = null;
+
+const invalidateVehicleCatalog = () => {
+    catalogCache = null;
+};
+
+const getVehicleCatalog = async (): Promise<CatalogMake[]> => {
+    if (!db) return [];
+    const snapshot = await getDocs(collection(db, VEHICLE_COLLECTION));
+    return snapshot.docs.map((d) => {
+        const models = d.data().models;
+        return { make: d.id, models: Array.isArray(models) ? models : [] };
+    });
+};
+
+// El formulario de vehículo se abre muchas veces: comparte una sola lectura del catálogo por unos minutos.
+const getVehicleCatalogCached = (): Promise<CatalogMake[]> => {
+    if (catalogCache && Date.now() - catalogCache.loadedAt < CATALOG_CACHE_TTL_MS) return catalogCache.promise;
+    const promise = getVehicleCatalog().catch((error) => {
+        catalogCache = null;
+        throw error;
+    });
+    catalogCache = { loadedAt: Date.now(), promise };
+    return promise;
+};
+
+const createNewMake = async (makeName: string): Promise<string> => {
     if (!db) throw new Error("Database not initialized.");
-    const makeRef = doc(db, VEHICLE_COLLECTION, makeName.toUpperCase().trim());
-    await setDoc(makeRef, { models: [] }, { merge: false });
+    const make = normalizeMakeName(makeName);
+    const existing = await getDocsFromServer(collection(db, VEHICLE_COLLECTION));
+    const clash = existing.docs.find((d) => sameCatalogName(d.id, make));
+    if (clash) throw new VehicleRuleError(`La marca ${clash.id} ya existe.`);
+
+    const makeRef = doc(db, VEHICLE_COLLECTION, make);
+    await runTransaction(db, async (tx) => {
+        const snap = await tx.get(makeRef);
+        if (snap.exists()) throw new VehicleRuleError(`La marca ${make} ya existe.`);
+        tx.set(makeRef, { models: [] });
+    });
+    invalidateVehicleCatalog();
+    return make;
 };
 
 const deleteMake = async (makeName: string): Promise<void> => {
     if (!db) throw new Error("Database not initialized.");
     await fbDeleteDoc(doc(db, VEHICLE_COLLECTION, makeName));
+    invalidateVehicleCatalog();
 };
+
+const updateMakeModels = async (makeName: string, change: (models: unknown[]) => unknown[]): Promise<void> => {
+    if (!db) throw new Error("Database not initialized.");
+    const makeRef = doc(db, VEHICLE_COLLECTION, makeName);
+    await runTransaction(db, async (tx) => {
+        const snap = await tx.get(makeRef);
+        if (!snap.exists()) throw new VehicleRuleError(`La marca ${makeName} ya no existe; recarga el catálogo.`);
+        const models = snap.data().models;
+        tx.update(makeRef, { models: change(Array.isArray(models) ? models : []) });
+    });
+    invalidateVehicleCatalog();
+};
+
+const addMakeModel = (makeName: string, modelName: string): Promise<void> =>
+    updateMakeModels(makeName, (models) => addModel(models, modelName));
+
+const renameMakeModel = (makeName: string, oldName: string, newName: string): Promise<void> =>
+    updateMakeModels(makeName, (models) => renameModel(models, oldName, newName));
+
+const deleteMakeModel = (makeName: string, modelName: string): Promise<void> =>
+    updateMakeModels(makeName, (models) => removeModel(models, modelName));
 
 
 export const inventoryService = {
@@ -641,30 +657,26 @@ export const inventoryService = {
   saveSupplier,
   deleteSupplier,
   getVehicleCount,
-  searchVehicles,
   onVehiclesUpdate,
-  onFleetVehiclesUpdate,
-  onVehiclesUpdatePromise, onSystemVehicleStatsUpdate,
+  onVehicleDocUpdate,
+  onVehiclesUpdatePromise,
   getVehicleById,
   addVehicle,
   saveVehicle,
   deleteVehicle,
   getVehicleDocRef,
-  savePaperwork,
-  deletePaperwork,
-  saveFineCheck,
   onFixedExpensesUpdate,
   saveFixedExpense,
   deleteFixedExpense,
   onVehicleDataUpdate,
   onVehicleMakeDataUpdate,
-  deleteCollectionDoc,
-  // New Group Functions
-  onVehicleGroupsUpdate,
-  saveVehicleGroup,
-  deleteVehicleGroup,
+  getVehicleCatalog,
+  getVehicleCatalogCached,
   createNewMake,
   deleteMake,
+  addMakeModel,
+  renameMakeModel,
+  deleteMakeModel,
   // Master Catalog
   onMasterVehicleDataUpdate,
   createMasterMake,

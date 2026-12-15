@@ -88,13 +88,13 @@ for (const u of USUARIOS) {
   });
 }
 
-// ── Roles (mismos permisos que placeholderAppRoles y permissions.ts) ─────────
+// ── Roles (ids de src/lib/permissions.ts) ──────────────────────────────────────
 const permisosTodos = [...readFileSync(new URL('../../src/lib/permissions.ts', import.meta.url), 'utf8').matchAll(/\{ id: '([a-z_]+:[a-z_]+)'/g)].map((m) => m[1]);
-if (permisosTodos.length < 40) abortar(`no pude leer los permisos de src/lib/permissions.ts (leí ${permisosTodos.length}).`);
+if (permisosTodos.length < 30) abortar(`no pude leer los permisos de src/lib/permissions.ts (leí ${permisosTodos.length}).`);
 poner('appRoles', 'superadmin_role', { name: 'Superadministrador', permissions: permisosTodos, ...meta });
 poner('appRoles', 'asesor_role', {
   name: 'Asesor',
-  permissions: ['inventory:view', 'services:view', 'services:create', 'services:edit', 'pos:view_sales', 'pos:create_sale', 'fleet:view', 'fleet:create', 'fleet:edit', 'purchases:view', 'finances:view', 'agenda:view', 'agenda:manage', 'vehicles:view', 'vehicles:manage'],
+  permissions: ['inventory:view', 'services:view', 'services:create', 'services:edit', 'pos:view_sales', 'pos:create_sale', 'purchases:view', 'finances:view', 'agenda:view', 'agenda:manage', 'vehicles:view', 'vehicles:manage'],
   ...meta,
 });
 poner('appRoles', 'tech_role', { name: 'Técnico', permissions: ['services:view', 'services:edit', 'inventory:view', 'vehicles:view', 'agenda:view'], ...meta });
@@ -128,7 +128,6 @@ const vehiculos: Array<Vehicle & { ownerEmail?: string }> = MODELOS.map(([make, 
   year,
   color,
   currentMileage: 40000 + i * 13500,
-  isFleetVehicle: false,
   notes: 'Dato sintético de emulador.',
 }));
 for (const v of vehiculos) poner('vehicles', v.id, { ...v, createdAt: iso(-90, '10:00'), ...meta });

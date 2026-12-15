@@ -4,7 +4,7 @@
 import * as React from 'react';
 import { useRoles } from '@/lib/contexts/roles-context';
 import { useAuthContext } from '@/lib/contexts/auth-context';
-import { ALL_PERMISSIONS, PERMISSION_GROUPS } from '@/lib/permissions';
+import { ALL_PERMISSIONS, PERMISSION_GROUPS, RETIRED_FLEET_PERMISSIONS } from '@/lib/permissions';
 
 const LABEL_TO_ID = new Map<string, string>();
 const VALID_IDS = new Set<string>();
@@ -16,14 +16,12 @@ for (const group of PERMISSION_GROUPS) {
   }
 }
 
-const LEGACY_ID_MAP: Record<string, string[]> = {
+const LEGACY_ID_MAP: Record<string, readonly string[]> = {
+  ...RETIRED_FLEET_PERMISSIONS,
   'dashboard:view': [],
   'services:view_history': ['services:view'],
   'inventory:manage': ['inventory:view', 'inventory:create', 'inventory:edit', 'inventory:delete'],
   'inventory:view_public_info': ['inventory:view'],
-  'fleet:manage': ['fleet:view', 'fleet:create', 'fleet:edit', 'vehicles:view', 'vehicles:manage'],
-  'rentals:view': ['fleet:view'],
-  'rentals:manage': ['fleet:manage_rentals'],
   'finances:view_report': ['finances:view'],
   'personnel:manage': ['admin:manage_users_roles'],
   'audits:view': ['admin:view_audit'],

@@ -6,129 +6,128 @@ import { useFormContext } from "react-hook-form";
 import {
   FormField,
   FormItem,
+  FormLabel,
   FormControl,
   FormMessage,
   FormDescription,
 } from "@/components/ui/form";
-import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { capitalizeWords } from "@/lib/utils";
-import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { db } from "@/lib/firebaseClient";
-import { collection, getDocs } from 'firebase/firestore';
-import { VEHICLE_COLLECTION } from "@/lib/vehicle-constants";
-import type { VehicleFormValues } from '@/schemas/vehicle-form-schema';
+import { inventoryService } from "@/lib/services";
+import { normalizePlate } from "@/lib/vehicles/plate";
+import { listMakeNames, listModelNames, type CatalogMake } from "@/lib/vehicles/catalog";
+import type { VehicleFormValues } from "@/schemas/vehicle-form-schema";
 
-interface VehicleMake {
-  make: string;
-  models: string[] | { name: string; generations?: any[] }[];
-}
+// Un vehículo viejo puede traer una marca o un modelo que ya no está en el catálogo (o con otras mayúsculas): se
+// agrega a las opciones para que el Select lo muestre y editar el vehículo no lo borre.
+const withCurrent = (options: string[], current: string | undefined) =>
+  current && !options.includes(current) ? [current, ...options] : options;
 
 export function VehicleForm() {
-  const [vehicleDb, setVehicleDb] = useState<VehicleMake[]>([]);
-  const [isLoadingDb, setIsLoadingDb] = useState(true);
+  const [catalog, setCatalog] = useState<CatalogMake[]>([]);
+  const [isLoadingCatalog, setIsLoadingCatalog] = useState(true);
+  const [catalogFailed, setCatalogFailed] = useState(false);
 
   const { control, watch, setValue } = useFormContext<VehicleFormValues>();
-  
+
   const watchedMake = watch("make");
+  const watchedModel = watch("model");
 
   useEffect(() => {
-    const fetchVehicleData = async () => {
-      setIsLoadingDb(true);
-      try {
-        if (!db) return;
-        const querySnapshot = await getDocs(collection(db, VEHICLE_COLLECTION));
-        const data = querySnapshot.docs.map(doc => ({ make: doc.id, ...doc.data() })) as VehicleMake[];
-        setVehicleDb(data);
-      } catch (error) {
-        console.error("Error loading vehicle database:", error);
-      } finally {
-        setIsLoadingDb(false);
-      }
+    let cancelled = false;
+    inventoryService
+      .getVehicleCatalogCached()
+      .then((data) => {
+        if (!cancelled) setCatalog(data);
+      })
+      .catch((error) => {
+        console.error("Error loading vehicle catalog:", error);
+        if (!cancelled) setCatalogFailed(true);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingCatalog(false);
+      });
+    return () => {
+      cancelled = true;
     };
-    fetchVehicleData();
   }, []);
-  
-    const makes = useMemo(() => {
-        const makeNames = vehicleDb.map(db => db.make).filter(Boolean);
-        return Array.from(new Set(makeNames)).sort();
-    }, [vehicleDb]);
-    
-    const models = useMemo(() => {
-        if (!watchedMake) return [];
-        const selected = vehicleDb.find(db => db.make === watchedMake);
-        if (!selected || !selected.models) return [];
-        const modelNames = selected.models.map(m => {
-          if (typeof m === 'string') return m;
-          return m.name;
-        }).filter(Boolean);
-        return Array.from(new Set(modelNames)).sort();
-    }, [watchedMake, vehicleDb]);
 
+  const makes = useMemo(() => withCurrent(listMakeNames(catalog), watchedMake), [catalog, watchedMake]);
+
+  const models = useMemo(() => {
+    if (!watchedMake) return [];
+    const selected = catalog.find((entry) => entry.make === watchedMake);
+    return withCurrent(listModelNames(selected?.models), watchedModel);
+  }, [watchedMake, watchedModel, catalog]);
+
+  const allYears = useMemo(() => {
     const currentYear = new Date().getFullYear();
-    const allYears = Array.from({ length: 50 }, (_, i) => currentYear + 1 - i);
+    return Array.from({ length: 50 }, (_, i) => currentYear + 1 - i);
+  }, []);
 
   return (
     <div className="space-y-6">
         <Card>
-          <CardHeader className="pb-4 flex flex-row items-center justify-between">
+          <CardHeader className="pb-4">
             <CardTitle className="text-lg">Detalles del Vehículo</CardTitle>
-            <FormField
-              control={control}
-              name="isFleetVehicle"
-              render={({ field }) => (
-                <FormItem className="flex items-center gap-3 space-y-0">
-                  <Label className="text-sm font-semibold text-muted-foreground cursor-pointer" htmlFor="fleet-switch">Flotilla</Label>
-                  <FormControl>
-                     <Switch 
-                        id="fleet-switch"
-                        checked={field.value} 
-                        onCheckedChange={field.onChange} 
-                     />
-                  </FormControl>
-                </FormItem>
-              )}
-            />
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              <FormField control={control} name="licensePlate" render={({ field }) => ( <FormItem><Label>Placa</Label><FormControl><Input placeholder="Ej: ABC-123" {...field} value={field.value ?? ''} onChange={e => field.onChange(e.target.value.toUpperCase())} className="bg-card" /></FormControl><FormMessage /></FormItem> )}/>
-
-              <FormField control={control} name="make" render={({ field }) => ( 
+              <FormField control={control} name="licensePlate" render={({ field }) => (
                 <FormItem>
-                  <Label>Marca</Label>
-                  <Select 
-                    onValueChange={(value) => { 
-                      field.onChange(value); 
-                      setValue("model", ""); 
-                    }} 
-                    value={field.value ?? ''} 
-                    disabled={isLoadingDb}
+                  <FormLabel>Placa</FormLabel>
+                  <FormControl>
+                    <Input
+                      placeholder="Ej: ABC123A"
+                      autoComplete="off"
+                      {...field}
+                      value={field.value ?? ''}
+                      onChange={e => field.onChange(normalizePlate(e.target.value))}
+                      className="bg-card"
+                    />
+                  </FormControl>
+                  <FormDescription>Sin guiones ni espacios.</FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}/>
+
+              <FormField control={control} name="make" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Marca</FormLabel>
+                  <Select
+                    onValueChange={(value) => {
+                      field.onChange(value);
+                      setValue("model", "");
+                    }}
+                    value={field.value ?? ''}
+                    disabled={isLoadingCatalog}
                   >
                     <FormControl>
                       <SelectTrigger className="bg-card">
-                        <SelectValue placeholder={isLoadingDb ? "Cargando..." : "Seleccione..."} />
+                        <SelectValue placeholder={isLoadingCatalog ? "Cargando..." : "Seleccione..."} />
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
                       {makes.map(make => <SelectItem key={`make-${make}`} value={make}>{make}</SelectItem>)}
                     </SelectContent>
                   </Select>
+                  {catalogFailed && (
+                    <FormDescription>No se pudo cargar el catálogo de marcas. Cierra y vuelve a abrir.</FormDescription>
+                  )}
                   <FormMessage />
-                </FormItem> 
+                </FormItem>
               )}/>
-              
-              <FormField control={control} name="model" render={({ field }) => ( 
+
+              <FormField control={control} name="model" render={({ field }) => (
                 <FormItem>
-                  <Label>Modelo</Label>
-                  <Select 
-                    onValueChange={(value) => { 
-                      field.onChange(value); 
-                    }} 
-                    value={field.value ?? ''} 
+                  <FormLabel>Modelo</FormLabel>
+                  <Select
+                    onValueChange={(value) => {
+                      field.onChange(value);
+                    }}
+                    value={field.value ?? ''}
                     disabled={!watchedMake}
                   >
                     <FormControl>
@@ -141,18 +140,18 @@ export function VehicleForm() {
                     </SelectContent>
                   </Select>
                   <FormMessage />
-                </FormItem> 
+                </FormItem>
               )}/>
-              
-              <FormField control={control} name="year" render={({ field }) => ( 
+
+              <FormField control={control} name="year" render={({ field }) => (
                 <FormItem>
-                  <Label>Año</Label>
-                  <Select 
-                    onValueChange={(val) => { 
+                  <FormLabel>Año</FormLabel>
+                  <Select
+                    onValueChange={(val) => {
                       const num = Number(val);
-                      field.onChange(isNaN(num) ? undefined : num); 
-                    }} 
-                    value={field.value ? String(field.value) : ''} 
+                      field.onChange(isNaN(num) ? undefined : num);
+                    }}
+                    value={field.value ? String(field.value) : ''}
                   >
                     <FormControl>
                       <SelectTrigger className="bg-card">
@@ -164,25 +163,25 @@ export function VehicleForm() {
                     </SelectContent>
                   </Select>
                   <FormMessage />
-                </FormItem> 
+                </FormItem>
               )}/>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              <FormField control={control} name="color" render={({ field }) => ( <FormItem><Label>Color (Opcional)</Label><FormControl><Input placeholder="Ej: Blanco" {...field} value={field.value ?? ''} onChange={e => field.onChange(capitalizeWords(e.target.value))} className="bg-card" /></FormControl><FormMessage /></FormItem> )}/>
+              <FormField control={control} name="color" render={({ field }) => ( <FormItem><FormLabel>Color (Opcional)</FormLabel><FormControl><Input placeholder="Ej: Blanco" {...field} value={field.value ?? ''} onChange={e => field.onChange(capitalizeWords(e.target.value))} className="bg-card" /></FormControl><FormMessage /></FormItem> )}/>
 
-              <FormField control={control} name="engine" render={({ field }) => ( 
+              <FormField control={control} name="engine" render={({ field }) => (
                 <FormItem>
-                  <Label>Tipo de Motor (Opcional)</Label>
+                  <FormLabel>Tipo de Motor (Opcional)</FormLabel>
                   <FormControl>
                      <Input placeholder="Ej: 2.0L 4 Cilindros" {...field} value={field.value ?? ''} className="bg-card" />
                   </FormControl>
                   <FormMessage />
-                </FormItem> 
+                </FormItem>
               )}/>
 
-              <FormField control={control} name="vin" render={({ field }) => ( <FormItem><Label>Serie (VIN)</Label><FormControl><Input placeholder="Número de Serie" {...field} value={field.value ?? ''} onChange={e => field.onChange(e.target.value.toUpperCase())} className="bg-card" /></FormControl><FormMessage /></FormItem> )}/>
-              <FormField control={control} name="engineSerialNumber" render={({ field }) => ( <FormItem><Label>Número de Motor</Label><FormControl><Input placeholder="Serie del Motor" {...field} value={field.value ?? ''} onChange={e => field.onChange(e.target.value.toUpperCase())} className="bg-card" /></FormControl><FormMessage /></FormItem> )}/>
+              <FormField control={control} name="vin" render={({ field }) => ( <FormItem><FormLabel>Serie (VIN)</FormLabel><FormControl><Input placeholder="Número de Serie" {...field} value={field.value ?? ''} onChange={e => field.onChange(e.target.value.toUpperCase())} className="bg-card" /></FormControl><FormMessage /></FormItem> )}/>
+              <FormField control={control} name="engineSerialNumber" render={({ field }) => ( <FormItem><FormLabel>Número de Motor</FormLabel><FormControl><Input placeholder="Serie del Motor" {...field} value={field.value ?? ''} onChange={e => field.onChange(e.target.value.toUpperCase())} className="bg-card" /></FormControl><FormMessage /></FormItem> )}/>
             </div>
           </CardContent>
         </Card>
@@ -197,7 +196,7 @@ export function VehicleForm() {
               name="ownerName"
               render={({ field }) => (
                 <FormItem>
-                  <Label>Nombre del Propietario</Label>
+                  <FormLabel>Nombre del Propietario</FormLabel>
                   <FormControl>
                     <Input
                       placeholder="Ej: Juan Pérez"
@@ -211,7 +210,7 @@ export function VehicleForm() {
                 </FormItem>
               )}
             />
-            <FormField control={control} name="ownerPhone" render={({ field }) => ( <FormItem><Label>Teléfono (Opcional)</Label><FormControl><Input placeholder="Ej: 449-123-4567" {...field} value={field.value ?? ''} className="bg-card" /></FormControl><FormMessage /></FormItem> )}/>
+            <FormField control={control} name="ownerPhone" render={({ field }) => ( <FormItem><FormLabel>Teléfono (Opcional)</FormLabel><FormControl><Input type="tel" inputMode="tel" placeholder="Ej: 618 123 4567" {...field} value={field.value ?? ''} className="bg-card" /></FormControl><FormMessage /></FormItem> )}/>
           </CardContent>
         </Card>
     </div>

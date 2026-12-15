@@ -2,10 +2,8 @@ import { type ClassValue, clsx } from "clsx"
 import { twMerge } from "tailwind-merge"
 import { customAlphabet } from "nanoid";
 import { Car, Clock, CheckCircle, XCircle, Wrench, Package, AlertCircle } from 'lucide-react';
-import type { PaymentMethod, ServiceSubStatus, Driver, RentalPayment, Vehicle, ManualDebtEntry } from '@/types';
-import { parseISO, isAfter, startOfDay, differenceInCalendarDays, format as formatFns } from 'date-fns';
-import { es } from 'date-fns/locale';
-export { toNumber, formatMXN as formatCurrency, IVA_RATE } from './money';
+import type { PaymentMethod, ServiceSubStatus } from '@/types';
+export { formatMXN as formatCurrency } from './money';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -27,45 +25,6 @@ export function normalizeDataUrl(dataUrl: string): string {
   }
   return `data:image/png;base64,${dataUrl}`;
 }
-
-
-export const calculateDriverDebt = (
-    driver: Driver, 
-    allPayments: RentalPayment[], 
-    allVehicles: Vehicle[], 
-    manualDebts: ManualDebtEntry[]
-): { totalDebt: number; rentalDebt: number; depositDebt: number; manualDebt: number, balance: number } => {
-    const vehicle = allVehicles.find(v => v.id === driver.assignedVehicleId);
-    
-    if (!driver || !vehicle?.dailyRentalCost) {
-      return { totalDebt: 0, rentalDebt: 0, depositDebt: 0, manualDebt: 0, balance: 0 };
-    }
-
-    const today = startOfDay(new Date());
-    const contractStartDate = driver.contractDate ? parseISO(driver.contractDate) : today;
-    
-    let totalRentalCharges = 0;
-    if (isAfter(today, contractStartDate) || today.getTime() === contractStartDate.getTime()) {
-        const daysSinceStart = differenceInCalendarDays(today, contractStartDate) + 1;
-        totalRentalCharges = daysSinceStart * vehicle.dailyRentalCost;
-    }
-
-    const totalPayments = (allPayments || []).reduce((sum, p) => sum + p.amount, 0);
-    const manualDebtTotal = (manualDebts || []).reduce((sum, debt) => sum + debt.amount, 0);
-    const depositDebt = Math.max(0, (driver.requiredDepositAmount || 0) - (driver.depositAmount || 0));
-
-    const balance = totalPayments - (totalRentalCharges + manualDebtTotal);
-    
-    const totalDebt = (totalRentalCharges + manualDebtTotal + depositDebt) - totalPayments;
-
-    return { 
-        totalDebt: Math.max(0, totalDebt),
-        rentalDebt: Math.max(0, totalRentalCharges),
-        depositDebt: depositDebt, 
-        manualDebt: manualDebtTotal,
-        balance: balance
-    };
-};
 
 
 export const capitalizeWords = (str: string | null | undefined): string => {
@@ -191,27 +150,4 @@ export const optimizeImage = (
       processImage(file);
     }
   });
-};
-
-
-export function capitalizeSentences(str: string): string {
-    if (!str) return "";
-    return str.toLowerCase().replace(/(^\s*\w|[.!?]\s*\w)/g, (c) => c.toUpperCase());
-}
-
-export function getMonthName(monthNumber: number): string {
-    const date = new Date();
-    date.setMonth(monthNumber - 1);
-    return formatFns(date, 'MMMM', { locale: es });
-}
-
-export const CURRENCY_FORMATTER = new Intl.NumberFormat("es-MX", {
-  style: "currency",
-  currency: "MXN",
-});
-
-export const getToday = () => {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
 };

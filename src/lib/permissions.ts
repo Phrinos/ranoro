@@ -73,20 +73,6 @@ export const PERMISSION_GROUPS = [
     ]
   },
 
-  // ── MÓDULO FLOTILLA ───────────────────────────────────────────
-  {
-    groupName: "Logística y Flotilla",
-    permissions: [
-      { id: 'fleet:view',            label: 'Ver Tablero de Flotilla y Resumen de Rentas' },
-      { id: 'fleet:create',          label: 'Registrar Nuevos Vehículos en Flotilla' },
-      { id: 'fleet:edit',            label: 'Editar Perfiles Vehiculares de Flotilla' },
-      { id: 'fleet:delete',          label: 'Eliminar Registros de Flotilla' },
-      { id: 'fleet:manage_drivers',  label: 'Administrar Perfiles de Conductores' },
-      { id: 'fleet:manage_rentals',  label: 'Registrar Cobros, Cargos y Adeudos' },
-      { id: 'fleet:delete_rentals',  label: 'Eliminar Transacciones de Renta' },
-    ]
-  },
-
   // ── MÓDULO FINANZAS ───────────────────────────────────────────
   {
     groupName: "Finanzas y Contabilidad",
@@ -120,3 +106,23 @@ export const PERMISSION_GROUPS = [
 ];
 
 export const ALL_PERMISSIONS = PERMISSION_GROUPS.flatMap(group => group.permissions);
+
+// La flotilla se retiró (plan durango-carroceria, D15). Los roles guardados en appRoles todavía pueden traer estos
+// ids (también fleet:manage_vehicles y drivers:*, que el catálogo ya no traía y migrar-roles-fleet encontró en
+// producción): se leen como los de vehículos de aquí y los de renta y conductores no dan nada. Única fuente del mapeo: la usan
+// normalizePermissions y scripts/migrar-roles-fleet.ts (que importa este archivo por URL: no debe importar nada).
+export const RETIRED_FLEET_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
+  'fleet:view': ['vehicles:view'],
+  'fleet:create': ['vehicles:manage'],
+  'fleet:edit': ['vehicles:manage'],
+  'fleet:delete': ['vehicles:delete'],
+  'fleet:manage': ['vehicles:view', 'vehicles:manage'],
+  'fleet:manage_vehicles': ['vehicles:manage'],
+  'fleet:manage_drivers': [],
+  'fleet:manage_rentals': [],
+  'fleet:delete_rentals': [],
+  'rentals:view': [],
+  'rentals:manage': [],
+  'drivers:create': [],
+  'drivers:archive': [],
+};

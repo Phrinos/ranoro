@@ -5,22 +5,29 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { inventoryCostMap } from '@/lib/money-helpers';
 import { saleMetrics, serviceMetrics } from '@/lib/finance-metrics';
-import type { User, ServiceRecord, SaleReceipt, InventoryItem, Driver, Vehicle, PaymentMethod } from '@/types';
-import { Loader2, Wrench, DollarSign, AlertTriangle, Receipt, Truck, RefreshCw, TrendingUp, Activity, PackageOpen } from 'lucide-react'; 
+import type { ServiceRecord, SaleReceipt, InventoryItem } from '@/types';
+import { Loader2, Wrench, DollarSign, AlertTriangle, Receipt, RefreshCw, TrendingUp, Activity, PackageOpen } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { serviceService, inventoryService, personnelService, rentalService, dashboardService } from '@/lib/services';
+import { serviceService, inventoryService, dashboardService } from '@/lib/services';
+import { useAuthContext } from '@/lib/contexts/auth-context';
 import { parseDate } from '@/lib/forms';
-import { AUTH_USER_LOCALSTORAGE_KEY } from '@/lib/constants/app';
 import { isValid, startOfDay, endOfDay, isWithinInterval } from 'date-fns';
 import { formatCurrency, cn } from '@/lib/utils';
 import Link from 'next/link';
 import { toZonedTime } from 'date-fns-tz';
-import { PaymentDialog, type PaymentFormValues } from '../flotilla/components/dialogs/payment-dialog';
 import { DashboardCharts } from './components/DashboardCharts';
 
 const TZ = "America/Mexico_City";
+
+// El tablero sale del skeleton cuando TODAS las fuentes respondieron, con datos o con error: ninguna escucha que falle
+// (p. ej. un permission-denied) puede dejarlo cargando para siempre.
+const DATA_SOURCES = ['active', 'completed', 'sales', 'stats', 'inventory'] as const;
+type DataSource = (typeof DATA_SOURCES)[number];
+
+const isPermissionDenied = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && 'code' in error && (error as { code: unknown }).code === 'permission-denied';
 
 const sumPaymentsBetween = (
   s: ServiceRecord,
@@ -39,38 +46,45 @@ const sumPaymentsBetween = (
 };
 
 export default function DashboardPage() {
-  const [userName, setUserName] = useState<string | null>(null);
+  const { currentUser } = useAuthContext();
   const { toast } = useToast();
-  
+  const isSuperAdmin = currentUser?.role === 'Superadministrador';
+
   const [activeServices, setActiveServices] = useState<ServiceRecord[]>([]);
   const [completedServicesToday, setCompletedServicesToday] = useState<ServiceRecord[]>([]);
   const [salesToday, setSalesToday] = useState<SaleReceipt[]>([]);
   const [allInventory, setAllInventory] = useState<InventoryItem[]>([]);
-  const [drivers, setDrivers] = useState<Driver[]>([]);
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [dashboardStats, setDashboardStats] = useState<{ financialData: any[], operationalData: any }>({ financialData: [], operationalData: { lineData: [], pieData: [] } });
 
-  const [isLoading, setIsLoading] = useState(true);
+  const [loadedSources, setLoadedSources] = useState<ReadonlySet<DataSource>>(() => new Set());
+  const [failedSources, setFailedSources] = useState<ReadonlySet<DataSource>>(() => new Set());
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [isTransactionDialogOpen, setIsTransactionDialogOpen] = useState(false);
-  
+
   useEffect(() => {
-    setIsLoading(true);
+    const markLoaded = (source: DataSource) =>
+      setLoadedSources((prev) => (prev.has(source) ? prev : new Set(prev).add(source)));
+    const markFailed = (source: DataSource) => (error: unknown) => {
+      // Las ventas solo las leen Superadmin y Asesor (firestore.rules): para otro rol no aplican, no es una falla.
+      if (source === 'sales' && isPermissionDenied(error)) {
+        markLoaded(source);
+        return;
+      }
+      console.warn(`Tablero: no se pudo leer «${source}»`, error);
+      setFailedSources((prev) => (prev.has(source) ? prev : new Set(prev).add(source)));
+      markLoaded(source);
+    };
     const unsubs = [
-      serviceService.onActiveServicesUpdate(setActiveServices),
-      dashboardService.onServicesCompletedTodayUpdate(setCompletedServicesToday),
-      dashboardService.onSalesTodayUpdate(setSalesToday),
-      dashboardService.onDashboardStatsUpdate(setDashboardStats),
-      inventoryService.onItemsUpdate(setAllInventory),
-      personnelService.onDriversUpdate(setDrivers),
-      inventoryService.onVehiclesUpdate((vehicles) => {
-        setVehicles(vehicles);
-        setIsLoading(false);
-      }),
+      serviceService.onActiveServicesUpdate((data) => { setActiveServices(data); markLoaded('active'); }, markFailed('active')),
+      dashboardService.onServicesCompletedTodayUpdate((data) => { setCompletedServicesToday(data); markLoaded('completed'); }),
+      dashboardService.onSalesTodayUpdate((data) => { setSalesToday(data); markLoaded('sales'); }, markFailed('sales')),
+      dashboardService.onDashboardStatsUpdate((data) => { setDashboardStats(data); markLoaded('stats'); }, markFailed('stats')),
+      inventoryService.onItemsUpdate((data) => { setAllInventory(data); markLoaded('inventory'); }, markFailed('inventory')),
     ];
 
     return () => unsubs.forEach(unsub => unsub());
   }, []);
+
+  const isLoading = loadedSources.size < DATA_SOURCES.length;
 
   const kpiData = useMemo(() => {
     const nowZ = toZonedTime(new Date(), TZ);
@@ -102,40 +116,18 @@ export default function DashboardPage() {
     return {
       dailyRevenue: revenueFromSales + revenueFromServices,
       dailyProfit: profitFromSales + profitFromServices,
-      activeServices: repairingServices.length + scheduledTodayServices.length + completedServicesToday.length,
+      activeServices: repairingServices.length + scheduledTodayServices.length,
       lowStockAlerts: allInventory.filter((i) => !i.isService && (i.quantity || 0) <= (i.lowStockThreshold || 0)).length,
     };
   }, [activeServices, completedServicesToday, salesToday, allInventory]);
 
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const authUserString = localStorage.getItem(AUTH_USER_LOCALSTORAGE_KEY);
-      if (authUserString) {
-        try {
-          const authUser: User = JSON.parse(authUserString);
-          setUserName(authUser.name);
-        } catch (e) {
-          console.error('Failed to parse authUser for dashboard welcome message:', e);
-        }
-      }
-    }
-  }, []);
-
-  const handleSaveTransaction = async (values: PaymentFormValues) => {
-    try {
-        const driver = drivers.find(d => d.id === values.driverId);
-        if (!driver) throw new Error("Driver not found.");
-        const vehicle = vehicles.find(v => v.id === driver.assignedVehicleId);
-        if (!vehicle) throw new Error("Vehicle not found for payment.");
-        await rentalService.addRentalPayment(driver, vehicle, values.amount, values.note, values.paymentDate, values.paymentMethod as PaymentMethod);
-        toast({ title: "Pago Registrado" });
-        setIsTransactionDialogOpen(false);
-    } catch (error) {
-        toast({ title: "Error", description: (error as Error).message, variant: "destructive" });
-    }
-  };
+  const userName = currentUser?.name ?? null;
 
   const handleGenerateStats = async () => {
+    if (!isSuperAdmin) {
+      toast({ title: "Sin permiso", description: "Solo el Superadministrador puede recalcular las gráficas.", variant: "destructive" });
+      return;
+    }
     try {
       setIsRefreshing(true);
       toast({ title: "Generando Estadísticas...", description: "Por favor espera unos segundos." });
@@ -177,14 +169,12 @@ export default function DashboardPage() {
                   Punto de Venta
                 </Link>
               </Button>
-              <Button size="lg" onClick={() => setIsTransactionDialogOpen(true)} className="bg-white/10 text-white hover:bg-white/20 font-semibold backdrop-blur-md border border-white/10 transition-all hover:-translate-y-0.5">
-                <Truck className="mr-2 h-4 w-4" />
-                Pago Flotilla
-              </Button>
-              <Button size="lg" onClick={handleGenerateStats} disabled={isRefreshing} className="bg-white/10 text-white hover:bg-white/20 font-semibold backdrop-blur-md border border-white/10 transition-all hover:-translate-y-0.5">
-                <RefreshCw className={cn("mr-2 h-4 w-4", isRefreshing && "animate-spin")} />
-                Actualizar
-              </Button>
+              {isSuperAdmin && (
+                <Button size="lg" onClick={handleGenerateStats} disabled={isRefreshing} title="Las gráficas se recalculan solas cada día a las 00:05" className="bg-white/10 text-white hover:bg-white/20 font-semibold backdrop-blur-md border border-white/10 transition-all hover:-translate-y-0.5">
+                  <RefreshCw className={cn("mr-2 h-4 w-4", isRefreshing && "animate-spin")} />
+                  Recalcular gráficas
+                </Button>
+              )}
             </div>
           </div>
           
@@ -192,6 +182,13 @@ export default function DashboardPage() {
           <div className="absolute right-0 top-0 w-96 h-96 -translate-y-1/2 translate-x-1/3 bg-primary/30 rounded-full blur-[100px] pointer-events-none" />
           <div className="absolute left-0 bottom-0 w-64 h-64 translate-y-1/3 -translate-x-1/4 bg-blue-500/20 rounded-full blur-[80px] pointer-events-none" />
         </div>
+
+        {failedSources.size > 0 && (
+          <p role="status" className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            Algunos datos del tablero no se pudieron cargar. Recarga la página; si sigue igual, revisa tu conexión o tus permisos.
+          </p>
+        )}
 
         {/* KPI CARDS */}
         <div className="grid gap-6 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
@@ -246,7 +243,7 @@ export default function DashboardPage() {
                 </div>
               </div>
               <div className="mt-4 pt-4 border-t flex items-center justify-between">
-                <span className="text-xs text-muted-foreground">Agendados y en taller</span>
+                <span className="text-xs text-muted-foreground">En taller y agendados para hoy</span>
                 <Link href="/servicios" className="text-xs font-semibold text-blue-600 hover:text-blue-800 transition-colors">
                   Ver panel &rarr;
                 </Link>
@@ -275,7 +272,7 @@ export default function DashboardPage() {
               </div>
               <div className="mt-4 pt-4 border-t flex items-center justify-between">
                 <span className="text-xs text-muted-foreground">Ítems p/ reabastecer</span>
-                <Link href="/inventario?tab=reportes" className="text-xs font-semibold text-amber-600 hover:text-amber-800 transition-colors">
+                <Link href="/punto-de-venta?tab=inventario" className="text-xs font-semibold text-amber-600 hover:text-amber-800 transition-colors">
                   Surtir &rarr;
                 </Link>
               </div>
@@ -300,13 +297,6 @@ export default function DashboardPage() {
         </div>
 
       </div>
-
-      <PaymentDialog
-        open={isTransactionDialogOpen}
-        onOpenChange={setIsTransactionDialogOpen}
-        onSave={handleSaveTransaction}
-        drivers={drivers.filter(d => !d.isArchived)}
-      />
     </>
   );
 }

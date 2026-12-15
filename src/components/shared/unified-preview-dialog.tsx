@@ -4,7 +4,7 @@
 import React from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
-import type { SaleReceipt, ServiceRecord, RentalPayment, CashDrawerTransaction } from '@/types';
+import type { SaleReceipt } from '@/types';
 
 interface UnifiedPreviewDialogProps {
   open: boolean;
@@ -12,10 +12,8 @@ interface UnifiedPreviewDialogProps {
   title: string;
   children: React.ReactNode;
   footerContent?: React.ReactNode;
-  sale?: SaleReceipt; // Make sale optional
-  service?: ServiceRecord; // Make service optional
-  rentalPayment?: RentalPayment;
-  cashEntry?: CashDrawerTransaction;
+  /** Con venta, el diálogo toma el ancho de ticket de 80 mm. */
+  sale?: SaleReceipt;
 }
 
 export function UnifiedPreviewDialog({ 
@@ -25,13 +23,9 @@ export function UnifiedPreviewDialog({
   children,
   footerContent,
   sale,
-  service,
-  rentalPayment,
-  cashEntry,
 }: UnifiedPreviewDialogProps) {
-  
-  const isTicket = sale !== undefined || rentalPayment !== undefined || cashEntry !== undefined || (service !== undefined && title.toLowerCase().includes('ticket'));
-  
+  const isTicket = sale !== undefined;
+
   // Use a specific class for ticket previews to control width, otherwise use a larger default
   const dialogWidthClass = isTicket ? 'sm:max-w-[350px]' : 'sm:max-w-4xl';
 
