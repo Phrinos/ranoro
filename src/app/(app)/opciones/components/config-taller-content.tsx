@@ -28,6 +28,7 @@ import type { WorkshopContact } from '@/lib/workshop/config';
 import { InfoGeneralCard } from './config-taller/info-general-card';
 import { ContactoAdicionalCard } from './config-taller/contacto-adicional-card';
 import { FuncionesCard } from './config-taller/funciones-card';
+import { ClosedDatesCard } from './config-taller/closed-dates-card';
 
 const CONTACT_FORM_FIELDS = ['contactPersonName', 'contactPersonPhone', 'contactPersonRole'] as const;
 
@@ -207,6 +208,7 @@ export function ConfigTallerPageContent() {
                 <div className="md:col-span-2 space-y-6">
                   <FuncionesCard />
                   <ContactoAdicionalCard />
+                  <ClosedDatesCard />
                 </div>
               </div>
             </fieldset>

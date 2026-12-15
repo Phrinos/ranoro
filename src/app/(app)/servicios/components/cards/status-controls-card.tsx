@@ -17,6 +17,8 @@ import type { ServiceFormValues } from "@/schemas/service-form";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { AutosaveIndicator } from "./autosave-indicator";
+import { BODYWORK_STAGES, MECHANICAL_SUBSTATUSES, serviceLineOf, stageNumber } from "@/lib/bodywork";
+import { useWorkshopConfig } from "@/lib/workshop/use-workshop-config";
 import type { AutosaveStatus } from "@/hooks/useAutosave";
 
 // Entregado y Cancelado solo se alcanzan con «Entregar y Cobrar» y «Cancelar orden» (SRV-05); D27 retiró «Proveedor
@@ -35,15 +37,6 @@ const STATUS_LABELS: Record<string, string> = {
   Cancelado: "Cancelado",
   "Proveedor Externo": "Proveedor Externo",
 };
-
-const SUB_STATUS_OPTIONS = [
-  "En Diagnóstico",
-  "Esperando Refacciones",
-  "En Reparación",
-  "Pruebas Finales",
-  "Lavado",
-  "Listo para Entrega",
-];
 
 interface StatusControlsCardProps {
   onSave: () => void;
@@ -71,6 +64,9 @@ export function StatusControlsCard({
   const { control, watch, setValue } = useFormContext<ServiceFormValues>();
   const status = watch("status");
   const isLocked = status === "Entregado" || status === "Cancelado";
+  const isBodywork = serviceLineOf({ serviceLine: watch("serviceLine") }) === "bodywork";
+  const { config } = useWorkshopConfig();
+  const showMechanical = config.features.mecanica && !isBodywork;
 
   // Appointment datetime picker state
   const [apptDialogOpen, setApptDialogOpen] = useState(false);
@@ -130,8 +126,36 @@ export function StatusControlsCard({
           )}
         />
 
-        {/* Sub-status (only when En Taller) */}
-        {status === "En Taller" && (
+        {/* Carrocería: la etapa la mueve también el Técnico; la primera (Recepción) la pone el guardado al pasar a En
+            Taller, con su entrada en la bitácora. */}
+        {status === "En Taller" && isBodywork && (
+          <FormField
+            control={control}
+            name="bodyworkStage"
+            render={({ field }) => (
+              <FormItem className="flex-1 min-w-[160px]">
+                <Label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Etapa
+                </Label>
+                <Select onValueChange={field.onChange} value={field.value ?? ""} disabled={isReadOnly || isLocked}>
+                  <SelectTrigger className="bg-card h-10">
+                    <SelectValue placeholder="Recepción (al guardar)" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {BODYWORK_STAGES.map((stage) => (
+                      <SelectItem key={stage.id} value={stage.id}>
+                        {stageNumber(stage.id)}. {stage.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FormItem>
+            )}
+          />
+        )}
+
+        {/* Mecánica: subestado (solo En Taller y con la mecánica encendida, D13) */}
+        {status === "En Taller" && showMechanical && (
           <FormField
             control={control}
             name={"subStatus" as any}
@@ -150,7 +174,11 @@ export function StatusControlsCard({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="Sin sub-estado">Sin sub-estado</SelectItem>
-                    {SUB_STATUS_OPTIONS.map((s) => (
+                    {/* Un subestado de antes (p. ej. «Reparando») se sigue mostrando aunque ya no se ofrezca. */}
+                    {field.value && field.value !== "Sin sub-estado" && !(MECHANICAL_SUBSTATUSES as readonly string[]).includes(field.value) && (
+                      <SelectItem value={field.value}>{field.value}</SelectItem>
+                    )}
+                    {MECHANICAL_SUBSTATUSES.map((s) => (
                       <SelectItem key={s} value={s}>
                         {s}
                       </SelectItem>

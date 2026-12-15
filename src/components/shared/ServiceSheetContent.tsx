@@ -2,11 +2,12 @@
 
 "use client";
 
-import type {
-  Vehicle,
-  ServiceRecord,
-  SafetyInspection,
-  SafetyCheckValue,
+import {
+  safetyPoint,
+  type Vehicle,
+  type ServiceRecord,
+  type SafetyInspection,
+  type SafetyCheckValue,
 } from "@/types";
 import { format, isValid, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
@@ -17,6 +18,7 @@ import {
   capitalizeWords,
   formatNumber,
   normalizeDataUrl,
+  getStatusInfo,
 } from "@/lib/utils";
 import {
   User,
@@ -35,7 +37,7 @@ import Link from "next/link";
 import { Icon } from "@iconify/react";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { cancelAppointmentAction } from "@/app/(public)/s/actions";
 import { useToast } from "@/hooks/use-toast";
@@ -55,6 +57,7 @@ import { splitIva } from "@/lib/money";
 import { displayServiceFolio } from "@/lib/service-folio";
 import { workshopMapsUrl, type WorkshopConfig } from "@/lib/workshop/config";
 import { useWorkshopConfig } from "@/lib/workshop/use-workshop-config";
+import { BODY_PANELS, getBodyPanel, serviceLineOf } from "@/lib/bodywork";
 
 const pickFirstText = (...vals: any[]) => {
     for (const v of vals) {
@@ -146,9 +149,11 @@ const ClientInfo = React.memo(
   ({
     service,
     vehicle,
+    showMechanical,
   }: {
     service: ServiceRecord;
     vehicle?: Vehicle | null;
+    showMechanical: boolean;
   }) => {
     const customerName = capitalizeWords(pickFirstText(service.customerName, (vehicle as any)?.ownerName, (vehicle as any)?.customerName) ?? "");
     const customerPhone = pickFirstText(service.customerPhone, (service as any).phone, (service as any).telefono, (vehicle as any)?.ownerPhone, (vehicle as any)?.phone, (vehicle as any)?.telefono) ?? "Teléfono no disponible";
@@ -171,7 +176,7 @@ const ClientInfo = React.memo(
       idSplit.title ||
       "Vehículo no asignado";
 
-    const mileageOk = typeof service.mileage === "number" && isFinite(service.mileage);
+    const mileageOk = showMechanical && typeof service.mileage === "number" && isFinite(service.mileage);
 
     return (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -220,11 +225,13 @@ const StatusCard = React.memo(
     isConfirming,
     onConfirmClick,
     onCancelAppointment,
+    showMechanical,
   }: {
     service: ServiceRecord;
     isConfirming?: boolean;
     onConfirmClick?: () => void;
     onCancelAppointment: () => void;
+    showMechanical: boolean;
   }) => {
     const status = (service.status || "").toLowerCase();
     const appointmentStatus = service.appointmentStatus;
@@ -254,7 +261,7 @@ const StatusCard = React.memo(
       (appointmentStatus === "Sin Confirmar" ||
         service.subStatus === "Sin Confirmar");
 
-    const statusInfo = useMemo(() => {
+    const statusInfo = useMemo((): StatusCardInfo => {
       if (status === "cancelado" || appointmentStatus === "Cancelada")
         return {
           title: "CANCELADO",
@@ -301,16 +308,16 @@ const StatusCard = React.memo(
       }
 
       if (status === "en taller") {
-        const subStatus = service.subStatus;
-        let badgeVariant: any = "secondary";
-        if (subStatus === "Ingresado") badgeVariant = "destructive";
-        if (subStatus === "En Espera de Refacciones") badgeVariant = "waiting";
-        if (subStatus === "Reparando") badgeVariant = "blue";
-        if (subStatus === "Completado") badgeVariant = "success";
+        // Misma etiqueta que la lista (SRV-20, PIVOT-18): etapa en carrocería, subestado en mecánica.
+        const inShop = getStatusInfo(
+          "En Taller",
+          service.subStatus,
+          serviceLineOf(service) === "bodywork" ? service.bodyworkStage : null
+        );
         return {
           title: "ORDEN DE SERVICIO",
           description: `Ingresado: ${formattedReceptionDate}`,
-          badge: { text: subStatus || "En Taller", variant: badgeVariant },
+          badge: { text: inShop.label, variant: inShop.color },
           cardClass: "bg-blue-50 border-blue-200",
           titleClass: "text-blue-800",
           descClass: "text-blue-700",
@@ -338,13 +345,14 @@ const StatusCard = React.memo(
     }, [
       status,
       appointmentStatus,
-      service.subStatus,
+      service,
       formattedAppointmentDate,
       formattedReceptionDate,
       formattedDeliveryDate,
     ]);
 
     const shouldShowNextService =
+      showMechanical &&
       service.status === "Entregado" &&
       service.nextServiceInfo?.date &&
       isValid(parseDate(service.nextServiceInfo.date)!);
@@ -366,7 +374,7 @@ const StatusCard = React.memo(
              )}
              {statusInfo.badge && (
                <div className="mt-4 inline-block">
-                 <Badge variant={statusInfo.badge.variant as any} className="text-sm px-4 py-1.5 shadow-xs">
+                 <Badge variant={statusInfo.badge.variant} className="text-sm px-4 py-1.5 shadow-xs">
                    {statusInfo.badge.text}
                  </Badge>
                </div>
@@ -425,6 +433,15 @@ const StatusCard = React.memo(
   }
 );
 StatusCard.displayName = "StatusCard";
+
+type StatusCardInfo = {
+  title: string;
+  description: string | null;
+  badge: { text: string; variant: NonNullable<BadgeProps["variant"]> } | null;
+  cardClass: string;
+  titleClass: string;
+  descClass: string;
+};
 
 const SheetFooter = React.memo(
   ({
@@ -602,6 +619,8 @@ export const ServiceSheetContent = React.forwardRef<
     const { toast } = useToast();
     const [currentActiveTab, setActiveTab] = useState("order");
     const { config: branding } = useWorkshopConfig();
+    // D13: checklist y próximo servicio son de mecánica.
+    const showMechanical = branding.features.mecanica && serviceLineOf(service) === "mechanical";
 
     const status = (service.status || "").toLowerCase();
     const showSignatureAction =
@@ -647,27 +666,19 @@ export const ServiceSheetContent = React.forwardRef<
           ),
         },
       ];
-      if (
-        service.safetyInspection &&
-        Object.values(service.safetyInspection).some(
-          (v: any) => v && v.status && v.status !== "na"
-        )
-      ) {
+      if (showMechanical && service.safetyInspection && hasSafetyData(service.safetyInspection)) {
         availableTabs.push({
           value: "checklist",
           label: "Revisión de Seguridad",
-          content: <SafetyChecklistDisplay inspection={Array.isArray(service.safetyInspection) ? service.safetyInspection : [service.safetyInspection]} />,
+          content: <SafetyChecklistDisplay inspection={service.safetyInspection} />,
         });
       }
-      if (
-        service.photoReports &&
-        service.photoReports.length > 0 &&
-        service.photoReports.some((r: { photos?: any[] }) => (r?.photos?.length ?? 0) > 0)
-      ) {
+      const photoReports = toSheetPhotoReports(service.photoReports);
+      if (photoReports.length > 0) {
         availableTabs.push({
           value: "photoreport",
           label: "Reporte Fotográfico",
-          content: <PhotoReportContent photoReports={service.photoReports} />,
+          content: <PhotoReportContent photoReports={photoReports} />,
         });
       }
       if (service.originalQuoteItems && service.originalQuoteItems.length > 0) {
@@ -680,7 +691,7 @@ export const ServiceSheetContent = React.forwardRef<
         });
       }
       return availableTabs;
-    }, [service, vehicle, onSignClick, isSigning, onShowTicketClick]);
+    }, [service, vehicle, onSignClick, isSigning, onShowTicketClick, showMechanical]);
 
     return (
       <div ref={ref} className="space-y-6">
@@ -690,12 +701,13 @@ export const ServiceSheetContent = React.forwardRef<
           />
         )}
         <SheetHeader service={service} workshopInfo={branding} />
-        <ClientInfo service={service} vehicle={vehicle ?? undefined} />
+        <ClientInfo service={service} vehicle={vehicle ?? undefined} showMechanical={showMechanical} />
         <StatusCard
           service={service}
           isConfirming={isConfirming}
           onConfirmClick={onConfirmClick}
           onCancelAppointment={handleCancelAppointment}
+          showMechanical={showMechanical}
         />
         {status === "cotizacion" && onScheduleClick && (
           <div className="text-center mt-6">
@@ -951,19 +963,19 @@ function ServiceOrderTab({
   );
 }
 
+// El editor guarda el nivel como octavos ('0'…'8'); las órdenes viejas, con su etiqueta ('Vacío', '1/8'…'Lleno').
+const FUEL_LEVEL_LABELS = ["Vacío", "1/8", "1/4", "3/8", "1/2", "5/8", "3/4", "7/8", "Lleno"] as const;
+
+function fuelLevelInfo(raw: unknown): { label: string; percentage: number } | null {
+  const value = typeof raw === "number" ? String(raw) : typeof raw === "string" ? raw.trim() : "";
+  const eighths = /^[0-8]$/.test(value) ? Number(value) : FUEL_LEVEL_LABELS.findIndex((label) => label === value);
+  if (eighths < 0) return null;
+  return { label: FUEL_LEVEL_LABELS[eighths], percentage: (eighths / 8) * 100 };
+}
+
 function ReceptionDetails({ service }: { service: ServiceRecord }) {
-  const fuelLevelMap: Record<string, number> = {
-    Vacío: 0,
-    "1/8": 12.5,
-    "1/4": 25,
-    "3/8": 37.5,
-    "1/2": 50,
-    "5/8": 62.5,
-    "3/4": 75,
-    "7/8": 87.5,
-    Lleno: 100,
-  };
-  const fuelPercentage = service.fuelLevel ? fuelLevelMap[service.fuelLevel] ?? 0 : 0;
+  const fuel = fuelLevelInfo(service.fuelLevel);
+  const fuelPercentage = fuel?.percentage ?? 0;
   const fuelColor =
     fuelPercentage <= 25
       ? "bg-red-500"
@@ -993,21 +1005,21 @@ function ReceptionDetails({ service }: { service: ServiceRecord }) {
         <div className="h-2 w-full bg-gray-200 rounded-full overflow-hidden border border-gray-300 mt-2">
           <div className={cn("h-full transition-all", fuelColor)} style={{ width: `${fuelPercentage}%` }} />
         </div>
-        <p className="text-center text-xs mt-1">{service.fuelLevel || "N/A"}</p>
+        <p className="text-center text-xs mt-1">{fuel?.label ?? "N/A"}</p>
       </div>
     </>
   );
 }
 
 
-type SafetyInspectionRecord = SafetyInspection & {
-  inspectionNotes?: string;
-  technicianSignature?: string;
-};
+function hasSafetyData(inspection: SafetyInspection): boolean {
+  return Object.keys(inspection).some((key) => {
+    const status = safetyPoint(inspection, key)?.status;
+    return !!status && status !== "na";
+  });
+}
 
-function SafetyChecklistDisplay({ inspection }: { inspection: SafetyInspection[] }) {
-  const inspectionRecord = (inspection?.[0] ?? {}) as SafetyInspectionRecord;
-
+function SafetyChecklistDisplay({ inspection }: { inspection: SafetyInspection }) {
   const inspectionGroups = [
     {
       title: "LUCES",
@@ -1105,8 +1117,7 @@ function SafetyChecklistDisplay({ inspection }: { inspection: SafetyInspection[]
               </h4>
               <div className="space-y-1">
                 {group.items.map((item) => {
-                  const keyName = item.name as keyof Omit<SafetyInspection, "inspectionNotes" | "technicianSignature">;
-                  const checkItem = (inspectionRecord as any)[keyName];
+                  const checkItem = safetyPoint(inspection, item.name);
                   return (
                     <div key={item.name} className="py-2 border-b border-dashed last:border-none">
                       <div className="flex justify-between items-center text-sm">
@@ -1120,7 +1131,7 @@ function SafetyChecklistDisplay({ inspection }: { inspection: SafetyInspection[]
                       )}
                       {checkItem?.photos && checkItem.photos.length > 0 && (
                         <div className="mt-2 flex gap-2 flex-wrap">
-                          {checkItem.photos.map((p: string, i: number) => (
+                          {checkItem.photos.map((p, i) => (
                             <div key={i} className="relative w-16 h-16 rounded border bg-slate-100">
                               <Image src={p} alt={`Foto ${i}`} fill style={{ objectFit: "cover" }} />
                             </div>
@@ -1137,15 +1148,15 @@ function SafetyChecklistDisplay({ inspection }: { inspection: SafetyInspection[]
         <div>
           <h4 className="font-semibold">Observaciones Generales</h4>
           <p className="text-sm text-muted-foreground mt-1 whitespace-pre-wrap">
-            {String(inspectionRecord.inspectionNotes ?? "Sin observaciones.")}
+            {inspection.inspectionNotes || "Sin observaciones."}
           </p>
         </div>
         <div>
           <h4 className="font-semibold">Firma del Técnico</h4>
           <div className="mt-1 p-2 h-24 border rounded-md bg-muted/50 flex items-center justify-center">
-            {inspectionRecord.technicianSignature ? (
+            {inspection.technicianSignature ? (
               <Image
-                src={normalizeDataUrl(String(inspectionRecord.technicianSignature))}
+                src={normalizeDataUrl(inspection.technicianSignature)}
                 alt="Firma Técnico"
                 width={200}
                 height={80}
@@ -1161,7 +1172,79 @@ function SafetyChecklistDisplay({ inspection }: { inspection: SafetyInspection[]
   );
 }
 
-function PhotoReportContent({ photoReports }: { photoReports: any[] }) {
+type SheetPhotoReport = {
+  title: string;
+  description: string | null;
+  photos: string[];
+  category: string | null;
+  panel: string | null;
+  itemId: string | null;
+};
+
+const PHOTO_CATEGORY_LABELS: Record<string, string> = {
+  reception: "Recepción",
+  service: "Servicio",
+  before: "Antes",
+  after: "Después",
+};
+
+const textOrNull = (value: unknown): string | null =>
+  typeof value === "string" && value.trim() ? value.trim() : null;
+
+/** Los reportes con al menos una foto, con los campos que pinta la hoja (los viejos no traen categoría ni pieza). */
+function toSheetPhotoReports(raw: unknown): SheetPhotoReport[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((report): SheetPhotoReport[] => {
+    if (!report || typeof report !== "object") return [];
+    const r = report as Record<string, unknown>;
+    const photos = Array.isArray(r.photos) ? r.photos.filter((p): p is string => typeof p === "string" && p !== "") : [];
+    if (photos.length === 0) return [];
+    const category = textOrNull(r.category);
+    return [{
+      title: textOrNull(r.title) ?? PHOTO_CATEGORY_LABELS[category ?? ""] ?? "Fotos",
+      description: textOrNull(r.description),
+      photos,
+      category,
+      panel: textOrNull(r.panel),
+      itemId: textOrNull(r.itemId),
+    }];
+  });
+}
+
+function PhotoGrid({ photos, altPrefix }: { photos: string[]; altPrefix: string }) {
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 mt-2">
+      {photos.map((photo, i) => (
+        <div key={`${photo}-${i}`} className="relative aspect-square bg-muted rounded-sm overflow-hidden">
+          <Image src={photo} alt={`${altPrefix}, foto ${i + 1}`} fill sizes="(max-width: 640px) 50vw, 25vw" style={{ objectFit: "cover" }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PhotoReportContent({ photoReports }: { photoReports: SheetPhotoReport[] }) {
+  // Carrocería: el antes y el después de cada pieza, juntos y en el orden del catálogo.
+  // Varias partidas «Otra pieza» llevan su `itemId` y su nombre en el título del reporte.
+  const byPanel = new Map<string, { panel: string; label: string; before: string[]; after: string[] }>();
+  const others: SheetPhotoReport[] = [];
+  for (const report of photoReports) {
+    if (report.panel && (report.category === "before" || report.category === "after")) {
+      const key = report.itemId ? `${report.panel}:${report.itemId}` : report.panel;
+      const label = (report.itemId ? report.title.split(" · ")[0] : null) || (getBodyPanel(report.panel)?.label ?? "Pieza");
+      const group = byPanel.get(key) ?? { panel: report.panel, label, before: [], after: [] };
+      group[report.category].push(...report.photos);
+      byPanel.set(key, group);
+    } else {
+      others.push(report);
+    }
+  }
+  const panelOrder = (id: string) => {
+    const index = BODY_PANELS.findIndex((panel) => panel.id === id);
+    return index < 0 ? BODY_PANELS.length : index;
+  };
+  const panels = [...byPanel.entries()].sort(([, a], [, b]) => panelOrder(a.panel) - panelOrder(b.panel));
+
   return (
     <div className="bg-white rounded-3xl shadow-xs border border-slate-100 overflow-hidden">
       <div className="bg-slate-50 border-b border-slate-100 px-6 py-5">
@@ -1170,18 +1253,33 @@ function PhotoReportContent({ photoReports }: { photoReports: any[] }) {
            Reporte Fotográfico
          </h3>
       </div>
-      <div className="p-6 md:p-8 space-y-4">
-        {photoReports.map((report) => (
-          <div key={report.id}>
-            <p className="font-semibold">{report.description}</p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 mt-2">
-              {report.photos.map((photo: string, i: number) => (
-                <div key={i} className="relative aspect-square bg-muted rounded">
-                  <Image src={photo} alt="Foto de servicio" fill style={{ objectFit: "cover" }} />
-                </div>
-              ))}
-            </div>
-          </div>
+      <div className="p-6 md:p-8 space-y-6">
+        {panels.map(([key, group]) => {
+          const panelLabel = group.label;
+          return (
+            <section key={key} aria-label={panelLabel}>
+              <h4 className="font-semibold text-slate-800">{panelLabel}</h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-2">
+                {(["before", "after"] as const).map((moment) => (
+                  <div key={moment}>
+                    <p className="text-xs font-bold uppercase tracking-widest text-slate-400">{PHOTO_CATEGORY_LABELS[moment]}</p>
+                    {group[moment].length > 0 ? (
+                      <PhotoGrid photos={group[moment]} altPrefix={`${panelLabel}, ${PHOTO_CATEGORY_LABELS[moment].toLowerCase()}`} />
+                    ) : (
+                      <p className="text-sm text-slate-400 mt-2">Sin fotos.</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          );
+        })}
+        {others.map((report, index) => (
+          <section key={`${report.category ?? "report"}-${index}`} aria-label={report.title}>
+            <h4 className="font-semibold text-slate-800">{report.title}</h4>
+            {report.description && <p className="text-sm text-slate-500">{report.description}</p>}
+            <PhotoGrid photos={report.photos} altPrefix={report.title} />
+          </section>
         ))}
       </div>
     </div>

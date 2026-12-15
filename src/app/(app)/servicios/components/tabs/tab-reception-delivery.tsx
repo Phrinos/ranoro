@@ -11,10 +11,9 @@ import { Button } from "@/components/ui/button";
 import Image from "next/image";
 import { PenLine } from "lucide-react";
 
-// Reuse PhotoReportTab from the old path (stable component)
-const PhotoReportTab: any = React.lazy(() =>
-  import("@/app/(app)/servicios/components/PhotoReportTab").then((m: any) => ({
-    default: m.PhotoReportTab || m.default,
+const PhotoReportTab = React.lazy(() =>
+  import("@/app/(app)/servicios/components/PhotoReportTab").then((m) => ({
+    default: m.PhotoReportTab,
   }))
 );
 

@@ -14,6 +14,8 @@ import {
   monthlyEquivalent,
   monthlyPayroll,
 } from './shared/finance-metrics';
+import { serviceLineOf } from './shared/bodywork';
+import { panelStats, serviceLineStats, type RevenueEntry } from './dashboard-groups';
 
 const TZ = 'America/Mexico_City';
 
@@ -111,15 +113,25 @@ async function executeDashboardGeneration() {
         return d && isValid(d) ? formatInTimeZone(d, TZ, 'yyyy-MM') : null;
     };
 
+    // Ingreso por línea (Corte 9): el mismo cobrado con IVA que `ingresos`, por orden o venta del periodo.
+    const lineEntries: RevenueEntry[] = [];
+    const deliveredInWindow: Row[] = [];
     for (const s of services) {
         if (!isDeliveredService(s)) continue;
         const monthKey = monthOf(s.deliveryDateTime);
-        if (monthKey && dataByMonth[monthKey]) addMetrics(monthKey, serviceMetrics(s, costs));
+        if (!monthKey || !dataByMonth[monthKey]) continue;
+        const m = serviceMetrics(s, costs);
+        addMetrics(monthKey, m);
+        lineEntries.push({ monthKey, line: serviceLineOf({ serviceLine: s.serviceLine }), revenue: m.revenue });
+        deliveredInWindow.push(s);
     }
     for (const s of sales) {
         if (!isCountedSale(s)) continue;
         const monthKey = monthOf(s.saleDate);
-        if (monthKey && dataByMonth[monthKey]) addMetrics(monthKey, saleMetrics(s, costs));
+        if (!monthKey || !dataByMonth[monthKey]) continue;
+        const m = saleMetrics(s, costs);
+        addMetrics(monthKey, m);
+        lineEntries.push({ monthKey, line: 'pos', revenue: m.revenue });
     }
 
     const dayOfMonth = Number(formatInTimeZone(now, TZ, 'd'));
@@ -146,6 +158,8 @@ async function executeDashboardGeneration() {
     }
 
     const financialData = Object.values(dataByMonth);
+    const serviceLineData = serviceLineStats(lineEntries, monthKeys.map((key) => ({ key, name: String(dataByMonth[key].name) })));
+    const panelData = panelStats(deliveredInWindow);
 
     // --- OPERATIONAL DATA ---
     const opDataByMonth: Record<string, Record<string, number | string>> = {};
@@ -190,6 +204,8 @@ async function executeDashboardGeneration() {
     await db.collection('system').doc('dashboard_stats').set({
         financialData,
         operationalData,
+        serviceLineData,
+        panelData,
         lastUpdated: FieldValue.serverTimestamp()
     });
 

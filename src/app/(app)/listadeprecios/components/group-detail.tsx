@@ -8,7 +8,6 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import {
   PlusCircle, Trash2, Car, Wrench, Package,
@@ -28,9 +27,10 @@ interface Props {
   partTypes: PartTypeCatalogEntry[];
   onSave: (updated: PricingGroup) => Promise<void>;
   onBack: () => void;
+  canEdit: boolean;
 }
 
-export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBack }: Props) {
+export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBack, canEdit }: Props) {
   const [group, setGroup] = useState<PricingGroup>({ ...initialGroup });
   const [isSaving, setIsSaving] = useState(false);
   const [expandedServiceId, setExpandedServiceId] = useState<string | null>(null);
@@ -132,10 +132,14 @@ export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBa
             <p className="text-xs text-muted-foreground">{group.vehicles?.length ?? 0} vehículo{group.vehicles?.length !== 1 ? "s" : ""} · {group.parts?.length ?? 0} insumos · {group.services?.length ?? 0} trabajos</p>
           </div>
         </div>
-        <Button onClick={handleSave} disabled={isSaving} className="bg-primary text-white hover:bg-primary/90 gap-2">
-          <Save className="h-4 w-4" />
-          {isSaving ? "Guardando…" : "Guardar Todo"}
-        </Button>
+        {canEdit ? (
+          <Button onClick={handleSave} disabled={isSaving} className="bg-primary text-white hover:bg-primary/90 gap-2">
+            <Save className="h-4 w-4" />
+            {isSaving ? "Guardando…" : "Guardar Todo"}
+          </Button>
+        ) : (
+          <span className="text-xs text-muted-foreground">Solo lectura: no tienes permiso para editar precios.</span>
+        )}
       </div>
 
       {/* ── TOP: Vehicles ─────────────────────────────────────────── */}

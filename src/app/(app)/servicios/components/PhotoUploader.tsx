@@ -44,57 +44,31 @@ export function PhotoUploader({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
 
-  const handlePhotoUpload = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
-    // Reset file input immediately to allow re-uploading the same file
-    if (event.target) {
-        event.target.value = "";
-    }
-    const file = event.target.files?.[0];
-    
-    if (!file) return;
-
-    if (!serviceId || serviceId === 'new') {
-        toast({ title: "Guarda el servicio primero", description: "Debes guardar el servicio antes de poder añadir fotos.", variant: "destructive" });
-        return;
-    }
-
-    if (photosLength >= maxPhotos) {
-        toast({ title: `Límite de ${maxPhotos} foto(s) excedido`, variant: "destructive" });
-        return;
-    }
-    
+  const uploadOne = useCallback(async (file: File): Promise<boolean> => {
     if (!ALLOWED_FILE_TYPES.includes(file.type)) {
-        toast({ title: "Tipo de archivo no válido", description: "Por favor, selecciona un archivo de imagen (jpg, png, webp).", variant: "destructive" });
-        return;
+        toast({ title: "Tipo de archivo no válido", description: `«${file.name}» no es una imagen jpg, png o webp.`, variant: "destructive" });
+        return false;
     }
-
     if (file.size > MAX_FILE_SIZE_BYTES) {
-        toast({ title: "Archivo demasiado grande", description: `El tamaño máximo de archivo es de ${MAX_FILE_SIZE_MB} MB.`, variant: "destructive" });
-        return;
+        toast({ title: "Archivo demasiado grande", description: `«${file.name}» pesa más de ${MAX_FILE_SIZE_MB} MB.`, variant: "destructive" });
+        return false;
     }
-    
     if (!storage) {
         toast({ title: "Storage no disponible", description: "No se ha podido conectar con el servidor de almacenamiento.", variant: "destructive" });
-        return;
+        return false;
     }
-
-    setIsUploading(true);
-    toast({ title: "Subiendo imagen...", description: "Por favor, espere." });
-
     try {
         const dataUrl = await optimizeImage(file, 1280);
         const safeBase = file.name.replace(/\s+/g, "_").replace(/[^a-zA-Z0-9._-]/g, "");
         const fileName = `${Date.now()}_${safeBase}.jpg`;
         const photoRef = ref(storage, `service-photos/${serviceId}/${fileName}`);
-        
+
         await withTimeout(uploadString(photoRef, dataUrl, "data_url"), 20000);
         const downloadURL = await getDownloadURL(photoRef);
-        
+
         const identifier = fieldName ?? reportIndex ?? 0;
         onUploadComplete(identifier, downloadURL);
-        
-        toast({ title: "¡Listo!", description: "Imagen añadida correctamente." });
-
+        return true;
     } catch (err) {
         console.error("Error al subir:", err);
         let errorMessage = "Ocurrió un error desconocido.";
@@ -110,11 +84,46 @@ export function PhotoUploader({
             }
         }
         toast({ title: "Error al subir la imagen", description: errorMessage, variant: "destructive" });
+        return false;
+    }
+  }, [serviceId, onUploadComplete, reportIndex, fieldName, toast]);
+
+  // Galería o cámara (sin `capture`, que en el celular abría solo la cámara) y varias fotos a la vez, hasta el tope.
+  const handlePhotoUpload = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (files.length === 0) return;
+
+    if (!serviceId || serviceId === 'new') {
+        toast({ title: "Guarda el servicio primero", description: "Debes guardar el servicio antes de poder añadir fotos.", variant: "destructive" });
+        return;
+    }
+
+    const room = maxPhotos - photosLength;
+    if (room <= 0) {
+        toast({ title: `Límite de ${maxPhotos} foto(s) excedido`, variant: "destructive" });
+        return;
+    }
+    const batch = files.slice(0, room);
+    if (files.length > room) {
+        toast({ title: `Solo caben ${room} foto(s) más`, description: `Se subirán las primeras ${room}.` });
+    }
+
+    setIsUploading(true);
+    toast({ title: batch.length > 1 ? `Subiendo ${batch.length} imágenes...` : "Subiendo imagen...", description: "Por favor, espere." });
+    let uploaded = 0;
+    try {
+        for (const file of batch) {
+            if (await uploadOne(file)) uploaded += 1;
+        }
     } finally {
         setIsUploading(false);
     }
-  }, [serviceId, photosLength, maxPhotos, onUploadComplete, reportIndex, fieldName, toast]);
-  
+    if (uploaded > 0) {
+        toast({ title: "¡Listo!", description: uploaded === 1 ? "Imagen añadida correctamente." : `${uploaded} imágenes añadidas.` });
+    }
+  }, [serviceId, photosLength, maxPhotos, uploadOne, toast]);
+
   const isDisabled = disabled || isUploading || photosLength >= maxPhotos;
 
   return (
@@ -140,7 +149,7 @@ export function PhotoUploader({
         type="file"
         accept={ALLOWED_FILE_TYPES.join(",")}
         onChange={handlePhotoUpload}
-        capture="environment"
+        multiple={maxPhotos - photosLength > 1}
         className="hidden"
       />
     </>

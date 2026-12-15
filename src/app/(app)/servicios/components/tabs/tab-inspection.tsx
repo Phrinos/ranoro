@@ -3,15 +3,14 @@
 
 import React from "react";
 
-// Reuse SafetyChecklist and PhotoReportTab from old path (stable, no changes needed)
-const SafetyChecklist: any = React.lazy(() =>
+const SafetyChecklist = React.lazy(() =>
   import("@/app/(app)/servicios/components/SafetyChecklist").then((m) => ({
     default: m.SafetyChecklist,
   }))
 );
-const PhotoReportTab: any = React.lazy(() =>
-  import("@/app/(app)/servicios/components/PhotoReportTab").then((m: any) => ({
-    default: m.PhotoReportTab || m.default,
+const PhotoReportTab = React.lazy(() =>
+  import("@/app/(app)/servicios/components/PhotoReportTab").then((m) => ({
+    default: m.PhotoReportTab,
   }))
 );
 

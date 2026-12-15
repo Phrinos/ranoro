@@ -18,10 +18,18 @@ import { FormField, FormItem } from "@/components/ui/form";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { nanoid } from "nanoid";
+import { serviceLineOf } from "@/lib/bodywork";
+import { newBodyworkItem } from "../../lib/bodywork-items";
 
 const ServiceItemCard: any = React.lazy(() =>
   import("@/app/(app)/servicios/components/ServiceItemCard").then((m) => ({
     default: m.ServiceItemCard,
+  }))
+);
+
+const BodyworkItemCard = React.lazy(() =>
+  import("@/app/(app)/servicios/components/BodyworkItemCard").then((m) => ({
+    default: m.BodyworkItemCard,
   }))
 );
 
@@ -73,6 +81,7 @@ export function ServiceItemsEditor({
     if (firstInvalid >= 0) setEditingItemIndex(firstInvalid);
   }, [submitCount, getFieldState]);
 
+  const isBodywork = serviceLineOf({ serviceLine: watch("serviceLine") }) === "bodywork";
   const items = watch("serviceItems");
   const stableItems = useMemo(() => items ?? [], [items]);
 
@@ -107,15 +116,33 @@ export function ServiceItemsEditor({
   return (
     <Card className="h-full flex flex-col">
       <CardHeader>
-        <CardTitle>Trabajos y Refacciones</CardTitle>
-        <CardDescription>Añade trabajos, servicios e insumos utilizados.</CardDescription>
+        <CardTitle>{isBodywork ? "Piezas" : "Trabajos y Refacciones"}</CardTitle>
+        <CardDescription>
+          {isBodywork
+            ? "Una partida por pieza: qué se le hace, su precio y los materiales que usa."
+            : "Añade trabajos, servicios e insumos utilizados."}
+        </CardDescription>
       </CardHeader>
 
       <CardContent className="flex flex-col grow space-y-4 pt-0">
         <div className="grow space-y-4">
           {fields.length > 0 ? (
             <React.Suspense fallback={<div className="animate-pulse h-32 bg-muted rounded-lg" />}>
-              {fields.map((field, index) => (
+              {fields.map((field, index) =>
+                isBodywork ? (
+                  <BodyworkItemCard
+                    key={field.id}
+                    serviceIndex={index}
+                    removeServiceItem={remove}
+                    isReadOnly={isReadOnly}
+                    isCollapsed={editingItemIndex !== index}
+                    onToggleCollapse={() => setEditingItemIndex(editingItemIndex === index ? null : index)}
+                    inventoryItems={inventoryItems}
+                    onNewInventoryItemCreated={onNewInventoryItemCreated}
+                    categories={categories}
+                    suppliers={suppliers}
+                  />
+                ) : (
                 <ServiceItemCard
                   key={field.id}
                   serviceIndex={index}
@@ -131,12 +158,13 @@ export function ServiceItemsEditor({
                   categories={categories}
                   suppliers={suppliers}
                 />
-              ))}
+                )
+              )}
             </React.Suspense>
           ) : (
             <div className="flex flex-col items-center justify-center h-24 text-center text-muted-foreground border-2 border-dashed rounded-lg">
               <ShoppingCart className="h-8 w-8 mb-2 opacity-30" />
-              <p className="text-sm font-medium">Sin trabajos añadidos</p>
+              <p className="text-sm font-medium">{isBodywork ? "Sin piezas añadidas" : "Sin trabajos añadidos"}</p>
             </div>
           )}
         </div>
@@ -150,18 +178,16 @@ export function ServiceItemsEditor({
                 size="sm"
                 className="bg-card"
                 onClick={() => {
-                  append({
-                    id: `item_${nanoid(6)}`,
-                    name: "",
-                    itemName: "",
-                    sellingPrice: 0,
-                    suppliesUsed: [],
-                  } as ServiceItem);
+                  append(
+                    isBodywork
+                      ? newBodyworkItem()
+                      : ({ id: `item_${nanoid(6)}`, name: "", itemName: "", sellingPrice: 0, suppliesUsed: [] } as ServiceItem)
+                  );
                   setEditingItemIndex(fields.length);
                 }}
               >
                 <PlusCircle className="mr-2 h-4 w-4" />
-                Añadir Trabajo
+                {isBodywork ? "Añadir pieza" : "Añadir Trabajo"}
               </Button>
             </div>
           )}

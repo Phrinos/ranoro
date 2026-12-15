@@ -61,6 +61,8 @@ export interface WorkshopConfig extends WorkshopProfile, TicketLayout {
   features: WorkshopFeatures;
   /** Línea de las órdenes nuevas. */
   serviceLine: ServiceLine;
+  /** Días en que el taller cierra además de domingos y festivos de ley ('yyyy-MM-dd'); los descuenta la fecha compromiso. */
+  closedDates: string[];
 }
 
 /** Lo que lee el ticket de 80 mm: identidad del perfil más su formato. */
@@ -140,6 +142,7 @@ export const WORKSHOP_DEFAULTS: WorkshopConfig = {
   fixedFooterTextBold: false,
   features: { mecanica: false, facturacion: false },
   serviceLine: 'bodywork',
+  closedDates: [],
 };
 
 export const WORKSHOP_CONTACT_DEFAULTS: WorkshopContact = {
@@ -166,6 +169,16 @@ export function readOptionalText(value: unknown): string | null | undefined {
   return trimmed ? trimmed : null;
 }
 
+export const MAX_CLOSED_DATES = 120;
+const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Cierres válidos ('yyyy-MM-dd'), sin repetir y en orden; lo demás se descarta. */
+export function normalizeClosedDates(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const days = raw.filter((d): d is string => typeof d === 'string' && DAY_KEY.test(d) && !Number.isNaN(Date.parse(`${d}T12:00:00Z`)));
+  return [...new Set(days)].sort().slice(-MAX_CLOSED_DATES);
+}
+
 function asRecord(raw: unknown): Record<string, unknown> {
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
 }
@@ -176,7 +189,7 @@ function asRecord(raw: unknown): Record<string, unknown> {
  */
 export function mergeWorkshopConfig(raw: unknown): WorkshopConfig {
   const data = asRecord(raw);
-  const config: WorkshopConfig = { ...WORKSHOP_DEFAULTS, features: { ...WORKSHOP_DEFAULTS.features } };
+  const config: WorkshopConfig = { ...WORKSHOP_DEFAULTS, features: { ...WORKSHOP_DEFAULTS.features }, closedDates: [] };
 
   for (const key of ['name', 'logoUrl', 'addressLine1'] as const) {
     const value = readOptionalText(data[key]);
@@ -203,6 +216,7 @@ export function mergeWorkshopConfig(raw: unknown): WorkshopConfig {
   if (typeof features.mecanica === 'boolean') config.features.mecanica = features.mecanica;
   if (typeof features.facturacion === 'boolean') config.features.facturacion = features.facturacion;
   if (data.serviceLine === 'bodywork' || data.serviceLine === 'mechanical') config.serviceLine = data.serviceLine;
+  config.closedDates = normalizeClosedDates(data.closedDates);
 
   return config;
 }

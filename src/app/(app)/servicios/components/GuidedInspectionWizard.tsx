@@ -6,13 +6,13 @@ import { useFormContext, Controller } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { FormField, FormItem } from '@/components/ui/form';
-import { Camera, Check, ArrowLeft, ArrowRight, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
 import { cn } from "@/lib/utils";
 import Image from "next/image";
 import { PhotoUploader } from './PhotoUploader'; 
 import { Card, CardContent } from '@/components/ui/card';
-import type { SafetyCheckValue } from '@/types';
+import type { SafetyCheckStatus } from '@/types';
 import { Label } from '@/components/ui/label';
 
 
@@ -44,13 +44,13 @@ export function GuidedInspectionWizard({ inspectionItems, onClose, serviceId, on
         }
     };
 
-    const handleStatusChange = (newStatus: 'ok' | 'atencion' | 'inmediata') => {
+    const handleStatusChange = (newStatus: Exclude<SafetyCheckStatus, 'na'>) => {
         const currentItemName = currentItem.name;
         const currentValue = getValues(currentItemName) || { photos: [], notes: '' };
         setValue(currentItemName, { ...currentValue, status: newStatus }, { shouldDirty: true });
     };
     
-    const statusOptions = [
+    const statusOptions: { value: Exclude<SafetyCheckStatus, 'na'>; label: string; color: string; ringColor: string }[] = [
         { value: 'ok', label: 'Bien', color: 'bg-green-500 hover:bg-green-600', ringColor: 'ring-green-500' },
         { value: 'atencion', label: 'Atención', color: 'bg-yellow-400 hover:bg-yellow-500', ringColor: 'ring-yellow-400' },
         { value: 'inmediata', label: 'Inmediata', color: 'bg-red-500 hover:bg-red-600', ringColor: 'ring-red-500' },
@@ -67,7 +67,7 @@ export function GuidedInspectionWizard({ inspectionItems, onClose, serviceId, on
 
             <div className="grow space-y-4" key={currentItem.name}>
                 <Controller
-                    name={currentItem.name as any}
+                    name={currentItem.name}
                     control={control}
                     defaultValue={{ status: 'na', photos: [], notes: '' }}
                     render={({ field }) => (
@@ -78,7 +78,7 @@ export function GuidedInspectionWizard({ inspectionItems, onClose, serviceId, on
                                         key={status.value}
                                         type="button"
                                         variant="default"
-                                        onClick={() => handleStatusChange(status.value as any)}
+                                        onClick={() => handleStatusChange(status.value)}
                                         className={cn(
                                             "h-12 text-white text-xs sm:text-sm transition-all",
                                             status.color,
@@ -96,7 +96,7 @@ export function GuidedInspectionWizard({ inspectionItems, onClose, serviceId, on
                               <CardContent className="p-4 space-y-4">
                                  <FormField
                                     control={control}
-                                    name={`${currentItem.name}.notes` as any}
+                                    name={`${currentItem.name}.notes`}
                                     render={({ field: notesField }) => (
                                       <FormItem>
                                         <Label className="text-xs">Notas</Label>
@@ -116,7 +116,7 @@ export function GuidedInspectionWizard({ inspectionItems, onClose, serviceId, on
                                       <Label className="text-xs">Fotos</Label>
                                        <p className="text-xs text-muted-foreground">Sube hasta 2 fotos como evidencia.</p>
                                         <div className="mt-2 grid grid-cols-2 gap-2">
-                                            {(watch(currentItem.name as any)?.photos || []).map((photoUrl: string, pIndex: number) => (
+                                            {(watch(currentItem.name)?.photos || []).map((photoUrl: string, pIndex: number) => (
                                                 <div key={pIndex} className="relative aspect-video w-full bg-muted rounded-md overflow-hidden group">
                                                     <Image src={photoUrl} alt={`Foto ${pIndex + 1}`} fill style={{objectFit:"contain"}} sizes="150px" />
                                                 </div>
@@ -126,8 +126,8 @@ export function GuidedInspectionWizard({ inspectionItems, onClose, serviceId, on
                                             reportIndex={0} // Not needed for this context, but prop is required
                                             fieldName={currentItem.name} // Pass the specific field name
                                             serviceId={serviceId}
-                                            onUploadComplete={(fieldName, url) => onPhotoUploaded(fieldName as any, url)}
-                                            photosLength={(watch(currentItem.name as any)?.photos || []).length}
+                                            onUploadComplete={(_fieldName, url) => onPhotoUploaded(currentItem.name, url)}
+                                            photosLength={(watch(currentItem.name)?.photos || []).length}
                                             maxPhotos={2}
                                         />
                                    </div>

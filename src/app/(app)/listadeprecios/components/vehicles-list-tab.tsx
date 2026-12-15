@@ -35,9 +35,11 @@ interface Props {
   onOpen: (group: PricingGroup) => void;
   onCreate: (name: string, vehicles: PricingGroup["vehicles"], oilCapacity: number) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
+  canCreate: boolean;
+  canDelete: boolean;
 }
 
-export function VehiclesListTab({ groups, oils, onOpen, onCreate, onDelete }: Props) {
+export function VehiclesListTab({ groups, oils, onOpen, onCreate, onDelete, canCreate, canDelete }: Props) {
   const [search, setSearch] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<PricingGroup | null>(null);
   const [newGroupOpen, setNewGroupOpen] = useState(false);
@@ -94,9 +96,11 @@ export function VehiclesListTab({ groups, oils, onOpen, onCreate, onDelete }: Pr
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input placeholder="Buscar por marca, modelo…" value={search} onChange={e => setSearch(e.target.value)} className="pl-9 bg-white" />
           </div>
-          <Button className="bg-primary text-white hover:bg-primary/90 gap-2" onClick={() => setNewGroupOpen(true)}>
-            <PlusCircle className="h-4 w-4" /> Nuevo Grupo
-          </Button>
+          {canCreate && (
+            <Button className="bg-primary text-white hover:bg-primary/90 gap-2" onClick={() => setNewGroupOpen(true)}>
+              <PlusCircle className="h-4 w-4" /> Nuevo Grupo
+            </Button>
+          )}
         </div>
 
         {filtered.length === 0 ? (
@@ -108,9 +112,11 @@ export function VehiclesListTab({ groups, oils, onOpen, onCreate, onDelete }: Pr
               <p className="font-bold">Sin grupos de vehículos</p>
               <p className="text-muted-foreground text-sm">Crea el primero para empezar a registrar precios.</p>
             </div>
-            <Button className="bg-primary text-white hover:bg-primary/90 gap-2" onClick={() => setNewGroupOpen(true)}>
-              <PlusCircle className="h-4 w-4" /> Crear Primer Grupo
-            </Button>
+            {canCreate && (
+              <Button className="bg-primary text-white hover:bg-primary/90 gap-2" onClick={() => setNewGroupOpen(true)}>
+                <PlusCircle className="h-4 w-4" /> Crear Primer Grupo
+              </Button>
+            )}
           </div>
         ) : (
           <>
@@ -179,10 +185,14 @@ export function VehiclesListTab({ groups, oils, onOpen, onCreate, onDelete }: Pr
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent align="end" className="w-36">
                                     <DropdownMenuItem onClick={() => onOpen(g)}><Pencil className="h-3.5 w-3.5 mr-2" /> Editar</DropdownMenuItem>
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => setDeleteTarget(g)}>
-                                      <Trash2 className="h-3.5 w-3.5 mr-2" /> Eliminar
-                                    </DropdownMenuItem>
+                                    {canDelete && (
+                                      <>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => setDeleteTarget(g)}>
+                                          <Trash2 className="h-3.5 w-3.5 mr-2" /> Eliminar
+                                        </DropdownMenuItem>
+                                      </>
+                                    )}
                                   </DropdownMenuContent>
                                 </DropdownMenu>
                               </div>
@@ -203,9 +213,11 @@ export function VehiclesListTab({ groups, oils, onOpen, onCreate, onDelete }: Pr
                   <CardContent className="p-4">
                     <div className="flex items-start justify-between gap-2">
                       <p className="font-bold text-sm">{g.name}</p>
-                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive shrink-0" onClick={e => { e.stopPropagation(); setDeleteTarget(g); }}>
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                      {canDelete && (
+                        <Button variant="ghost" size="icon" aria-label={`Eliminar ${g.name}`} className="h-7 w-7 text-destructive shrink-0" onClick={e => { e.stopPropagation(); setDeleteTarget(g); }}>
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
                     </div>
                     <p className="text-xs text-muted-foreground mt-1">{g.oilCapacityLiters}L · {g.parts?.length ?? 0} insumos · {g.services?.length ?? 0} trabajos</p>
                   </CardContent>

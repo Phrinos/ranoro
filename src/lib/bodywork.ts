@@ -1,10 +1,15 @@
 // src/lib/bodywork.ts
 // Catálogo de enderezado y pintura: piezas, tratamientos y etapas del taller (D7, D27). Los ids se guardan en
 // Firestore: no se renombran; para retirar uno, se deja de ofrecer en la UI.
-
-import type { ServiceSubStatus } from '@/types';
+// Sin imports: functions/src/shared/bodywork.ts es una copia EXACTA para el cron del tablero (cambia los dos a la vez;
+// tests/unit/functions-shared.test.ts truena si difieren).
 
 export type ServiceLine = 'bodywork' | 'mechanical';
+
+/** Línea de una orden: sin `serviceLine` es una orden de antes del pivote, de mecánica (legado). */
+export function serviceLineOf(record: { serviceLine?: unknown } | null | undefined): ServiceLine {
+  return record?.serviceLine === 'bodywork' ? 'bodywork' : 'mechanical';
+}
 
 export const SERVICE_LINE_LABELS: Record<ServiceLine, string> = {
   bodywork: 'Enderezado y pintura',
@@ -83,9 +88,34 @@ export const BODYWORK_STAGES = [
 
 export type BodyworkStageId = (typeof BODYWORK_STAGES)[number]['id'];
 
-// Subestados de taller de la operación mecánica: los de la unión ServiceSubStatus y los que de verdad guarda el
-// selector de la orden (SUB_STATUS_OPTIONS de status-controls-card), que no están en la unión. Los de cita
+// Subestados de la operación mecánica (D13: se apaga, no se borra). Una sola lista: la ofrece el selector de las
+// órdenes de mecánica y la leen el tipo ServiceSubStatus, getStatusInfo y los badges (SRV-20, PIVOT-18).
+export const MECHANICAL_SUBSTATUSES = [
+  'En Diagnóstico',
+  'Esperando Refacciones',
+  'En Reparación',
+  'Pruebas Finales',
+  'Lavado',
+  'Listo para Entrega',
+] as const;
+
+// Valores que guardaron versiones anteriores y siguen en Firestore: solo se muestran, ya no se ofrecen. Los de cita
 // (Sin Confirmar, Confirmada, Cancelada) no son etapas.
+export const LEGACY_SUBSTATUSES = [
+  'Sin sub-estado',
+  'Ingresado',
+  'En Espera de Refacciones',
+  'Reparando',
+  'Completado',
+  'Sin Confirmar',
+  'Confirmada',
+  'Cancelada',
+] as const;
+
+export type MechanicalSubStatus = (typeof MECHANICAL_SUBSTATUSES)[number];
+export type ServiceSubStatus = MechanicalSubStatus | (typeof LEGACY_SUBSTATUSES)[number];
+
+// Subestado mecánico (actual o legado) → etapa de carrocería equivalente, para las órdenes de antes del pivote.
 export const LEGACY_SUBSTATUS_TO_STAGE: Readonly<Partial<Record<ServiceSubStatus | (string & {}), BodyworkStageId>>> = {
   Ingresado: 'reception',
   'Sin sub-estado': 'reception',

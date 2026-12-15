@@ -44,6 +44,18 @@ import { classifyCashTx, commissionRate, isOfferedPaymentMethod, paymentsCommiss
 import { buildReversalData, reversalDocId, type CashActor } from '../finance-reversal';
 import { formatMXN, round2 } from '../money';
 import { displayServiceFolio } from '../service-folio';
+import { bodyworkWriteExtras, deliveryStageExtras, type StageActor } from '../bodywork-order';
+import { serviceLineOf } from '../bodywork';
+import { formatDayKey } from '../date-mx';
+import {
+  AUTHORIZED_STATUSES,
+  PromiseError,
+  computeServicePromise,
+  hasPromise,
+  reschedulePromise,
+  type PromiseLogEntry,
+} from '../service-promise';
+import { loadWorkshopConfig } from '../workshop/client';
 
 const toNumber = (v: any): number =>
   typeof v === 'number'
@@ -134,6 +146,8 @@ function buildPublicData(svc: any) {
   return omitEmpty({
     serviceId: svc.id, // Reference to the main service document
     folio: svc.folio,
+    // La hoja y el ticket públicos deciden con `serviceLineOf` qué es mecánico; sin línea, la orden es mecánica legado.
+    serviceLine: svc.serviceLine,
     status: svc.status,
     subStatus: svc.subStatus,
     customerName: svc.customerName,
@@ -234,6 +248,8 @@ export interface SaveServiceInput {
   /** Proyección de lo último que el editor cargó o guardó (`recordToPayload`); null en un borrador nuevo. */
   base: ServicePayload | null;
   mode: SaveMode;
+  /** Quien guarda: firma los cambios de etapa de carrocería (`stageLog`). */
+  actor?: StageActor | null;
 }
 
 export interface SaveServiceResult {
@@ -259,12 +275,14 @@ const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v
  * 6): nunca lleva una orden a Entregado ni a Cancelado, y en una ya entregada o cancelada no reescribe trabajos, total
  * ni estado.
  */
-const saveService = async ({ values, base, mode }: SaveServiceInput): Promise<SaveServiceResult> => {
+const saveService = async ({ values, base, mode, actor = null }: SaveServiceInput): Promise<SaveServiceResult> => {
   if (!db) throw new Error('Database not initialized.');
 
   const serviceId = isNonEmptyString(values.id) ? values.id : generateTicketId();
   const serviceRef = doc(db, 'serviceRecords', serviceId);
   const local = toServicePayload(values);
+  // Cierres del taller para la fecha compromiso (D8); solo hacen falta en carrocería. La lectura tiene caché y no falla.
+  const closures = serviceLineOf(values) === 'bodywork' ? (await loadWorkshopConfig()).closedDates : [];
 
   const outcome = await runTransaction(db, async (tx) => {
     const snap = await tx.get(serviceRef);
@@ -294,6 +312,13 @@ const saveService = async ({ values, base, mode }: SaveServiceInput): Promise<Sa
     // folioPending: el folio RNR lo asigna el servidor después de crear (assignServiceFolioAction); la marca permite
     // reintentarlo y distingue una orden nueva de una vieja sin folio, que no se toca (D27).
     if (created) Object.assign(docWrite, { id: serviceId, status: merged.status, createdAt: serverTimestamp(), folioPending: true });
+    // Carrocería: bitácora de etapas y fecha compromiso al autorizar; nunca salen del formulario (la promesa no cambia
+    // al volver a guardar).
+    const extras = bodyworkWriteExtras({ remote: remoteRaw, writes: plan.writes, actor, now: new Date(), options: { closures } });
+    Object.assign(docWrite, extras);
+    if (extras.bodyworkStage !== undefined && plan.writes.bodyworkStage === undefined && !plan.pulls.includes('bodyworkStage')) {
+      plan.pulls.push('bodyworkStage');
+    }
     if (remoteRaw?.publicId !== publicId) docWrite.publicId = publicId;
     const hasChanges = Object.keys(docWrite).length > 0;
     if (hasChanges) {
@@ -333,7 +358,7 @@ const saveService = async ({ values, base, mode }: SaveServiceInput): Promise<Sa
       if (!current || current < delivered) tx.update(vehicleRef, { lastServiceDate: delivered.toISOString() });
     }
 
-    const synced: Record<string, unknown> = { ...merged };
+    const synced: Record<string, unknown> = { ...merged, ...extras };
     for (const field of [...DERIVED_FIELDS, 'deliveryDateTime', 'folioPending'] as const) {
       if (docWrite[field] !== undefined) synced[field] = docWrite[field];
     }
@@ -528,9 +553,11 @@ const completeService = async (input: CompleteServiceInput): Promise<CompleteSer
       updatedAt: serverTimestamp(),
     };
     if (nextServiceInfo !== undefined) update.nextServiceInfo = nextServiceInfo;
+    Object.assign(update, deliveryStageExtras(data, actor, new Date(deliveryDateTime)));
     tx.update(serviceRef, cleanObjectForFirestore(update));
     if (publicSnap.exists()) {
-      tx.set(publicRef, cleanObjectForFirestore({ status: 'Entregado', deliveryDateTime, payments, updatedAt: serverTimestamp() }), { merge: true });
+      // Sin pagos: la copia pública se lee sin login (PIVOT-V20); su lista blanca completa es del Corte 12.
+      tx.set(publicRef, cleanObjectForFirestore({ status: 'Entregado', deliveryDateTime, updatedAt: serverTimestamp() }), { merge: true });
     }
     if (vehicleRef && vehicleSnap?.exists()) {
       const current = toDateValue(vehicleSnap.get('lastServiceDate'));
@@ -714,6 +741,110 @@ const deleteQuote = async (serviceId: string, actorInput: CashActor | null): Pro
   });
 };
 
+async function promiseClosures(): Promise<string[]> {
+  return (await loadWorkshopConfig()).closedDates;
+}
+
+function assertPromiseEditable(data: Record<string, unknown>): void {
+  if (serviceLineOf(data) !== 'bodywork') {
+    throw new ServiceOrderError('INVALID', 'La fecha compromiso solo aplica a órdenes de carrocería.');
+  }
+  if (data.status === 'Entregado' || data.status === 'Cancelado') {
+    throw new ServiceOrderError('INVALID', 'La orden ya está cerrada: su fecha compromiso no cambia.');
+  }
+}
+
+export interface ServicePromiseResult {
+  promisedDeliveryDate: string;
+  promiseStartedAt: string;
+  promisedBusinessDays: number;
+  promiseLog: PromiseLogEntry[];
+  /** false si la orden ya tenía promesa y no se escribió nada. */
+  changed: boolean;
+}
+
+const promiseResultOf = (data: Record<string, unknown>, changed: boolean): ServicePromiseResult => ({
+  promisedDeliveryDate: String(data.promisedDeliveryDate ?? ''),
+  promiseStartedAt: String(data.promiseStartedAt ?? ''),
+  promisedBusinessDays: Number(data.promisedBusinessDays) || 0,
+  promiseLog: Array.isArray(data.promiseLog) ? (data.promiseLog as PromiseLogEntry[]) : [],
+  changed,
+});
+
+/**
+ * Registra hoy la autorización de una orden de carrocería que no tiene fecha compromiso (D8): la que se autorizó por
+ * fuera del editor o antes de este corte. Si ya tiene promesa no la toca: solo se mueve con motivo.
+ */
+const fixServicePromise = async (serviceId: string, actorInput: CashActor | null): Promise<ServicePromiseResult> => {
+  if (!db) throw new Error('Database not initialized.');
+  const actor = requireActor(actorInput);
+  const closures = await promiseClosures();
+  const serviceRef = doc(db, 'serviceRecords', serviceId);
+  const outcome = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(serviceRef);
+    if (!snap.exists()) throw new ServiceOrderError('NOT_FOUND', 'La orden ya no existe.');
+    const data = snap.data() as Record<string, unknown>;
+    assertPromiseEditable(data);
+    if (hasPromise(data)) return { data, changed: false };
+    if (!(AUTHORIZED_STATUSES as readonly unknown[]).includes(data.status)) {
+      throw new ServiceOrderError('INVALID', 'La cotización aún no está autorizada: pásala a Agendado o En Taller.');
+    }
+    const promise = computeServicePromise(new Date(), { closures });
+    tx.update(serviceRef, { ...promise, updatedAt: serverTimestamp() });
+    return { data: { ...data, ...promise }, changed: true };
+  });
+  if (outcome.changed) {
+    await logAudit(
+      'Editar',
+      `Registró la autorización de la orden #${displayServiceFolio({ ...outcome.data, id: serviceId })}: fecha compromiso ${formatDayKey(String(outcome.data.promisedDeliveryDate), 'dd/MM/yyyy')}.`,
+      { entityType: 'Servicio', entityId: serviceId, userId: actor.id, userName: actor.name },
+    );
+  }
+  return promiseResultOf(outcome.data, outcome.changed);
+};
+
+/** Mueve la fecha compromiso con motivo (D8): la fecha vigente más N días hábiles, con su entrada en `promiseLog`. */
+const rescheduleServicePromise = async (
+  serviceId: string,
+  input: { extraBusinessDays: number; reason: string },
+  actorInput: CashActor | null,
+): Promise<ServicePromiseResult> => {
+  if (!db) throw new Error('Database not initialized.');
+  const actor = requireActor(actorInput);
+  const closures = await promiseClosures();
+  const serviceRef = doc(db, 'serviceRecords', serviceId);
+  const data = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(serviceRef);
+    if (!snap.exists()) throw new ServiceOrderError('NOT_FOUND', 'La orden ya no existe.');
+    const current = snap.data() as Record<string, unknown>;
+    assertPromiseEditable(current);
+    let next: ReturnType<typeof reschedulePromise>;
+    try {
+      next = reschedulePromise({
+        current: String(current.promisedDeliveryDate ?? ''),
+        extraBusinessDays: input.extraBusinessDays,
+        reason: input.reason ?? '',
+        actor,
+        now: new Date(),
+        options: { closures },
+      });
+    } catch (e) {
+      if (e instanceof PromiseError) throw new ServiceOrderError('INVALID', e.message);
+      throw e;
+    }
+    const promiseLog = [...(Array.isArray(current.promiseLog) ? (current.promiseLog as PromiseLogEntry[]) : []), next.entry];
+    tx.update(serviceRef, { promisedDeliveryDate: next.promisedDeliveryDate, promiseLog, updatedAt: serverTimestamp() });
+    return { ...current, promisedDeliveryDate: next.promisedDeliveryDate, promiseLog, lastEntry: next.entry };
+  });
+  const entry = data.lastEntry;
+  await logAudit(
+    'Editar',
+    `Cambió la fecha compromiso de la orden #${displayServiceFolio({ ...data, id: serviceId })} de ${formatDayKey(String(entry.previousDate), 'dd/MM/yyyy')} a ${formatDayKey(entry.newDate, 'dd/MM/yyyy')} (+${entry.extraBusinessDays} días hábiles). Motivo: ${entry.reason}`,
+    { entityType: 'Servicio', entityId: serviceId, userId: actor.id, userName: actor.name },
+  );
+  return promiseResultOf(data, true);
+};
+
 export const serviceService = {
   onActiveServicesUpdate,
   onHistoricalServicesUpdate,
@@ -724,4 +855,6 @@ export const serviceService = {
   completeService,
   cancelService,
   deleteQuote,
+  fixServicePromise,
+  rescheduleServicePromise,
 };

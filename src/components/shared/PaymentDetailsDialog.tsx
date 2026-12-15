@@ -14,6 +14,8 @@ import { useToast } from "@/hooks/use-toast";
 import { MileageServiceCard as NextServiceInfoCard } from '@/app/(app)/servicios/components/cards/mileage-service-card';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { parseISO } from 'date-fns';
+import { serviceLineOf } from '@/lib/bodywork';
+import { useWorkshopConfig } from '@/lib/workshop/use-workshop-config';
 
 interface PaymentDetailsDialogProps {
   open: boolean;
@@ -45,6 +47,10 @@ export function PaymentDetailsDialog({
   isCompletionFlow = false,
 }: PaymentDetailsDialogProps) {
   const { toast } = useToast();
+  const { config } = useWorkshopConfig();
+  // D13: el próximo servicio es de mecánica; en carrocería o con la mecánica apagada no se pide.
+  const showMechanical =
+    config.features.mecanica && recordType === 'service' && serviceLineOf(record as ServiceRecord | null) === 'mechanical';
 
   const totalAmount = useMemo(() => {
     if (!record) return 0;
@@ -149,7 +155,7 @@ export function PaymentDetailsDialog({
             <ScrollArea className="max-h-[65vh] p-1">
               <div className="space-y-6 p-4">
                 <PaymentSection totalAmount={toNumber(totalAmount)} />
-                {recordType === 'service' && isCompletionFlow && (
+                {recordType === 'service' && isCompletionFlow && showMechanical && (
                   <NextServiceInfoCard
                     nextServiceInfo={methods.watch('nextServiceInfo') as any}
                     onUpdate={(info: any) => {

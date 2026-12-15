@@ -2,6 +2,8 @@
 "use server";
 
 import { getAdminDb, serverTimestamp } from "@/lib/firebaseAdmin";
+import { computeServicePromise, shouldFixPromise } from "@/lib/service-promise";
+import { getWorkshopConfig } from "@/lib/workshop/server";
 import type { ServiceRecord } from "@/types";
 
 type DataResult<T> = { data: T | null; error: string | null };
@@ -99,6 +101,7 @@ export async function scheduleAppointmentAction(publicId: string, scheduledDate:
 
     const db = getAdminDb();
     const publicRef = db.collection("publicServices").doc(cleanId);
+    const { closedDates } = await getWorkshopConfig();
 
     await db.runTransaction(async (trx) => {
       const publicSnap = await trx.get(publicRef);
@@ -109,7 +112,8 @@ export async function scheduleAppointmentAction(publicId: string, scheduledDate:
       const mainSnap = await trx.get(mainRef);
       if (!mainSnap.exists) throw new Error("El servicio asociado no existe.");
 
-      const currentStatus = String((mainSnap.data() as Record<string, unknown>)?.status || "");
+      const main = (mainSnap.data() ?? {}) as Record<string, unknown>;
+      const currentStatus = String(main.status || "");
       if (currentStatus !== "Cotizacion" && currentStatus !== "Agendado") {
         throw new Error("Solo se pueden agendar cotizaciones o citas activas.");
       }
@@ -120,8 +124,11 @@ export async function scheduleAppointmentAction(publicId: string, scheduledDate:
         appointmentStatus: "Sin Confirmar",
         updatedAt: serverTimestamp(),
       };
+      // D8: agendar desde el portal es la autorización del cliente; la fecha compromiso se fija una sola vez. La copia
+      // pública no la lleva todavía (la publica el portal del Corte 12).
+      const promise = shouldFixPromise(main, "Agendado") ? computeServicePromise(new Date(), { closures: closedDates }) : {};
 
-      trx.update(mainRef, updateData);
+      trx.update(mainRef, { ...updateData, ...promise });
       trx.update(publicRef, updateData);
     });
 

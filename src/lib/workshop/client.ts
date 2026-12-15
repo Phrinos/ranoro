@@ -16,6 +16,7 @@ import {
   WORKSHOP_DEFAULTS,
   mergeWorkshopConfig,
   mergeWorkshopContact,
+  normalizeClosedDates,
   readOptionalText,
   type TicketLayout,
   type WorkshopConfig,
@@ -199,6 +200,23 @@ export async function saveTicketLayout(layout: TicketLayout, actor: WorkshopActo
     userName: actor.name,
   });
   return refreshAfterSave({ ...previous, ...layout });
+}
+
+/** Días de cierre del taller (D8): los descuenta la fecha compromiso de las órdenes que se autoricen después. */
+export async function saveWorkshopClosures(dates: readonly string[], actor: WorkshopActor): Promise<WorkshopConfig> {
+  const previous = state.config;
+  const closedDates = normalizeClosedDates([...dates]);
+  await setDoc(configRef(), { closedDates, ...publicAuditFields() }, { merge: true });
+  const added = closedDates.filter((d) => !previous.closedDates.includes(d));
+  const removed = previous.closedDates.filter((d) => !closedDates.includes(d));
+  const changes = [added.length ? `agregó ${added.join(', ')}` : null, removed.length ? `quitó ${removed.join(', ')}` : null].filter(Boolean);
+  await logAudit('Editar', `Se actualizaron los días de cierre del taller${changes.length ? ` (${changes.join('; ')})` : ''}.`, {
+    entityType: 'Configuración',
+    entityId: `${WORKSHOP_CONFIG_COLLECTION}/${WORKSHOP_CONFIG_DOC_ID}`,
+    userId: actor.id,
+    userName: actor.name,
+  });
+  return refreshAfterSave({ ...previous, closedDates });
 }
 
 /** Contacto interno. Si settings/workshopContact aún no existe, muestra el que quede en el documento público. */

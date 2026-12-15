@@ -4,6 +4,8 @@
 // src/app/(app)/servicios/actions.ts autentican y las llaman.
 import 'server-only';
 import { FieldValue, Timestamp, type Firestore } from 'firebase-admin/firestore';
+import { serviceLineOf } from '@/lib/bodywork';
+import { bodyworkWriteExtras, isStageId } from '@/lib/bodywork-order';
 import { cleanObjectForFirestore } from '@/lib/forms';
 import { PERMISSION_GROUPS } from '@/lib/permissions';
 import { formatServiceFolio } from '@/lib/service-folio';
@@ -138,15 +140,30 @@ export async function saveServiceAsTechnician(
     if (locked.length) plan.locked = locked;
 
     const writes: Record<string, unknown> = { ...plan.writes };
+    if (writes.bodyworkStage !== undefined && (serviceLineOf(remoteRaw) !== 'bodywork' || !isStageId(writes.bodyworkStage))) {
+      throw new ServiceStateError('Etapa no válida para esta orden.');
+    }
     const technicianId = writes.technicianId;
     const techSnap = isNonEmptyString(technicianId) ? await tx.get(db.collection('users').doc(technicianId)) : null;
     const publicRef = db.collection('publicServices').doc(isNonEmptyString(remoteRaw.publicId) ? remoteRaw.publicId : input.serviceId);
     const publicSnap = writes.subStatus !== undefined ? await tx.get(publicRef) : null;
+    const actorSnap = writes.bodyworkStage !== undefined ? await tx.get(db.collection('users').doc(actor.uid)) : null;
 
     const derived: Record<string, unknown> = {};
     if (technicianId !== undefined) {
       derived.technicianName = techSnap?.exists ? String(techSnap.get('name') ?? '') : '';
       derived.technicianSignatureDataUrl = techSnap?.exists ? (techSnap.get('signatureDataUrl') ?? null) : null;
+    }
+    // El cambio de etapa queda en `stageLog` con su nombre (Corte 9). Solo se le pasa la etapa: el Técnico no cambia el
+    // estado, así que nunca fija ni mueve la fecha compromiso.
+    if (actorSnap) {
+      const name = actorSnap.exists ? String(actorSnap.get('name') ?? '') : '';
+      Object.assign(derived, bodyworkWriteExtras({
+        remote: remoteRaw,
+        writes: { bodyworkStage: writes.bodyworkStage },
+        actor: { id: actor.uid, name },
+        now: new Date(),
+      }));
     }
 
     if (Object.keys(writes).length > 0) {

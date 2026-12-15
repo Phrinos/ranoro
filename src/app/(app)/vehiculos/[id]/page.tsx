@@ -13,7 +13,7 @@ import { VehicleDialog } from "../components/vehicle-dialog";
 import type { VehicleFormValues } from "@/schemas/vehicle-form-schema";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Card } from "@/components/ui/card";
-import { Badge, type BadgeProps } from "@/components/ui/badge";
+import { Badge } from "@/components/ui/badge";
 import { format, isValid } from "date-fns";
 import { es } from "date-fns/locale";
 import { parseDate } from "@/lib/forms";
@@ -24,6 +24,8 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { pickLatestDeliveredService, getServiceMileage } from "@/lib/vehicles/serviceRecordHelpers";
 import { VehicleRuleError, logVehicleError, vehicleErrorMessage } from "@/lib/vehicles/errors";
 import { vehicleColorHex } from "@/lib/vehicles/colors";
+import { serviceLineOf } from "@/lib/bodywork";
+import { useWorkshopConfig } from "@/lib/workshop/use-workshop-config";
 
 const ITEMS_PER_PAGE = 8;
 
@@ -31,7 +33,8 @@ type LoadState = "loading" | "ready" | "missing" | "error";
 
 const getServiceDescriptionText = (service: ServiceRecord) => {
   if (service.serviceItems && service.serviceItems.length > 0) {
-    return service.serviceItems.map((item) => item.name).join(", ");
+    const isBodywork = serviceLineOf(service) === "bodywork";
+    return service.serviceItems.map((item) => (isBodywork ? item.itemName || item.name : item.name)).join(", ");
   }
   return service.description || "Mantenimiento / Servicio General";
 };
@@ -81,6 +84,8 @@ function VehicleDetail() {
   const permissions = usePermissions();
   const canManage = permissions.has('vehicles:manage');
   const canDelete = permissions.has('vehicles:delete');
+  const { config } = useWorkshopConfig();
+  const showMechanical = config.features.mecanica;
 
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [loadState, setLoadState] = useState<LoadState>("loading");
@@ -334,7 +339,8 @@ function VehicleDetail() {
             </div>
         </Card>
 
-        {/* MIDDLE ROW: KM AND NEXT SERVICE */}
+        {/* MIDDLE ROW: KM AND NEXT SERVICE (mecánica, D13) */}
+        {showMechanical && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
            <Card className="border-border/60 shadow-xs flex items-center p-6 bg-white gap-6 hover:shadow-md transition-shadow">
               <div className="bg-primary/10 p-4 rounded-2xl shrink-0"><Gauge className="w-8 h-8 text-primary" /></div>
@@ -357,6 +363,7 @@ function VehicleDetail() {
               </div>
            </Card>
         </div>
+        )}
 
         {/* BOTTOM SECTION: PAGINATED SERVICES */}
         <Card className="border-border/60 shadow-md">
@@ -379,7 +386,11 @@ function VehicleDetail() {
              <div className="bg-white">
                 <div className="divide-y divide-border/60">
                 {paginatedServices.map((service) => {
-                    const statusInfo = getStatusInfo(String(service.status ?? ""));
+                    const statusInfo = getStatusInfo(
+                      service.status,
+                      service.subStatus,
+                      serviceLineOf(service) === "bodywork" ? service.bodyworkStage : null
+                    );
                     const mileage = getServiceMileage(service);
                     return (
                       <Link
@@ -404,12 +415,12 @@ function VehicleDetail() {
 
                             <div className="flex flex-col justify-center max-w-[400px]">
                                <span className="text-sm font-medium text-slate-800 line-clamp-1">{getServiceDescriptionText(service)}</span>
-                               <Badge variant={statusInfo.color as BadgeProps["variant"]} className="w-fit mt-1 px-1.5 py-0 text-[10px] uppercase font-bold">{service.status}</Badge>
+                               <Badge variant={statusInfo.color} className="w-fit mt-1 px-1.5 py-0 text-[10px] uppercase font-bold">{statusInfo.label}</Badge>
                             </div>
                          </div>
 
                          <div className="flex items-center gap-6 mt-3 sm:mt-0 pr-2">
-                           {mileage !== null && (
+                           {showMechanical && mileage !== null && (
                              <div className="text-right hidden md:block">
                                 <span className="text-xs text-muted-foreground uppercase tracking-wider block">KM</span>
                                 <span className="font-mono font-medium text-sm text-slate-700">{formatNumber(mileage)}</span>

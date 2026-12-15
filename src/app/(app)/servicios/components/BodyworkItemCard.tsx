@@ -1,0 +1,325 @@
+// src/app/(app)/servicios/components/BodyworkItemCard.tsx
+"use client";
+
+import React, { useMemo } from "react";
+import { useFormContext, useWatch } from "react-hook-form";
+import type { ServiceFormValues } from "@/schemas/service-form";
+import type { InventoryCategory, InventoryItem, Supplier } from "@/types";
+import type { ItemFormValues as InventoryItemFormValues } from "../../punto-de-venta/components/dialogs/item-dialog";
+import { Button } from "@/components/ui/button";
+import { FormField, FormItem } from "@/components/ui/form";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
+import { Separator } from "@/components/ui/separator";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Car, Trash2 } from "lucide-react";
+import { formatCurrency, cn } from "@/lib/utils";
+import { BODY_PANELS, TREATMENTS, getBodyPanel, getTreatment, isPromoEligible } from "@/lib/bodywork";
+import { PROMO } from "@/lib/constants/business";
+import { round2, splitIva, toNumber } from "@/lib/money";
+import { usePermissions } from "@/hooks/usePermissions";
+import { useAuthContext } from "@/lib/contexts/auth-context";
+import { serviceAbilities } from "@/lib/service-permissions";
+import { ServiceSuppliesArray } from "./ServiceSuppliesArray";
+
+const PROMO_PRICE = PROMO.pricePerPanelMXN;
+
+interface BodyworkItemCardProps {
+  serviceIndex: number;
+  removeServiceItem: (index: number) => void;
+  isReadOnly?: boolean;
+  isCollapsed?: boolean;
+  onToggleCollapse?: () => void;
+  inventoryItems: InventoryItem[];
+  onNewInventoryItemCreated: (formData: InventoryItemFormValues) => Promise<InventoryItem>;
+  categories: InventoryCategory[];
+  suppliers: Supplier[];
+}
+
+/**
+ * Partida de una orden de carrocería (PIVOT-22, D7): una pieza con su tratamiento. El tipo (`name`) es la etiqueta del
+ * tratamiento y la descripción (`itemName`) arranca con la de la pieza. Con la promoción la pieza cuesta $2,000 con
+ * IVA incluido y el precio queda fijo; el precio regular es opcional y solo sirve para mostrar el ahorro.
+ */
+export function BodyworkItemCard({
+  serviceIndex,
+  removeServiceItem,
+  isReadOnly,
+  isCollapsed,
+  onToggleCollapse,
+  inventoryItems,
+  onNewInventoryItemCreated,
+  categories,
+  suppliers,
+}: BodyworkItemCardProps) {
+  const { control, setValue, getValues, formState: { errors } } = useFormContext<ServiceFormValues>();
+  const permissions = usePermissions();
+  const { currentUser } = useAuthContext();
+  const canViewCosts = permissions.has("inventory:view_costs");
+  const canViewProfit = serviceAbilities(permissions, currentUser?.role).viewProfits;
+
+  const base = `serviceItems.${serviceIndex}` as const;
+  const panel = useWatch({ control, name: `${base}.panel` });
+  const treatment = useWatch({ control, name: `${base}.treatment` });
+  const promoApplied = useWatch({ control, name: `${base}.promoApplied` }) === true;
+  const sellingPrice = useWatch({ control, name: `${base}.sellingPrice` });
+  const listPrice = useWatch({ control, name: `${base}.listPrice` });
+  const itemName = useWatch({ control, name: `${base}.itemName` });
+  const suppliesUsed = useWatch({ control, name: `${base}.suppliesUsed` });
+
+  const eligible = isPromoEligible(treatment);
+  const panelLabel = getBodyPanel(panel)?.label;
+  const treatmentLabel = getTreatment(treatment)?.label;
+
+  const { suppliesCost, profit } = useMemo(() => {
+    const supplies = Array.isArray(suppliesUsed) ? suppliesUsed : [];
+    const cost = supplies.reduce((sum, s) => sum + toNumber(s?.unitPrice) * toNumber(s?.quantity), 0);
+    return { suppliesCost: cost, profit: round2(splitIva(toNumber(sellingPrice)).net - cost) };
+  }, [sellingPrice, suppliesUsed]);
+
+  const itemErrors = errors.serviceItems?.[serviceIndex];
+  const errorOf = (field: "panel" | "treatment" | "promoApplied" | "sellingPrice" | "listPrice" | "itemName"): string | undefined => {
+    const message = itemErrors?.[field]?.message;
+    return typeof message === "string" ? message : undefined;
+  };
+  const missing = [errorOf("panel") && "pieza", errorOf("treatment") && "tratamiento"].filter(Boolean);
+
+  const dirty = { shouldDirty: true, shouldValidate: false } as const;
+
+  const handlePanelChange = (next: string) => {
+    const previousLabel = getBodyPanel(getValues(`${base}.panel`))?.label;
+    const currentName = String(getValues(`${base}.itemName`) ?? "").trim();
+    setValue(`${base}.panel`, next as ServiceFormValues["serviceItems"][number]["panel"], dirty);
+    // La descripción sigue a la pieza mientras nadie la haya escrito a mano.
+    if (!currentName || currentName === previousLabel) setValue(`${base}.itemName`, getBodyPanel(next)?.label ?? "", dirty);
+  };
+
+  const handleTreatmentChange = (next: string) => {
+    setValue(`${base}.treatment`, next as ServiceFormValues["serviceItems"][number]["treatment"], dirty);
+    setValue(`${base}.name`, getTreatment(next)?.label ?? "", dirty);
+    if (!isPromoEligible(next) && getValues(`${base}.promoApplied`)) {
+      setValue(`${base}.promoApplied`, false, dirty);
+      setValue(`${base}.listPrice`, null, dirty);
+    }
+  };
+
+  const handlePromoChange = (on: boolean) => {
+    setValue(`${base}.promoApplied`, on, dirty);
+    if (on) {
+      setValue(`${base}.sellingPrice`, PROMO_PRICE, dirty);
+    } else {
+      setValue(`${base}.listPrice`, null, dirty);
+    }
+  };
+
+  const regular = listPrice == null || listPrice === ("" as unknown) ? null : toNumber(listPrice);
+  const savings = promoApplied && regular != null && regular > PROMO_PRICE ? regular - PROMO_PRICE : 0;
+
+  return (
+    <Card className={cn("overflow-hidden border shadow-sm bg-card", isCollapsed ? "shadow-xs" : "shadow-md")}>
+      <div className="px-4 py-3 flex flex-wrap justify-between items-center gap-2 bg-muted/40">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <Car className="h-4 w-4 text-primary shrink-0" aria-hidden />
+          <span className="font-black text-sm">Pieza #{serviceIndex + 1}</span>
+          {isCollapsed && (
+            <span className="text-sm flex flex-wrap items-center gap-2 border-l pl-3 ml-1 min-w-0">
+              <span className="font-semibold text-foreground truncate">{String(itemName || panelLabel || "Sin pieza")}</span>
+              <span className="text-muted-foreground">({treatmentLabel ?? "sin tratamiento"})</span>
+              {promoApplied && <Badge className="bg-emerald-100 text-emerald-800 border-0">Promoción</Badge>}
+              {missing.length > 0 && <span className="text-xs font-semibold text-destructive">Falta {missing.join(" y ")}</span>}
+              <span className="font-bold">{formatCurrency(toNumber(sellingPrice))}</span>
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-1">
+          {!isReadOnly && onToggleCollapse && (
+            <Button type="button" variant="outline" size="sm" className="h-8" onClick={onToggleCollapse}>
+              {isCollapsed ? "Editar pieza" : "Minimizar"}
+            </Button>
+          )}
+          {!isReadOnly && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 text-destructive"
+              onClick={() => removeServiceItem(serviceIndex)}
+              title="Quitar pieza"
+              aria-label={`Quitar pieza #${serviceIndex + 1}`}
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {!isCollapsed && (
+        <div className="px-4 pb-4 pt-3 space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <FormItem>
+              <Label className={cn(errorOf("panel") && "text-destructive")}>Pieza</Label>
+              <Select value={panel ?? ""} onValueChange={handlePanelChange} disabled={isReadOnly}>
+                <SelectTrigger className={cn("bg-card", errorOf("panel") && "border-destructive")} aria-invalid={!!errorOf("panel")}>
+                  <SelectValue placeholder="Selecciona la pieza…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {BODY_PANELS.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>{p.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {errorOf("panel") && <p className="text-xs font-medium text-destructive">{errorOf("panel")}</p>}
+            </FormItem>
+
+            <FormItem>
+              <Label className={cn(errorOf("treatment") && "text-destructive")}>Tratamiento</Label>
+              <Select value={treatment ?? ""} onValueChange={handleTreatmentChange} disabled={isReadOnly}>
+                <SelectTrigger className={cn("bg-card", errorOf("treatment") && "border-destructive")} aria-invalid={!!errorOf("treatment")}>
+                  <SelectValue placeholder="Selecciona el tratamiento…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {TREATMENTS.map((t) => (
+                    <SelectItem key={t.id} value={t.id}>{t.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {treatment && <p className="text-xs text-muted-foreground">{getTreatment(treatment)?.description}</p>}
+              {errorOf("treatment") && <p className="text-xs font-medium text-destructive">{errorOf("treatment")}</p>}
+            </FormItem>
+          </div>
+
+          <FormField
+            control={control}
+            name={`${base}.itemName`}
+            render={({ field }) => (
+              <FormItem>
+                <Label className={cn(errorOf("itemName") && "text-destructive")}>Descripción</Label>
+                <Input
+                  {...field}
+                  value={typeof field.value === "string" ? field.value : ""}
+                  placeholder="Ej. Defensa delantera, golpe del lado del conductor"
+                  disabled={isReadOnly}
+                  className={cn("bg-card", errorOf("itemName") && "border-destructive")}
+                  aria-invalid={!!errorOf("itemName")}
+                />
+                {errorOf("itemName") && <p className="text-xs font-medium text-destructive">{errorOf("itemName")}</p>}
+              </FormItem>
+            )}
+          />
+
+          <div className={cn("rounded-lg border p-3 space-y-2", promoApplied ? "border-emerald-300 bg-emerald-50/60" : "bg-muted/20")}>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <Label htmlFor={`promo-${serviceIndex}`} className="font-semibold">
+                  Promoción {formatCurrency(PROMO_PRICE)} por pieza (IVA incluido)
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  {eligible
+                    ? PROMO.conditions.join(" ")
+                    : "Solo aplica a reparación y pintura de una pieza con daño reparable."}
+                </p>
+              </div>
+              <Switch
+                id={`promo-${serviceIndex}`}
+                checked={promoApplied}
+                onCheckedChange={handlePromoChange}
+                disabled={isReadOnly || !eligible}
+              />
+            </div>
+            {errorOf("promoApplied") && <p className="text-xs font-medium text-destructive">{errorOf("promoApplied")}</p>}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <FormField
+              control={control}
+              name={`${base}.sellingPrice`}
+              render={({ field }) => (
+                <FormItem>
+                  <Label className={cn(errorOf("sellingPrice") && "text-destructive")}>Precio al cliente (IVA incluido)</Label>
+                  <Input
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    min={0}
+                    placeholder="0.00"
+                    disabled={isReadOnly || promoApplied}
+                    value={field.value ?? ""}
+                    onChange={(e) => field.onChange(e.target.value === "" ? null : parseFloat(e.target.value))}
+                    onBlur={field.onBlur}
+                    className={cn("bg-card", errorOf("sellingPrice") && "border-destructive")}
+                    aria-invalid={!!errorOf("sellingPrice")}
+                  />
+                  {promoApplied && <p className="text-xs text-muted-foreground">Fijo por la promoción.</p>}
+                  {errorOf("sellingPrice") && <p className="text-xs font-medium text-destructive">{errorOf("sellingPrice")}</p>}
+                </FormItem>
+              )}
+            />
+            {promoApplied && (
+              <FormField
+                control={control}
+                name={`${base}.listPrice`}
+                render={({ field }) => (
+                  <FormItem>
+                    <Label className={cn(errorOf("listPrice") && "text-destructive")}>Precio regular (opcional)</Label>
+                    <Input
+                      type="number"
+                      inputMode="decimal"
+                      step="0.01"
+                      min={0}
+                      placeholder="Sin promoción costaría…"
+                      disabled={isReadOnly}
+                      value={field.value ?? ""}
+                      onChange={(e) => field.onChange(e.target.value === "" ? null : parseFloat(e.target.value))}
+                      onBlur={field.onBlur}
+                      className={cn("bg-card", errorOf("listPrice") && "border-destructive")}
+                      aria-invalid={!!errorOf("listPrice")}
+                    />
+                    {savings > 0 && <p className="text-xs font-medium text-emerald-700">El cliente ahorra {formatCurrency(savings)}.</p>}
+                    {errorOf("listPrice") && <p className="text-xs font-medium text-destructive">{errorOf("listPrice")}</p>}
+                  </FormItem>
+                )}
+              />
+            )}
+          </div>
+
+          <div>
+            <h5 className="text-sm font-medium mb-2">Materiales para esta pieza</h5>
+            <ServiceSuppliesArray
+              serviceIndex={serviceIndex}
+              control={control}
+              inventoryItems={inventoryItems}
+              onNewInventoryItemCreated={onNewInventoryItemCreated}
+              categories={categories}
+              suppliers={suppliers}
+              isReadOnly={isReadOnly}
+            />
+          </div>
+
+          <Separator />
+
+          <div className="text-sm space-y-1">
+            <div className="flex justify-between items-center font-semibold text-base">
+              <span>Total de la pieza:</span>
+              <span className="font-bold">{formatCurrency(toNumber(sellingPrice))}</span>
+            </div>
+            {canViewCosts && (
+              <div className="flex justify-between items-center">
+                <span className="text-muted-foreground">Costo de materiales:</span>
+                <span className="font-medium text-red-600">-{formatCurrency(suppliesCost)}</span>
+              </div>
+            )}
+            {canViewProfit && (
+              <div className="flex justify-between items-center text-base pt-1 border-t">
+                <span className="font-semibold text-green-700">Utilidad (sin IVA):</span>
+                <span className="font-bold text-lg text-green-600">{formatCurrency(profit)}</span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}

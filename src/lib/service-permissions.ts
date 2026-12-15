@@ -48,4 +48,4 @@ export function serviceAbilities(permissions: ReadonlySet<string>, role: unknown
 }
 
 /** Lo que el Técnico puede cambiar de una orden (SRV-17, SRV-V02); lo demás lo descarta el servidor. */
-export const TECHNICIAN_FIELDS = ['technicianId', 'subStatus', 'photoReports', 'safetyInspection', 'notes'] as const;
+export const TECHNICIAN_FIELDS = ['technicianId', 'subStatus', 'bodyworkStage', 'photoReports', 'safetyInspection', 'notes'] as const;

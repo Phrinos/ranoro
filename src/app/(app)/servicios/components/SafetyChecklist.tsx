@@ -2,21 +2,22 @@
 "use client";
 
 import React from 'react';
-import { useFormContext, Controller } from "react-hook-form";
+import { useFormContext } from "react-hook-form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from "@/components/ui/button";
 import { FormField, FormItem } from "@/components/ui/form";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { PlayCircle } from "lucide-react";
-import type { SafetyInspection, SafetyCheckStatus, SafetyCheckValue } from '@/types';
-import { cn } from "@/lib/utils";
+import { safetyPoint, type SafetyInspection, type SafetyCheckStatus } from '@/types';
+import { cn, normalizeDataUrl } from "@/lib/utils";
 import Image from "next/image";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { GuidedInspectionWizard } from './GuidedInspectionWizard';
-import { PhotoUploader } from './PhotoUploader';
 
-const inspectionGroups = [
+type InspectionItem = { name: `safetyInspection.${string}`; label: string };
+
+const inspectionGroups: { title: string; items: InspectionItem[] }[] = [
   { title: "LUCES", items: [
     { name: "safetyInspection.luces_altas_bajas_niebla", label: "1. ALTAS, BAJAS Y NIEBLA" },
     { name: "safetyInspection.luces_cuartos", label: "2. CUARTOS DELANTEROS, TRASEROS Y LATERALES" },
@@ -59,6 +60,15 @@ const inspectionGroups = [
   ]},
 ];
 
+const SAFETY_STATUSES: readonly SafetyCheckStatus[] = ['ok', 'atencion', 'inmediata', 'na'];
+
+/** Estado de un punto: el valor actual es un objeto; algunos registros viejos guardaron solo el estado como texto. */
+function pointStatus(inspection: SafetyInspection | null | undefined, key: string): SafetyCheckStatus | undefined {
+  const raw = inspection?.[key];
+  if (typeof raw === 'string') return SAFETY_STATUSES.find((status) => status === raw);
+  return safetyPoint(inspection, key)?.status;
+}
+
 const StatusIndicator = ({ status }: { status?: SafetyCheckStatus }) => {
   const statusInfo = {
     ok: { label: "Bien", color: "bg-green-500", textColor: "text-green-700" },
@@ -91,14 +101,12 @@ const SafetyChecklistReport = ({ inspection, signatureDataUrl, technicianName }:
               <h4 className="font-bold text-base mb-2 border-b-2 border-primary pb-1">{group.title}</h4>
               <div className="space-y-1">
                 {group.items.map(item => {
-                  const keyName = item.name.replace('safetyInspection.', '') as keyof Omit<SafetyInspection, 'inspectionNotes' | 'technicianSignature'>;
-                  const checkItem = (inspection as any)[keyName];
-                  const val = typeof checkItem === 'string' ? { status: checkItem } : checkItem;
+                  const status = pointStatus(inspection, item.name.replace('safetyInspection.', ''));
                   return (
                     <div key={item.name} className="py-1 border-b border-dashed last:border-none">
                       <div className="flex justify-between items-center text-sm">
                         <span className="pr-4">{item.label}</span>
-                        <StatusIndicator status={val?.status} />
+                        <StatusIndicator status={status} />
                       </div>
                     </div>
                   );
@@ -128,7 +136,7 @@ const SafetyChecklistReport = ({ inspection, signatureDataUrl, technicianName }:
             <div className="mt-2 p-2 min-h-[100px] border rounded-md bg-muted/50 flex flex-col items-center justify-center">
                 {signatureDataUrl ? (
                     <div className="relative w-full max-w-[200px] aspect-2/1">
-                        <Image src={signatureDataUrl} alt="Firma del técnico" fill style={{objectFit:"contain"}} sizes="200px" crossOrigin="anonymous"/>
+                        <Image src={normalizeDataUrl(signatureDataUrl)} alt="Firma del técnico" fill style={{objectFit:"contain"}} sizes="200px" crossOrigin="anonymous"/>
                     </div>
                 ) : (
                     <span className="text-sm text-muted-foreground">Firma automática del técnico.</span>
@@ -147,12 +155,16 @@ interface SafetyChecklistProps {
 
 export const SafetyChecklist = ({ isWizardOpen, setIsWizardOpen }: SafetyChecklistProps) => {
   const { watch, setValue } = useFormContext();
-  const inspectionData = watch('safetyInspection');
+  const inspectionData: SafetyInspection | undefined = watch('safetyInspection');
   const serviceId = watch('id');
-  const signatureDataUrl = watch('serviceAdvisorSignatureDataUrl');
-  const technicianName = watch('serviceAdvisorName');
+  // SRV-24: el bloque «Firma del Técnico» es del técnico asignado, no del asesor.
+  const signatureDataUrl: string | null | undefined = watch('technicianSignatureDataUrl');
+  const technicianName: string | undefined = watch('technicianName');
 
-  const hasInspectionData = inspectionData && Object.values(inspectionData).some(v => v && typeof v === 'object' && 'status' in v && v.status !== 'na');
+  const hasInspectionData = !!inspectionData && Object.keys(inspectionData).some((key) => {
+    const status = pointStatus(inspectionData, key);
+    return !!status && status !== 'na';
+  });
 
   const onPhotoUploaded = (fieldName: `safetyInspection.${string}`, url: string) => {
     const currentPhotos = watch(`${fieldName}.photos`) || [];
@@ -194,8 +206,8 @@ export const SafetyChecklist = ({ isWizardOpen, setIsWizardOpen }: SafetyCheckli
                     </Button>
                 </div>
                 <SafetyChecklistReport
-                  inspection={inspectionData}
-                  signatureDataUrl={signatureDataUrl}
+                  inspection={inspectionData ?? {}}
+                  signatureDataUrl={signatureDataUrl ?? undefined}
                   technicianName={technicianName}
                 />
              </>
@@ -210,7 +222,7 @@ export const SafetyChecklist = ({ isWizardOpen, setIsWizardOpen }: SafetyCheckli
               <DialogDescription>Complete cada punto de la inspección de manera secuencial.</DialogDescription>
             </DialogHeader>
               <GuidedInspectionWizard 
-                  inspectionItems={inspectionGroups.flatMap(g => g.items) as { name: `safetyInspection.${string}`; label: string }[]}
+                  inspectionItems={inspectionGroups.flatMap(g => g.items)}
                   onClose={() => setIsWizardOpen(false)}
                   serviceId={serviceId}
                   onPhotoUploaded={onPhotoUploaded}

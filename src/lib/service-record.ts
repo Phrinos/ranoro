@@ -33,6 +33,10 @@ export const EDITOR_FIELDS = [
   'nextServiceInfo',
   'customerSignatureReception',
   'customerSignatureDelivery',
+  // Carrocería (Corte 9). La bitácora de etapas (`stageLog`) y la fecha compromiso no salen del formulario: las
+  // escribe el guardado (saveService) al ver el cambio, con quién y cuándo.
+  'serviceLine',
+  'bodyworkStage',
 ] as const;
 
 /**
@@ -91,6 +95,8 @@ export const FIELD_LABELS: Record<PlannedField, string> = {
   receptionDateTime: 'fecha de recepción',
   customerSignatureReception: 'firma de recepción',
   customerSignatureDelivery: 'firma de entrega',
+  serviceLine: 'línea de servicio',
+  bodyworkStage: 'etapa',
 };
 
 // ── Valores ────────────────────────────────────────────────────────────────────
@@ -189,12 +195,14 @@ export function hydrateServiceItems(items: unknown): ServiceItem[] {
     // Partidas legacy guardaban el precio en `price` (154 en producción el 15-dic-2026); un sellingPrice vacío tampoco
     // es un precio: si se tomara como 0, la corrección del total borraría el importe real.
     const price = isEmptyValue(item.sellingPrice) ? item.price : item.sellingPrice;
+    // Una pieza de carrocería nunca es legacy: su `name` es el tratamiento y la descripción vacía sigue vacía.
+    const bodywork = nonEmptyString(item.treatment) !== undefined || nonEmptyString(item.panel) !== undefined;
     return {
       ...item,
-      name: description
+      name: description || bodywork
         ? nonEmptyString(item.name) ?? asString(serviceType)
         : nonEmptyString(serviceType) ?? asString(item.name),
-      itemName: description ?? asString(item.name),
+      itemName: description ?? (bodywork ? '' : asString(item.name)),
       sellingPrice: toMoney(price),
       suppliesUsed: supplies.filter(isPlainObject).map(
         (s): SupplyItem => ({
@@ -254,6 +262,7 @@ function payloadItems(items: unknown): AnyRecord[] {
       name: asString(item.name),
       itemName: asString(item.itemName),
       sellingPrice: roundMoney(toMoney(item.sellingPrice)),
+      ...(item.listPrice !== undefined ? { listPrice: isEmptyValue(item.listPrice) ? null : roundMoney(toMoney(item.listPrice)) } : {}),
       suppliesUsed: supplies.filter(
         (s): s is AnyRecord => isPlainObject(s) && nonEmptyString(s.supplyId) !== undefined && toMoney(s.quantity) > 0
       ),
@@ -300,6 +309,8 @@ export function toServicePayload(values: object): ServicePayload {
     receptionDateTime: toIso(source.receptionDateTime),
     customerSignatureReception: nonEmptyString(source.customerSignatureReception),
     customerSignatureDelivery: nonEmptyString(source.customerSignatureDelivery),
+    serviceLine: nonEmptyString(source.serviceLine),
+    bodyworkStage: nonEmptyString(source.bodyworkStage),
   };
   return payload;
 }
@@ -351,7 +362,7 @@ export const EDITABLE_STATUSES = ['Cotizacion', 'Agendado', 'En Taller'] as cons
 export const isFinalStatus = (status: unknown): boolean => status === 'Entregado' || status === 'Cancelado';
 
 /** En una orden entregada o cancelada su dinero y su stock ya se movieron: estos campos no se reescriben (SRV-V03). */
-export const FINAL_LOCKED_FIELDS = ['serviceItems', 'totalCost', 'status'] as const;
+export const FINAL_LOCKED_FIELDS = ['serviceItems', 'totalCost', 'status', 'bodyworkStage'] as const;
 
 export class ServiceStateError extends Error {
   constructor(message: string) {

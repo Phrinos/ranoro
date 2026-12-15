@@ -5,9 +5,8 @@ import React, { useMemo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Icon } from "@iconify/react";
 import { useRouter } from "next/navigation";
-import type { ServiceRecord, Vehicle, User, Payment, ServiceSubStatus, PaymentMethod } from "@/types";
+import type { ServiceRecord, Vehicle, User, Payment, PaymentMethod } from "@/types";
 import { format, isValid } from "date-fns";
 import { es } from "date-fns/locale";
 import { parseDate } from "@/lib/forms";
@@ -25,11 +24,18 @@ import {
   Clock,
   Link2,
   Phone,
+  CalendarClock,
+  AlertTriangle,
 } from "lucide-react";
 import { usePermissions } from "@/hooks/usePermissions";
 import { serviceMetrics } from "@/lib/finance-metrics";
 import { displayServiceFolio } from "@/lib/service-folio";
 import { serviceAbilities } from "@/lib/service-permissions";
+import { BODYWORK_STAGES, serviceLineOf, stageNumber } from "@/lib/bodywork";
+import { promiseStatus, type PromiseTone } from "@/lib/service-promise";
+import { formatDayKey } from "@/lib/date-mx";
+import { useWorkshopConfig } from "@/lib/workshop/use-workshop-config";
+import { PROMISE_TONE_CLASSES } from "./bodywork-summary";
 
 export interface ServiceListCardProps {
   service: ServiceRecord;
@@ -50,6 +56,58 @@ const PAYMENT_ICON: Record<string, React.ElementType> = {
   "Transferencia/Contadora": Landmark,
 };
 
+const PROMISE_TONE_ICON: Record<PromiseTone, React.ElementType> = {
+  "on-track": CalendarClock,
+  "due-soon": CalendarClock,
+  today: CalendarClock,
+  late: AlertTriangle,
+  "delivered-on-time": CheckCircle2,
+  "delivered-late": AlertTriangle,
+};
+
+function ServicePromiseChip({ service }: { service: ServiceRecord }) {
+  const { config } = useWorkshopConfig();
+  const promise = promiseStatus(service, new Date(), { closures: config.closedDates });
+  if (!promise || !service.promisedDeliveryDate) return null;
+  const ToneIcon = PROMISE_TONE_ICON[promise.tone];
+  const day = formatDayKey(service.promisedDeliveryDate, "d MMM");
+  return (
+    <span
+      className={cn(
+        "inline-flex w-fit max-w-full items-start gap-1 rounded-xl border px-2 py-0.5 text-[10px] font-semibold leading-tight",
+        PROMISE_TONE_CLASSES[promise.tone]
+      )}
+      title={`Fecha compromiso: ${formatDayKey(service.promisedDeliveryDate, "EEEE d 'de' MMMM")}`}
+    >
+      <ToneIcon className="mt-px h-3 w-3 shrink-0" aria-hidden />
+      <span>
+        Entrega {day} · {promise.label}
+      </span>
+    </span>
+  );
+}
+
+function BodyworkStageProgress({ stage }: { stage: number }) {
+  return (
+    <div
+      role="progressbar"
+      aria-label="Avance de la orden"
+      aria-valuemin={0}
+      aria-valuemax={BODYWORK_STAGES.length}
+      aria-valuenow={stage}
+      aria-valuetext={`Etapa ${stage} de ${BODYWORK_STAGES.length}`}
+      className="flex w-full max-w-[160px] gap-0.5"
+    >
+      {BODYWORK_STAGES.map((s, index) => (
+        <span
+          key={s.id}
+          className={cn("h-1 flex-1 rounded-full", index < stage ? "bg-primary" : "bg-muted")}
+        />
+      ))}
+    </div>
+  );
+}
+
 export function ServiceListCard({
   service,
   vehicle,
@@ -62,10 +120,13 @@ export function ServiceListCard({
   const router = useRouter();
   const userPermissions = usePermissions();
   const abilities = serviceAbilities(userPermissions, currentUser?.role);
+  const isBodywork = serviceLineOf(service) === "bodywork";
   const { color, icon: StatusIcon, label } = getStatusInfo(
-    service.status as any,
-    service.subStatus as ServiceSubStatus
+    service.status,
+    service.status === "Agendado" ? service.appointmentStatus ?? service.subStatus : service.subStatus,
+    isBodywork ? service.bodyworkStage : null
   );
+  const stage = isBodywork && service.status === "En Taller" ? stageNumber(service.bodyworkStage) : 0;
 
   const technician = useMemo(
     () => personnel.find((u) => u.id === service.technicianId),
@@ -197,19 +258,19 @@ export function ServiceListCard({
           {/* ── BLOQUE 4: Estado / Técnico / Cobro ───────────────── */}
           <div className="p-4 flex flex-col justify-center flex-[1.5] min-w-0 space-y-2 bg-muted/5">
             <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant={color as any} className="w-fit text-[11px]">
-                <Icon
-                  icon={typeof StatusIcon === "string" ? StatusIcon : "mdi:information"}
-                  className="mr-1 h-3.5 w-3.5"
-                />
+              <Badge variant={color} className="w-fit text-[11px]">
+                <StatusIcon className="mr-1 h-3.5 w-3.5" aria-hidden />
+                {stage > 0 && (
+                  <>
+                    <span className="sr-only">Etapa {stage} de {BODYWORK_STAGES.length}:</span>
+                    <span className="mr-1 tabular-nums" aria-hidden>{stage}/{BODYWORK_STAGES.length} ·</span>
+                  </>
+                )}
                 {label}
               </Badge>
-              {service.subStatus && String(service.subStatus) !== "Sin sub-estado" && (
-                <span className="text-[10px] bg-background border px-1.5 py-0.5 rounded-sm font-semibold truncate max-w-[120px]">
-                  {service.subStatus}
-                </span>
-              )}
             </div>
+            {stage > 0 && <BodyworkStageProgress stage={stage} />}
+            {isBodywork && <ServicePromiseChip service={service} />}
 
             {technician || service.technicianName ? (
               <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
@@ -258,7 +319,7 @@ export function ServiceListCard({
             )}
             {primaryPayment && (
               <Badge
-                variant={getPaymentMethodVariant(primaryPayment.method) as any}
+                variant={getPaymentMethodVariant(primaryPayment.method)}
                 className="text-[10px]"
               >
                 {React.createElement(PAYMENT_ICON[primaryPayment.method] ?? Wallet, {

@@ -112,7 +112,10 @@ describe.skipIf(!emulatorTestsEnabled)('órdenes: cobro, cancelación, folio y p
     const main = await getMain(id);
     expect(main).toMatchObject({ status: 'Entregado', stockDiscounted: { [SUPPLY_ID]: 2 }, cardCommission: 53.59, deliveredByUid: ACTOR.id });
     expect(typeof main.deliveryDateTime).toBe('string');
-    expect(await getPublic(id)).toMatchObject({ status: 'Entregado', deliveryDateTime: main.deliveryDateTime });
+    const pub = await getPublic(id);
+    expect(pub).toMatchObject({ status: 'Entregado', deliveryDateTime: main.deliveryDateTime });
+    // PIVOT-V20: la copia pública se lee sin login; los pagos no viajan ahí.
+    expect(pub).not.toHaveProperty('payments');
     expect(await auditsFor(id, 'Pagar')).toHaveLength(1);
   });
 
@@ -375,6 +378,54 @@ describe.skipIf(!emulatorTestsEnabled)('órdenes: cobro, cancelación, folio y p
         mode: 'autosave',
       }),
     ).rejects.toBeInstanceOf(rec.ServiceStateError);
+  });
+
+  it('Corte 9: la etapa que mueve el Técnico queda en stageLog con su nombre y nunca fija ni mueve la fecha compromiso', async () => {
+    const techSave = async (id: string, change: Loose) => {
+      const remote = await getMain(id);
+      const local = rec.toServicePayload({ ...rec.hydrateServiceRecord(remote), ...change });
+      return orders.saveServiceAsTechnician(admin, { uid: 'emu-tecnico' }, {
+        serviceId: id,
+        local: JSON.parse(JSON.stringify(local)),
+        base: JSON.parse(JSON.stringify(rec.recordToPayload(remote))),
+        mode: 'autosave',
+      });
+    };
+    const techName = String((await admin.doc('users/emu-tecnico').get()).get('name') ?? '');
+    expect(techName).not.toBe('');
+    const promise = { promiseStartedAt: '2026-12-15T18:00:00.000Z', promisedDeliveryDate: '2026-12-23', promisedBusinessDays: 7 };
+    const previous = [{ stage: 'reception', at: '2026-12-15T18:00:00.000Z', byUid: ACTOR.id, byName: ACTOR.name }];
+
+    const id = await seedOrder('tecnico-etapa', { serviceLine: 'bodywork', bodyworkStage: 'reception', stageLog: previous, ...promise });
+    const result = await techSave(id, { bodyworkStage: 'paint' });
+    const main = await getMain(id);
+    expect(main.bodyworkStage).toBe('paint');
+    expect(main.stageLog).toEqual([...previous, { stage: 'paint', at: expect.any(String), byUid: 'emu-tecnico', byName: techName }]);
+    expect(main).toMatchObject(promise);
+    expect((result.record.stageLog as Loose[]).at(-1)).toMatchObject({ stage: 'paint', byUid: 'emu-tecnico' });
+
+    // Guardar sin cambiar la etapa no agrega entradas.
+    await techSave(id, { notes: 'Lijado listo' });
+    expect((await getMain(id)).stageLog).toHaveLength(2);
+
+    // Autorizada sin promesa (antes del corte): mover la etapa no la fija; eso es del Asesor al autorizar.
+    const noPromise = await seedOrder('tecnico-sin-promesa', { serviceLine: 'bodywork', status: 'Agendado', bodyworkStage: 'reception' });
+    await techSave(noPromise, { bodyworkStage: 'appraisal' });
+    const unpromised = await getMain(noPromise);
+    expect(unpromised.bodyworkStage).toBe('appraisal');
+    expect((unpromised.stageLog as Loose[]).map((e) => e.stage)).toEqual(['appraisal']);
+    for (const f of Object.keys(promise)) expect(unpromised[f]).toBeUndefined();
+
+    // Una orden de mecánica no lleva etapa ni bitácora, y una etapa fuera del catálogo no se guarda.
+    const mechanical = await seedOrder('tecnico-mecanica', { serviceLine: 'mechanical' });
+    await expect(techSave(mechanical, { bodyworkStage: 'paint', notes: 'z' })).rejects.toThrow('Etapa no válida');
+    const untouched = await getMain(mechanical);
+    expect(untouched.bodyworkStage).toBeUndefined();
+    expect(untouched.stageLog).toBeUndefined();
+    expect(untouched.notes).not.toBe('z');
+
+    await expect(techSave(id, { bodyworkStage: 'secado' })).rejects.toThrow('Etapa no válida');
+    expect((await getMain(id)).bodyworkStage).toBe('paint');
   });
 
   it('un rol sin permiso no cobra ni cierra la orden: las reglas lo rechazan aunque se salte la UI', async () => {

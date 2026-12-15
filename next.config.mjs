@@ -1,3 +1,8 @@
+// Con emuladores (npm run dev:emu) las fotos de las órdenes salen del emulador de Storage, en http y en una IP local
+// que next/image rechaza por defecto. Solo en ese modo; producción sirve de firebasestorage.googleapis.com.
+const useEmulators = process.env.NEXT_PUBLIC_USE_EMULATORS === "1";
+const emulatorImageHost = process.env.NEXT_PUBLIC_EMU_HOST || "127.0.0.1";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // next dev (16.5+) escribe bloques propios en AGENTS.md en cada arranque: ensucia el árbol de cada carril y el
@@ -39,7 +44,9 @@ const nextConfig = {
         protocol: "https",
         hostname: "firebasestorage.googleapis.com",
       },
+      ...(useEmulators ? [{ protocol: "http", hostname: emulatorImageHost }] : []),
     ],
+    ...(useEmulators ? { dangerouslyAllowLocalIP: true } : {}),
   },
 };
 

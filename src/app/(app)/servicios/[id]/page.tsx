@@ -14,7 +14,7 @@ import { requestServiceFolio, saveServiceAsTechnician } from "../lib/order-actio
 import type { ServiceRecord, Vehicle, InventoryItem, InventoryCategory, Supplier } from "@/types";
 import { VehicleDialog } from "@/app/(app)/vehiculos/components/vehicle-dialog";
 import type { VehicleFormValues } from "@/schemas/vehicle-form-schema";
-import { serviceAutosaveSchema, serviceFormSchema, type ServiceFormValues } from "@/schemas/service-form";
+import { BODYWORK_TREATMENT_REQUIRED, serviceAutosaveSchema, serviceFormSchema, type ServiceFormValues } from "@/schemas/service-form";
 import type { PaymentDetailsFormValues } from "@/schemas/payment-details-form-schema";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -23,7 +23,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { doc, collection } from "firebase/firestore";
 import { db } from "@/lib/firebaseClient";
 import { TicketPreviewModal } from "@/app/(app)/ticket/components";
-import { PhotoReportModal } from "@/app/(app)/servicios/components/PhotoReportModal";
 import { PaymentDetailsDialog } from "@/components/shared/PaymentDetailsDialog";
 import { RequirePermission } from "@/components/auth/RequirePermission";
 import { useAuthContext } from "@/lib/contexts/auth-context";
@@ -58,11 +57,19 @@ import type { SaveServiceInput, SaveServiceResult } from "@/lib/services/service
 import type { ItemFormValues as InventoryItemFormValues } from "@/app/(app)/punto-de-venta/components/dialogs/item-dialog";
 import { createInventoryItemFromForm } from "../components/new-inventory-item";
 import { adminService } from "@/lib/services";
+import { loadWorkshopConfig } from "@/lib/workshop/client";
+import { pickBodyworkMeta, type BodyworkOrderMeta } from "../components/cards/bodywork-summary";
+import { newBodyworkItem } from "../lib/bodywork-items";
+import { saveVehicleFromOrder } from "../lib/order-vehicle";
 
 type LooseSetValue = (name: string, value: unknown, options?: { shouldDirty?: boolean }) => void;
 
-/** Errores de zod → un mensaje por línea, con el número de trabajo cuando el error es de una partida. */
-function collectErrorMessages(errors: FieldErrors<ServiceFormValues>): string[] {
+const ITEM_ERROR_FIELDS = ["name", "itemName", "sellingPrice"] as const;
+// En carrocería el tipo (`name`) es el tratamiento: su error es el de elegir tratamiento.
+const BODYWORK_ITEM_ERROR_FIELDS = ["panel", "treatment", "name", "itemName", "promoApplied", "sellingPrice", "listPrice"] as const;
+
+/** Errores de zod → un mensaje por línea, con el número de trabajo (o de pieza) cuando el error es de una partida. */
+function collectErrorMessages(errors: FieldErrors<ServiceFormValues>, bodywork = false): string[] {
   const messages: string[] = [];
   for (const [key, error] of Object.entries(errors)) {
     if (!error) continue;
@@ -74,9 +81,10 @@ function collectErrorMessages(errors: FieldErrors<ServiceFormValues>): string[] 
       if (Array.isArray(itemErrors)) {
         itemErrors.forEach((itemError, index) => {
           if (!itemError) return;
-          for (const field of ["name", "itemName", "sellingPrice"]) {
-            const message = itemError[field]?.message;
-            if (message) messages.push(`Trabajo #${index + 1}: ${message}`);
+          for (const field of bodywork ? BODYWORK_ITEM_ERROR_FIELDS : ITEM_ERROR_FIELDS) {
+            const raw = itemError[field]?.message;
+            const message = bodywork && field === "name" && raw ? BODYWORK_TREATMENT_REQUIRED : raw;
+            if (message) messages.push(`${bodywork ? "Pieza" : "Trabajo"} #${index + 1}: ${message}`);
           }
         });
       }
@@ -151,7 +159,6 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
   const [recordForPreview, setRecordForPreview] = useState<ServiceRecord | null>(null);
   const [activeTab, setActiveTab] = useState("jobs");
   const [isChecklistWizardOpen, setIsChecklistWizardOpen] = useState(false);
-  const [isPhotoModalOpen, setIsPhotoModalOpen] = useState(false);
   const [isVehicleFormDialogOpen, setIsVehicleFormDialogOpen] = useState(false);
   const [editingVehicle, setEditingVehicle] = useState<Partial<Vehicle> | null>(null);
   const [isPaymentDialogOpen, setIsPaymentDialogOpen] = useState(false);
@@ -160,6 +167,8 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
   // Estado y folio de lo último guardado (initialData es solo lo que se cargó).
   const [savedStatus, setSavedStatus] = useState<string | undefined>(undefined);
   const [assignedFolio, setAssignedFolio] = useState<string | null>(null);
+  // Carrocería: promesa y bitácoras como quedaron en Firestore (las escribe el guardado, no el formulario).
+  const [bodyworkMeta, setBodyworkMeta] = useState<BodyworkOrderMeta>({});
 
   const redirectUrl = useRef<string | null>(null);
   // Campos en conflicto ya avisados: el autoguardado no vuelve a abrir el diálogo cada 30 s por el mismo conflicto.
@@ -170,6 +179,8 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
 
   const actor = currentUser ? { id: currentUser.id, name: currentUser.name ?? "" } : null;
   const canSave = isEditMode ? abilities.edit : abilities.create;
+  const actorRef = useRef(actor);
+  actorRef.current = actor;
 
   // ── Form ──
   const methods = useForm<ServiceFormValues>({
@@ -232,8 +243,9 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
       save: async (input: SaveServiceInput) => {
         const result = technicianSaveRef.current
           ? await saveServiceAsTechnician(input)
-          : await serviceService.saveService(input);
+          : await serviceService.saveService({ ...input, actor: actorRef.current });
         if (typeof result.record.status === "string") setSavedStatus(result.record.status);
+        setBodyworkMeta(pickBodyworkMeta(result.record));
         if (result.created) onCreatedRef.current(result.record);
         if (result.plan.locked?.length) {
           toast({
@@ -285,6 +297,7 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
             return;
           }
           setInitialData(data);
+          setBodyworkMeta(pickBodyworkMeta(data));
           setSavedStatus(typeof data.status === "string" ? data.status : undefined);
           // Folio pendiente (falló la llamada al crear) o una orden abierta de antes del consecutivo: se numera al abrirla.
           if (!data.folio && (data.folioPending === true || !isFinalStatus(data.status)) && abilities.create) {
@@ -295,6 +308,10 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
               .catch(() => undefined);
           }
         } else if (currentUser) {
+          // Línea de la orden nueva: la del taller; sin la mecánica encendida, siempre carrocería (D13).
+          const config = await loadWorkshopConfig();
+          if (cancelled) return;
+          const serviceLine = config.features.mecanica ? config.serviceLine : "bodywork";
           // El publicId nace con el borrador: cada guardado reusa el mismo y no deja copias públicas huérfanas (SRV-V01).
           const draft = {
             id: doc(collection(db, "serviceRecords")).id,
@@ -302,13 +319,19 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
             status: "Cotizacion",
             serviceDate: new Date(),
             vehicleId: "",
-            serviceItems: [{ id: "item_1", name: "", itemName: "", sellingPrice: undefined, suppliesUsed: [] }],
+            serviceLine,
+            serviceItems: [
+              serviceLine === "bodywork"
+                ? newBodyworkItem("item_1")
+                : { id: "item_1", name: "", itemName: "", sellingPrice: undefined, suppliesUsed: [] },
+            ],
             serviceAdvisorId: currentUser.id,
             serviceAdvisorName: currentUser.name,
             serviceAdvisorSignatureDataUrl: currentUser.signatureDataUrl ?? null,
             photoReports: [],
           };
           setInitialData(draft as unknown as ServiceRecord);
+          setBodyworkMeta({});
           setSavedStatus(undefined);
         }
       } catch (error) {
@@ -375,7 +398,7 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
 
   // ── Form handlers ──
   const onValidationErrors: SubmitErrorHandler<ServiceFormValues> = (errors) => {
-    const messages = collectErrorMessages(errors);
+    const messages = collectErrorMessages(errors, methods.getValues("serviceLine") === "bodywork");
     toast({
       title: "Formulario Incompleto",
       description: messages.join("\n") || "Por favor, revise todos los campos marcados.",
@@ -493,10 +516,14 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
   };
 
   const handleSaveVehicle = async (data: VehicleFormValues) => {
-    const v = await inventoryService.addVehicle(data);
-    toast({ title: "Vehículo Creado", description: `${v.make} ${v.model} ha sido agregado.` });
-    methods.setValue("vehicleId", v.id, { shouldValidate: true, shouldDirty: true });
-    methods.setValue("customerName", v.ownerName ?? "", { shouldValidate: true, shouldDirty: true });
+    const { vehicle: v, created } = await saveVehicleFromOrder(data, editingVehicle?.id);
+    if (created) {
+      toast({ title: "Vehículo Creado", description: `${v.make} ${v.model} ha sido agregado.` });
+      methods.setValue("vehicleId", v.id, { shouldValidate: true, shouldDirty: true });
+      methods.setValue("customerName", v.ownerName ?? "", { shouldValidate: true, shouldDirty: true });
+    } else {
+      toast({ title: "Vehículo actualizado", description: `${v.make} ${v.model}` });
+    }
     setIsVehicleFormDialogOpen(false);
   };
 
@@ -601,6 +628,7 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
       });
       const record = await withFolio(delivered);
       setSavedStatus("Entregado");
+      setBodyworkMeta(pickBodyworkMeta(record));
       setIsPaymentDialogOpen(false);
       toast({ title: "Servicio Completado" });
       handleShowShareDialog(record, "/servicios?tab=activos");
@@ -660,6 +688,38 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
       router.push("/servicios?tab=cotizaciones");
     } catch (e) {
       toast({ title: "No se pudo borrar", description: e instanceof Error ? e.message : undefined, variant: "destructive" });
+    }
+  };
+
+  // Fecha compromiso (D8): registrar la autorización de una orden que no la tiene y moverla con motivo.
+  const canManagePromise = abilities.edit && !technicianMode;
+
+  const handleFixPromise = async () => {
+    if (!initialData?.id || !actor || !canManagePromise) {
+      toast({ title: "Sin permiso", description: "Tu rol no puede registrar la autorización.", variant: "destructive" });
+      return;
+    }
+    try {
+      const result = await serviceService.fixServicePromise(initialData.id, actor);
+      setBodyworkMeta((prev) => ({ ...prev, ...result }));
+      toast({ title: result.changed ? "Autorización registrada" : "La orden ya tenía fecha compromiso" });
+    } catch (e) {
+      toast({ title: "No se registró la autorización", description: e instanceof Error ? e.message : undefined, variant: "destructive" });
+    }
+  };
+
+  const handleReschedulePromise = async (input: { extraBusinessDays: number; reason: string }) => {
+    if (!initialData?.id || !actor || !canManagePromise) {
+      toast({ title: "Sin permiso", description: "Tu rol no puede cambiar la fecha compromiso.", variant: "destructive" });
+      throw new Error("forbidden");
+    }
+    try {
+      const result = await serviceService.rescheduleServicePromise(initialData.id, input, actor);
+      setBodyworkMeta((prev) => ({ ...prev, ...result }));
+      toast({ title: "Fecha compromiso actualizada" });
+    } catch (e) {
+      toast({ title: "No se cambió la fecha", description: e instanceof Error ? e.message : undefined, variant: "destructive" });
+      throw e;
     }
   };
 
@@ -753,6 +813,11 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
         lastSavedAt={autosave.lastSavedAt}
         hasUnsavedChanges={autosave.hasUnsavedChanges}
         isSaving={savesInFlight > 0}
+        bodyworkMeta={bodyworkMeta}
+        canManagePromise={canManagePromise && isEditMode}
+        onFixPromise={handleFixPromise}
+        onReschedulePromise={handleReschedulePromise}
+        canChangeServiceLine={!technicianMode && (currentStatus ?? "Cotizacion") === "Cotizacion"}
       />
 
       {/* Modals */}
@@ -762,8 +827,6 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
         service={recordForPreview}
         vehicle={vehicles.find((v) => v.id === recordForPreview?.vehicleId)}
       />
-
-      <PhotoReportModal open={isPhotoModalOpen} onOpenChange={setIsPhotoModalOpen} />
 
       <VehicleDialog
         open={isVehicleFormDialogOpen}

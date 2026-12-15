@@ -1,5 +1,7 @@
 
 import { z } from 'zod';
+import { BODY_PANELS, BODYWORK_STAGES, TREATMENTS, isPromoEligible } from '@/lib/bodywork';
+import { PROMO } from '@/lib/constants/business';
 
 const supplySchema = z.object({
   supplyId: z.string().optional(),
@@ -19,22 +21,47 @@ const ITEM_DESCRIPTION_REQUIRED = 'Escribe la descripción del trabajo.';
 const requiredText = (message: string) =>
   z.string({ error: message }).refine((v) => v.trim() !== '', { message });
 
+const PANEL_IDS = BODY_PANELS.map((p) => p.id) as [string, ...string[]];
+const TREATMENT_IDS = TREATMENTS.map((t) => t.id) as [string, ...string[]];
+const STAGE_IDS = BODYWORK_STAGES.map((s) => s.id) as [string, ...string[]];
+
+// '' o null del formulario = sin dato; nunca 0 por accidente (z.coerce convertiría null en 0).
+const optionalMoney = z.preprocess(
+  (v) => (v === null || v === undefined || v === '' ? null : Number(v)),
+  z.number().min(0, 'El precio debe ser un número positivo.').nullable().optional()
+);
+
 const serviceItemSchema = z.object({
   id: z.string().optional(),
-  name: requiredText(ITEM_TYPE_REQUIRED), // Tipo de servicio (ej: Hojalatería, Pintura)
-  itemName: requiredText(ITEM_DESCRIPTION_REQUIRED), // Descripción del trabajo
+  name: requiredText(ITEM_TYPE_REQUIRED), // Tipo de servicio; en carrocería, el tratamiento
+  itemName: requiredText(ITEM_DESCRIPTION_REQUIRED), // Descripción del trabajo; en carrocería, la pieza
   sellingPrice: z.coerce.number().min(0, 'El precio debe ser un número positivo.'),
   isNew: z.boolean().optional(),
   suppliesUsed: z.array(supplySchema).optional(),
   notes: z.string().optional(), // Notas/detalles del trabajo individual
+  // Carrocería (PIVOT-22): pieza, tratamiento, precio sin promoción y si se cobra con la promoción por pieza (D7).
+  panel: z.enum(PANEL_IDS).nullable().optional(),
+  treatment: z.enum(TREATMENT_IDS).nullable().optional(),
+  listPrice: optionalMoney,
+  promoApplied: z.boolean().optional(),
 }).passthrough(); // Allow extra fields
+
+export const PHOTO_CATEGORIES = ['reception', 'service', 'before', 'after'] as const;
+export type PhotoCategory = (typeof PHOTO_CATEGORIES)[number];
 
 const photoReportSchema = z.object({
   title: z.string(),
   description: z.string().optional(),
   photos: z.array(z.string()),
-  category: z.enum(['reception', 'service']).optional().default('service'),
+  category: z.enum(PHOTO_CATEGORIES).optional().default('service'),
+  /** Fotos de carrocería: la pieza a la que pertenecen el «antes» y el «después». */
+  panel: z.enum(PANEL_IDS).nullable().optional(),
+  /** Con `panel: 'other'` puede haber varias partidas: la partida dueña de las fotos. */
+  itemId: z.string().nullable().optional(),
 }).passthrough(); // Los reportes viejos traen `id`, `date` y otros: guardar no debe quitárselos.
+
+export const BODYWORK_PANEL_REQUIRED = 'Selecciona la pieza.';
+export const BODYWORK_TREATMENT_REQUIRED = 'Selecciona el tratamiento.';
 
 const paymentSchema = z.object({
     amount: z.number().optional(),
@@ -68,7 +95,35 @@ export const serviceFormSchema = z.object({
   // Solo lectura en el editor: los pagos se capturan al cobrar. La regla de dinero (no entregar sin cobrar, no descuadrar
   // una orden cobrada) depende de lo guardado antes y vive en `editorMoneyGuard` (src/lib/service-record.ts).
   payments: z.array(paymentSchema).optional(),
-}).passthrough();
+  // Sin línea: orden de antes del pivote (mecánica). Las nuevas toman la de workshopConfig.
+  serviceLine: z.enum(['bodywork', 'mechanical']).optional(),
+  bodyworkStage: z.enum(STAGE_IDS).optional(),
+}).passthrough().superRefine((values, ctx) => {
+  // Carrocería: cada partida es una pieza con su tratamiento; la promoción solo en los tratamientos que la admiten y
+  // siempre al precio de PROMO (IVA incluido).
+  if (values.serviceLine !== 'bodywork') return;
+  values.serviceItems.forEach((item, index) => {
+    if (!item.panel) ctx.addIssue({ code: 'custom', path: ['serviceItems', index, 'panel'], message: BODYWORK_PANEL_REQUIRED });
+    if (!item.treatment) ctx.addIssue({ code: 'custom', path: ['serviceItems', index, 'treatment'], message: BODYWORK_TREATMENT_REQUIRED });
+    if (item.promoApplied && !isPromoEligible(item.treatment)) {
+      ctx.addIssue({ code: 'custom', path: ['serviceItems', index, 'promoApplied'], message: 'La promoción solo aplica a reparación y pintura.' });
+    }
+    if (item.promoApplied && Number(item.sellingPrice) !== PROMO.pricePerPanelMXN) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['serviceItems', index, 'sellingPrice'],
+        message: `Con la promoción la pieza cuesta $${PROMO.pricePerPanelMXN.toLocaleString('es-MX')} (IVA incluido).`,
+      });
+    }
+    if (item.listPrice != null && item.listPrice < Number(item.sellingPrice)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['serviceItems', index, 'listPrice'],
+        message: 'El precio regular no puede ser menor que el precio al cliente.',
+      });
+    }
+  });
+});
 
 
 /**

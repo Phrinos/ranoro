@@ -1,6 +1,10 @@
 
 // src/types/index.ts
-import { type ReactNode } from "react";
+import type { BodyPanelId, BodyworkStageId, ServiceLine, ServiceSubStatus, TreatmentId } from "@/lib/bodywork";
+import type { PromiseLogEntry } from "@/lib/service-promise";
+import type { StageLogEntry } from "@/lib/bodywork-order";
+
+export type { BodyPanelId, BodyworkStageId, ServiceLine, ServiceSubStatus, TreatmentId, PromiseLogEntry, StageLogEntry };
 
 // ✅ Roles: tu UI compara contra "Superadministrador" y también tienes data legacy "superadmin"
 export type AppRoleName =
@@ -52,40 +56,47 @@ export const PAYMENT_METHODS = [
   "Crédito",
 ] as const;
 
-// ✅ Sub-estatus: tu UI compara estos literales
-export type ServiceSubStatus =
-  | "Sin Confirmar"
-  | "Confirmada"
-  | "Ingresado"
-  | "En Espera de Refacciones"
-  | "Reparando"
-  | "Completado"
-  | "Cancelada";
-
-// ✅ Safety
+// Revisión de seguridad de la mecánica (D13: detrás de features.mecanica). Se guarda como un objeto con un valor por
+// punto (`luces_*`, `fugas_*`…) más las notas y la firma, no como arreglo (SHARED-16).
 export type SafetyCheckStatus = "ok" | "atencion" | "inmediata" | "na";
 
 export type SafetyCheckValue = {
   status?: SafetyCheckStatus;
-  note?: string;
+  notes?: string;
   photos?: string[];
 };
 
 export type SafetyInspection = {
-  id: string;
-  name: string;
-  value: SafetyCheckValue;
+  inspectionNotes?: string;
+  technicianSignature?: string;
+  [point: string]: SafetyCheckValue | string | undefined;
 };
+
+/** El valor de un punto de la revisión, o undefined si no se capturó (las notas y la firma no son puntos). */
+export function safetyPoint(inspection: SafetyInspection | null | undefined, key: string): SafetyCheckValue | undefined {
+  const value = inspection?.[key];
+  return value && typeof value === "object" ? value : undefined;
+}
 
 // ✅ Items/Payments: tu ticket usa sellingPrice y folio
 export type ServiceItem = {
   id?: string;
+  /** Tipo de servicio; en carrocería, la etiqueta del tratamiento. */
   name?: string;
   quantity?: number;
   sellingPrice?: number;
   price?: number;
   suppliesUsed?: any[];
+  /** Descripción del trabajo; en carrocería, la pieza (editable). */
   itemName?: string;
+  /** Carrocería: pieza reparada (BODY_PANELS). */
+  panel?: BodyPanelId | null;
+  /** Carrocería: tratamiento (TREATMENTS). */
+  treatment?: TreatmentId | null;
+  /** Carrocería: precio de la pieza sin promoción. Con promoción, sellingPrice es el de PROMO (IVA incluido). */
+  listPrice?: number | null;
+  /** Carrocería: la pieza se cobra con la promoción por pieza (D7). */
+  promoApplied?: boolean;
   [k: string]: any;
 };
 
@@ -103,6 +114,7 @@ export type Payment = {
 export type ServiceRecord = {
   id: string;
   appointmentStatus?: string;
+  /** Subestado de la operación mecánica (o un valor legado); las órdenes de carrocería usan bodyworkStage. */
   subStatus?: ServiceSubStatus;
   payments?: Payment[];
   paymentMethod?: PaymentMethod;
@@ -110,10 +122,22 @@ export type ServiceRecord = {
   serviceItems: ServiceItem[];
   vehicleId?: string;
   vehicle?: any;
-  safetyInspection?: SafetyInspection[];
+  safetyInspection?: SafetyInspection;
   totalAmount?: number;
   totalCost?: number;
   serviceProfit?: number;
+  /** Ausente en las órdenes de antes del pivote: se tratan como mecánica (serviceLineOf). */
+  serviceLine?: ServiceLine;
+  /** Etapa de carrocería (D27). */
+  bodyworkStage?: BodyworkStageId;
+  /** Cada cambio de etapa, con quién y cuándo (lo agrega el guardado, nunca el formulario). */
+  stageLog?: StageLogEntry[];
+  /** D8: día comprometido en CDMX ('yyyy-MM-dd'); se fija al autorizar y solo cambia con motivo (promiseLog). */
+  promisedDeliveryDate?: string;
+  /** Instante de la autorización desde el que se cuentan los días hábiles (ISO). */
+  promiseStartedAt?: string;
+  promisedBusinessDays?: number;
+  promiseLog?: PromiseLogEntry[];
   [k: string]: any;
 };
 

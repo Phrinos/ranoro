@@ -1,8 +1,12 @@
 import { type ClassValue, clsx } from "clsx"
 import { twMerge } from "tailwind-merge"
 import { customAlphabet } from "nanoid";
-import { Car, Clock, CheckCircle, XCircle, Wrench, Package, AlertCircle } from 'lucide-react';
-import type { PaymentMethod, ServiceSubStatus } from '@/types';
+import {
+  Car, Clock, CheckCircle, XCircle, Wrench, Package, AlertCircle, ClipboardCheck, Hammer, Layers, SprayCan, Sparkles,
+  Droplets, type LucideIcon,
+} from 'lucide-react';
+import type { PaymentMethod } from '@/types';
+import { getBodyworkStage, type BodyworkStageId, type ServiceSubStatus } from './bodywork';
 export { formatMXN as formatCurrency } from './money';
 
 export function cn(...inputs: ClassValue[]) {
@@ -33,7 +37,47 @@ export const capitalizeWords = (str: string | null | undefined): string => {
 };
 
 
-export function getStatusInfo(status: string, subStatus?: ServiceSubStatus) {
+/** Variantes de `Badge` que usa el estado de una orden. */
+export type StatusColor = 'teal' | 'destructive' | 'blue' | 'waiting' | 'success' | 'outline-solid' | 'secondary';
+
+export interface StatusInfo {
+  color: StatusColor;
+  icon: LucideIcon;
+  label: string;
+}
+
+const STAGE_ICONS: Record<BodyworkStageId, LucideIcon> = {
+  reception: Car,
+  appraisal: ClipboardCheck,
+  disassembly: Wrench,
+  straightening: Hammer,
+  preparation: Layers,
+  paint: SprayCan,
+  polish: Sparkles,
+  assembly: Wrench,
+  wash: Droplets,
+  delivery: CheckCircle,
+};
+
+// Subestados de mecánica (vigentes y legados) que aún guardan las órdenes de antes del pivote (SRV-20, PIVOT-18).
+const SUBSTATUS_INFO: Readonly<Partial<Record<ServiceSubStatus, StatusInfo>>> = {
+  'En Diagnóstico': { color: 'waiting', icon: ClipboardCheck, label: 'En Diagnóstico' },
+  'Esperando Refacciones': { color: 'waiting', icon: Package, label: 'Espera Refacciones' },
+  'En Reparación': { color: 'blue', icon: Wrench, label: 'En Reparación' },
+  'Pruebas Finales': { color: 'blue', icon: ClipboardCheck, label: 'Pruebas Finales' },
+  Lavado: { color: 'blue', icon: Droplets, label: 'Lavado' },
+  'Listo para Entrega': { color: 'success', icon: CheckCircle, label: 'Listo para Entrega' },
+  Ingresado: { color: 'destructive', icon: Car, label: 'Ingresado' },
+  'En Espera de Refacciones': { color: 'waiting', icon: Package, label: 'Espera Refacciones' },
+  Reparando: { color: 'blue', icon: Wrench, label: 'Reparando' },
+  Completado: { color: 'success', icon: CheckCircle, label: 'Listo para Entrega' },
+};
+
+/**
+ * Etiqueta, color e ícono (componente de lucide) del estado de una orden. En una orden de carrocería en el taller manda
+ * la etapa (`bodyworkStage`); en una de mecánica, el subestado.
+ */
+export function getStatusInfo(status: unknown, subStatus?: string | null, bodyworkStage?: string | null): StatusInfo {
     switch (status) {
         case 'Agendado':
             if (subStatus === 'Confirmada') {
@@ -42,20 +86,20 @@ export function getStatusInfo(status: string, subStatus?: ServiceSubStatus) {
             if (subStatus === 'Cancelada') {
                 return { color: 'destructive', icon: XCircle, label: 'Cita Cancelada' };
             }
-            return { color: 'blue', icon: Clock, label: 'Agendado' };
-        case 'En Taller':
-             switch (subStatus) {
-                case 'Ingresado':
-                    return { color: 'destructive', icon: Car, label: 'Ingresado' };
-                case 'En Espera de Refacciones':
-                    return { color: 'waiting', icon: Package, label: 'Espera Refacciones' };
-                case 'Reparando':
-                    return { color: 'blue', icon: Wrench, label: 'Reparando' };
-                case 'Completado':
-                     return { color: 'success', icon: CheckCircle, label: 'Listo para Entrega' };
-                default:
-                    return { color: 'blue', icon: Wrench, label: 'En Taller' };
+            if (subStatus === 'Sin Confirmar') {
+                return { color: 'waiting', icon: Clock, label: 'Cita sin confirmar' };
             }
+            return { color: 'blue', icon: Clock, label: 'Agendado' };
+        case 'En Taller': {
+            const stage = getBodyworkStage(bodyworkStage);
+            if (stage) {
+                return { color: stage.id === 'delivery' ? 'success' : 'blue', icon: STAGE_ICONS[stage.id], label: stage.label };
+            }
+            const fromSubStatus = subStatus && Object.hasOwn(SUBSTATUS_INFO, subStatus)
+                ? SUBSTATUS_INFO[subStatus as ServiceSubStatus]
+                : undefined;
+            return fromSubStatus ?? { color: 'blue', icon: Wrench, label: 'En Taller' };
+        }
         case 'Entregado':
             return { color: 'success', icon: CheckCircle, label: 'Entregado' };
         case 'Cancelado':

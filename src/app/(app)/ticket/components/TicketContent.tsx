@@ -14,6 +14,12 @@ import { WALK_IN_CUSTOMER, saleCreditState } from '@/lib/pos/sale-math';
 import { displayServiceFolio } from '@/lib/service-folio';
 import { toTicketSettings, type TicketSettings } from '@/lib/workshop/config';
 import { useWorkshopConfig } from '@/lib/workshop/use-workshop-config';
+import { getBodyPanel, getTreatment, serviceLineOf } from '@/lib/bodywork';
+import { PROMO } from '@/lib/constants/business';
+import { formatDayKey } from '@/lib/date-mx';
+import { hasPromise } from '@/lib/service-promise';
+
+const PROMO_TEXT = `Promo $${PROMO.pricePerPanelMXN.toLocaleString('es-MX')} por pieza${PROMO.ivaIncluded ? ', IVA incluido' : ''}`;
 
 export interface TicketContentProps {
   sale?: SaleReceipt;
@@ -44,6 +50,12 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
     } = settings;
 
     const operation = sale || service;
+    const isBodywork = !!service && serviceLineOf(service) === 'bodywork';
+    // D13: lo mecánico solo en órdenes de mecánica y con la mecánica encendida.
+    const showMechanical = !!service && config.features.mecanica && !isBodywork;
+    const promisedDay =
+      service?.promisedDeliveryDate && hasPromise(service) && service.status !== 'Cancelado' ? formatDayKey(service.promisedDeliveryDate, 'dd/MM/yyyy') : null;
+    const hasPromoItems = isBodywork && (service?.serviceItems ?? []).some((item) => item.promoApplied);
     const operationId = sale ? sale.id : displayServiceFolio(service);
 
     const operationDate = useMemo(() => {
@@ -148,6 +160,7 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
           <div>Cliente: {customerNameToDisplay}</div>
           {service?.serviceAdvisorName && <div>Asesor: {service.serviceAdvisorName}</div>}
           {technician && <div>Técnico: {technician.name}</div>}
+          {promisedDay && <div className="font-semibold">Entrega comprometida: {promisedDay}</div>}
         </div>
 
         {renderDashedLine()}
@@ -176,7 +189,33 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
               );
             })}
 
-          {serviceItems.map((item, idx) => (
+          {isBodywork && serviceItems.map((item, idx) => {
+            const description = item.itemName?.trim() || null;
+            const panelLabel = item.panel && item.panel !== 'other' ? getBodyPanel(item.panel)?.label : null;
+            const panel = panelLabel ?? description ?? 'Pieza';
+            const treatment = getTreatment(item.treatment)?.label ?? item.name;
+            const listPrice = Number(item.listPrice) || 0;
+            const sellingPrice = Number(item.sellingPrice) || 0;
+            return (
+              <div key={`bodywork-${idx}`}>
+                <div className="flex justify-between gap-2 font-semibold">
+                  <span className="min-w-0 wrap-break-word">{panel}</span>
+                  <span className="shrink-0">{formatCurrency(sellingPrice)}</span>
+                </div>
+                {description && description !== panel && <div className="pl-2 wrap-break-word">{description}</div>}
+                {treatment && treatment !== panel && <div className="pl-2">{treatment}</div>}
+                {listPrice > sellingPrice && (
+                  <div className="flex justify-between gap-2 pl-2 text-neutral-600">
+                    <span>Precio regular</span>
+                    <span className="shrink-0 line-through">{formatCurrency(listPrice)}</span>
+                  </div>
+                )}
+                {item.promoApplied && <div className="pl-2 font-semibold">* Promoción por pieza</div>}
+              </div>
+            );
+          })}
+
+          {!isBodywork && serviceItems.map((item, idx) => (
             <div key={`service-${idx}`}>
               <div className="flex justify-between font-semibold">
                 <span>{item.itemName || item.name}</span>
@@ -237,8 +276,20 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
           </>
         )}
 
+        {hasPromoItems && (
+          <>
+            {renderDashedLine()}
+            <div className="mt-1 text-center" style={{ fontSize: `${bodyFontSize}px` }}>
+              <div className="font-semibold">* {PROMO_TEXT}</div>
+              {PROMO.conditions.map((condition) => (
+                <p key={condition} className="text-[10px] leading-tight">{condition}</p>
+              ))}
+            </div>
+          </>
+        )}
+
         {/* Próximo servicio */}
-        {service?.nextServiceInfo?.date &&
+        {showMechanical && service?.nextServiceInfo?.date &&
           isValid(parseDate(service.nextServiceInfo.date)!) && (
             <>
               {renderDashedLine()}

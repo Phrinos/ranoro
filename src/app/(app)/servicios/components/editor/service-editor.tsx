@@ -5,9 +5,9 @@ import type { AutosaveStatus } from "@/hooks/useAutosave";
 import React, { useState } from "react";
 import { useFormContext, type FieldErrors } from "react-hook-form";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { DollarSign, Settings, ClipboardList, Wrench, User as UserIcon } from "lucide-react";
+import { DollarSign, Settings, ClipboardList, Wrench, Paintbrush, Car, User as UserIcon } from "lucide-react";
 import { FormField, FormItem } from "@/components/ui/form";
 import { Label } from "@/components/ui/label";
 import {
@@ -38,6 +38,9 @@ import { ServiceItemsEditor } from "./service-items-editor";
 import { ServiceSummary as PaymentSummary } from "../ServiceSummary";
 import { SignatureDialog } from "../dialogs/signature-dialog";
 import { cn } from "@/lib/utils";
+import { SERVICE_LINE_LABELS, serviceLineOf, type ServiceLine } from "@/lib/bodywork";
+import { useWorkshopConfig } from "@/lib/workshop/use-workshop-config";
+import { BodyworkHeaderSummary, type BodyworkOrderMeta } from "../cards/bodywork-summary";
 
 // Lazy load tabs that may be heavy
 const TabReceptionDelivery = React.lazy(() =>
@@ -46,6 +49,12 @@ const TabReceptionDelivery = React.lazy(() =>
 const TabInspection = React.lazy(() =>
   import("../tabs/tab-inspection").then((m) => ({ default: m.TabInspection }))
 );
+const TabBodywork = React.lazy(() =>
+  import("../tabs/tab-bodywork").then((m) => ({ default: m.TabBodywork }))
+);
+
+const TAB_TRIGGER_CLASS =
+  "shrink-0 flex-1 min-w-max px-4 py-2.5 rounded-lg text-sm font-bold transition-all duration-200 whitespace-nowrap data-[state=active]:bg-red-600 data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:scale-[1.02] dark:data-[state=active]:bg-red-700 dark:data-[state=active]:text-white dark:data-[state=active]:ring-white/10 hover:bg-black/5 dark:hover:bg-white/5 gap-1.5";
 
 export interface ServiceEditorProps {
   initialData: ServiceRecord | null;
@@ -83,6 +92,14 @@ export interface ServiceEditorProps {
   hasUnsavedChanges?: boolean;
   /** Hay un guardado en vuelo o en fila (autoguardado incluido): «Guardar» y «Entregar y Cobrar» esperan. */
   isSaving?: boolean;
+  /** Carrocería: promesa y bitácoras tal como están en Firestore (no son campos del formulario). */
+  bodyworkMeta?: BodyworkOrderMeta;
+  /** Registra la autorización y mueve la fecha compromiso con motivo; el Técnico no. */
+  canManagePromise?: boolean;
+  onFixPromise?: () => Promise<void>;
+  onReschedulePromise?: (input: { extraBusinessDays: number; reason: string }) => Promise<void>;
+  /** La línea solo se elige en una cotización y con la mecánica encendida. */
+  canChangeServiceLine?: boolean;
 }
 
 export function ServiceEditor({
@@ -113,8 +130,21 @@ export function ServiceEditor({
   lastSavedAt,
   hasUnsavedChanges,
   isSaving = false,
+  bodyworkMeta = {},
+  canManagePromise = false,
+  onFixPromise,
+  onReschedulePromise,
+  canChangeServiceLine = false,
 }: ServiceEditorProps) {
   const { handleSubmit, watch, setValue, control, formState: { isSubmitting } } = useFormContext<ServiceFormValues>();
+  const { config, status: configStatus } = useWorkshopConfig();
+  const configLoaded = configStatus === "ready" || configStatus === "error";
+  const serviceLine = serviceLineOf({ serviceLine: watch("serviceLine") });
+  const isBodywork = serviceLine === "bodywork";
+  // D13: lo mecánico (checklist, kilometraje, próximo servicio) solo con la mecánica encendida y en sus órdenes.
+  const showMechanical = config.features.mecanica && serviceLine === "mechanical";
+  const visibleTabs = ["jobs", ...(isBodywork ? ["bodywork"] : []), "reception-delivery", ...(showMechanical ? ["inspection"] : [])];
+  const currentTab = visibleTabs.includes(activeTab) ? activeTab : "jobs";
   // isSubmitting de react-hook-form no basta: un reset() del autoguardado lo regresa a false a mitad de un «Guardar».
   const isBusy = isSubmitting || isSaving;
 
@@ -200,9 +230,12 @@ export function ServiceEditor({
                   />
                 </div>
               </div>
-              {/* Right: km + next service */}
+              {/* Right: km y próximo servicio (mecánica) o etapa y fecha compromiso (carrocería) */}
               <div className="p-4 bg-card flex items-center">
                 <div className="w-full">
+                  {isBodywork ? (
+                    <BodyworkHeaderSummary meta={bodyworkMeta} />
+                  ) : showMechanical ? (
                   <MileageServiceCard
                     nextServiceInfo={(watch("nextServiceInfo" as any) as NextServiceInfo) || {}}
                     onUpdate={(info: NextServiceInfo) =>
@@ -213,6 +246,9 @@ export function ServiceEditor({
                       setValue("mileage", m, { shouldValidate: true, shouldDirty: true })
                     }
                   />
+                  ) : configLoaded ? (
+                    <p className="text-sm text-muted-foreground">Orden de mecánica de antes del cambio a carrocería.</p>
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -236,39 +272,64 @@ export function ServiceEditor({
         {/* ── TABS ───────────────────────────────────────────────── */}
         <div className="pb-24">
           <Tabs
-            value={activeTab}
+            value={currentTab}
             onValueChange={onTabChange}
             className="w-full"
           >
             <TabsList className="flex gap-1 p-1.5 h-auto w-full md:w-fit bg-muted/70 backdrop-blur-xs rounded-xl overflow-x-auto ring-1 ring-muted mb-6 justify-start scrollbar-hide">
-              <TabsTrigger
-                value="jobs"
-                className="shrink-0 flex-1 min-w-max px-4 py-2.5 rounded-lg text-sm font-bold transition-all duration-200 whitespace-nowrap data-[state=active]:bg-red-600 data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:scale-[1.02] dark:data-[state=active]:bg-red-700 dark:data-[state=active]:text-white dark:data-[state=active]:ring-white/10 hover:bg-black/5 dark:hover:bg-white/5 gap-1.5"
-              >
-                <Wrench className="h-4 w-4 shrink-0" />
-                <span>Trabajos</span>
+              <TabsTrigger value="jobs" className={TAB_TRIGGER_CLASS}>
+                {isBodywork ? <Car className="h-4 w-4 shrink-0" /> : <Wrench className="h-4 w-4 shrink-0" />}
+                <span>{isBodywork ? "Piezas" : "Trabajos"}</span>
               </TabsTrigger>
-              <TabsTrigger
-                value="reception-delivery"
-                className="shrink-0 flex-1 min-w-max px-4 py-2.5 rounded-lg text-sm font-bold transition-all duration-200 whitespace-nowrap data-[state=active]:bg-red-600 data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:scale-[1.02] dark:data-[state=active]:bg-red-700 dark:data-[state=active]:text-white dark:data-[state=active]:ring-white/10 hover:bg-black/5 dark:hover:bg-white/5 gap-1.5"
-              >
+              {isBodywork && (
+                <TabsTrigger value="bodywork" className={TAB_TRIGGER_CLASS}>
+                  <Paintbrush className="h-4 w-4 shrink-0" />
+                  <span>Carrocería y pintura</span>
+                </TabsTrigger>
+              )}
+              <TabsTrigger value="reception-delivery" className={TAB_TRIGGER_CLASS}>
                 <ClipboardList className="h-4 w-4 shrink-0" />
                 <span>Recepción y Entrega</span>
               </TabsTrigger>
-              <TabsTrigger
-                value="inspection"
-                className="shrink-0 flex-1 min-w-max px-4 py-2.5 rounded-lg text-sm font-bold transition-all duration-200 whitespace-nowrap data-[state=active]:bg-red-600 data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:scale-[1.02] dark:data-[state=active]:bg-red-700 dark:data-[state=active]:text-white dark:data-[state=active]:ring-white/10 hover:bg-black/5 dark:hover:bg-white/5 gap-1.5"
-              >
-                <Settings className="h-4 w-4 shrink-0" />
-                <span>Servicio Mecánico</span>
-              </TabsTrigger>
+              {showMechanical && (
+                <TabsTrigger value="inspection" className={TAB_TRIGGER_CLASS}>
+                  <Settings className="h-4 w-4 shrink-0" />
+                  <span>Servicio Mecánico</span>
+                </TabsTrigger>
+              )}
             </TabsList>
 
             {/* ── TAB: TRABAJOS ── */}
             <TabsContent value="jobs" className="space-y-6">
 
-              {/* Advisor + Technician selectors */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-muted/20 p-4 rounded-xl border border-border/50">
+              {/* Advisor + Technician selectors (y la línea, si la mecánica está encendida) */}
+              <div
+                className={cn(
+                  "grid grid-cols-1 gap-4 bg-muted/20 p-4 rounded-xl border border-border/50",
+                  canChangeServiceLine && config.features.mecanica ? "md:grid-cols-3" : "md:grid-cols-2"
+                )}
+              >
+                {canChangeServiceLine && config.features.mecanica && (
+                  <FormItem>
+                    <Label>Línea de servicio</Label>
+                    <Select
+                      value={serviceLine}
+                      onValueChange={(v) => setValue("serviceLine", v as ServiceLine, { shouldDirty: true })}
+                      disabled={isReadOnly}
+                    >
+                      <SelectTrigger className="bg-card shadow-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(Object.keys(SERVICE_LINE_LABELS) as ServiceLine[]).map((line) => (
+                          <SelectItem key={line} value={line}>
+                            {SERVICE_LINE_LABELS[line]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </FormItem>
+                )}
                 <FormField
                   control={control}
                   name="serviceAdvisorId"
@@ -390,15 +451,32 @@ export function ServiceEditor({
               </React.Suspense>
             </TabsContent>
 
-            {/* ── TAB: INSPECCION ── */}
-            <TabsContent value="inspection" className="space-y-6">
-              <React.Suspense fallback={<div className="animate-pulse h-64 bg-muted rounded-xl" />}>
-                <TabInspection
-                  isWizardOpen={isChecklistWizardOpen}
-                  setIsWizardOpen={setIsChecklistWizardOpen ?? (() => {})}
-                />
-              </React.Suspense>
-            </TabsContent>
+            {/* ── TAB: CARROCERÍA Y PINTURA ── */}
+            {isBodywork && (
+              <TabsContent value="bodywork" className="space-y-6">
+                <React.Suspense fallback={<div className="animate-pulse h-64 bg-muted rounded-xl" />}>
+                  <TabBodywork
+                    meta={bodyworkMeta}
+                    isReadOnly={isReadOnly}
+                    canManagePromise={canManagePromise}
+                    onFixPromise={onFixPromise}
+                    onReschedulePromise={onReschedulePromise}
+                  />
+                </React.Suspense>
+              </TabsContent>
+            )}
+
+            {/* ── TAB: INSPECCION (mecánica) ── */}
+            {showMechanical && (
+              <TabsContent value="inspection" className="space-y-6">
+                <React.Suspense fallback={<div className="animate-pulse h-64 bg-muted rounded-xl" />}>
+                  <TabInspection
+                    isWizardOpen={isChecklistWizardOpen}
+                    setIsWizardOpen={setIsChecklistWizardOpen ?? (() => {})}
+                  />
+                </React.Suspense>
+              </TabsContent>
+            )}
           </Tabs>
         </div>
       </div>

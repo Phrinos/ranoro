@@ -13,14 +13,21 @@ import Image from 'next/image';
 import { PhotoUploader } from './PhotoUploader';
 import type { ServiceFormValues } from '@/schemas/service-form';
 
+const MAX_PHOTOS_PER_REPORT = 20;
+
+/** Reportes de una sola categoría (recepción o servicio); el índice es el real del arreglo, que guarda todas (SRV-21). */
 export function PhotoReportTab({ category = 'service' }: { category?: 'service' | 'reception' }) {
   const { control, watch, setValue } = useFormContext<ServiceFormValues>();
   const serviceId = watch('id');
+  const reports = watch('photoReports');
 
   const { fields, append, remove } = useFieldArray({
     control,
     name: 'photoReports' as const,
   });
+
+  // Los reportes viejos sin categoría son del servicio.
+  const visible = fields.map((_, i) => i).filter((i) => (reports?.[i]?.category ?? 'service') === category);
 
   const handleAddReport = () => {
     append({
@@ -47,12 +54,13 @@ export function PhotoReportTab({ category = 'service' }: { category?: 'service' 
 
       <CardContent className="space-y-4">
         {fields.map((field, index) => {
+          if (!visible.includes(index)) return null;
           const photos = (watch(`photoReports.${index}.photos`) ?? []) as string[];
 
           return (
             <Card key={field.id} className="p-4 bg-muted/30">
               <div className="flex justify-between items-start mb-4">
-                <h4 className="text-base font-semibold">Reporte #{index + 1}</h4>
+                <h4 className="text-base font-semibold">Reporte #{visible.indexOf(index) + 1}</h4>
                 <Button
                   type="button"
                   variant="ghost"
@@ -104,9 +112,9 @@ export function PhotoReportTab({ category = 'service' }: { category?: 'service' 
                 <PhotoUploader
                   reportIndex={index}
                   serviceId={serviceId || ''}
-                  onUploadComplete={onPhotoUploaded as any}
+                  onUploadComplete={(_target, url) => onPhotoUploaded(index, url)}
                   photosLength={photos.length}
-                  maxPhotos={10}
+                  maxPhotos={MAX_PHOTOS_PER_REPORT}
                 />
               </div>
             </Card>

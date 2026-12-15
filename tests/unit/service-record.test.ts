@@ -1,11 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import {
+  FINAL_LOCKED_FIELDS,
   baseAfterWrite,
   clearedFields,
   hydrateServiceItems,
   hydrateServiceRecord,
   omitEmpty,
   planServiceWrite,
+  protectFinalState,
   reconcileAfterSave,
   recordToPayload,
   sameValue,
@@ -473,5 +475,77 @@ describe('proyección y comparación', () => {
 
   it('omitEmpty quita null, undefined y "" (la copia pública no recibe null)', () => {
     expect(omitEmpty({ a: 1, b: null, c: undefined, d: '', e: 0, f: false })).toEqual({ a: 1, e: 0, f: false });
+  });
+});
+
+describe('carrocería en la orden (Corte 9)', () => {
+  const bodyworkOrder = (overrides: Record<string, unknown> = {}) =>
+    order({
+      serviceLine: 'bodywork',
+      bodyworkStage: 'paint',
+      serviceItems: [
+        { id: 'a', name: 'Reparación y pintura', itemName: 'Cofre', sellingPrice: 2000, listPrice: 3200, panel: 'hood', treatment: 'repair_paint', promoApplied: true, suppliesUsed: [] },
+      ],
+      totalCost: 2000,
+      ...overrides,
+    });
+  const items = (payload: ServicePayload) => payload.serviceItems as Array<Record<string, unknown>>;
+
+  it('una partida de carrocería no es legacy: su descripción vacía sigue vacía y el tipo es el tratamiento', () => {
+    const [byTreatment] = hydrateServiceItems([{ name: 'Reparación y pintura', itemName: '', treatment: 'repair_paint', sellingPrice: 2000 }]);
+    expect([byTreatment.name, byTreatment.itemName]).toEqual(['Reparación y pintura', '']);
+    const [byPanel] = hydrateServiceItems([{ name: 'Pintura especial', panel: 'roof' }]);
+    expect([byPanel.name, byPanel.itemName]).toEqual(['Pintura especial', '']);
+    // Un serviceType colgado no reemplaza al tratamiento.
+    const [stale] = hydrateServiceItems([{ name: 'Reemplazo de pieza', itemName: '', treatment: 'replacement', serviceType: 'Hojalatería' }]);
+    expect([stale.name, stale.itemName]).toEqual(['Reemplazo de pieza', '']);
+    // La legacy sin tratamiento ni pieza sigue tomando el texto de `name` como descripción.
+    const [legacy] = hydrateServiceItems([{ name: 'Reparación y pintura', itemName: '' }]);
+    expect([legacy.name, legacy.itemName]).toEqual(['Reparación y pintura', 'Reparación y pintura']);
+  });
+
+  it('listPrice se proyecta en centavos; vacío queda en null y una partida sin él no lo recibe', () => {
+    const payload = toServicePayload({
+      serviceItems: [
+        { name: 'A', itemName: 'a', sellingPrice: 2000, listPrice: 3200.456 },
+        { name: 'B', itemName: 'b', sellingPrice: 2000, listPrice: '3,250.5' },
+        { name: 'C', itemName: 'c', sellingPrice: 2000, listPrice: '' },
+        { name: 'D', itemName: 'd', sellingPrice: 2000, listPrice: null },
+        { name: 'E', itemName: 'e', sellingPrice: 2000 },
+      ],
+    });
+    const [a, b, c, d, e] = items(payload);
+    expect([a.listPrice, b.listPrice, c.listPrice, d.listPrice]).toEqual([3200.46, 3250.5, null, null]);
+    expect('listPrice' in e).toBe(false);
+    expect(payload.totalCost).toBe(10000);
+  });
+
+  it('volver a guardar sin cambios no reescribe las partidas; cambiar solo el precio de lista sí', () => {
+    const stored = bodyworkOrder();
+    const base = recordToPayload(stored);
+    const form: Record<string, unknown> = { ...hydrateServiceRecord(stored) };
+    expect(planServiceWrite({ base, local: toServicePayload(form), remote: base, mode: 'explicit' }).writes).toEqual({});
+
+    const rows = form.serviceItems as Record<string, unknown>[];
+    rows[0] = { ...rows[0], listPrice: 3500 };
+    const plan = planServiceWrite({ base, local: toServicePayload(form), remote: base, mode: 'explicit' });
+    expect((plan.writes.serviceItems as Array<Record<string, unknown>>)[0].listPrice).toBe(3500);
+  });
+
+  it('la etapa se guarda en una orden abierta; en una entregada o cancelada no se reescribe (FINAL_LOCKED_FIELDS)', () => {
+    expect(FINAL_LOCKED_FIELDS).toContain('bodyworkStage');
+    const planFor = (stored: Record<string, unknown>) => {
+      const base = recordToPayload(stored);
+      const form = { ...hydrateServiceRecord(stored), bodyworkStage: 'polish' };
+      return protectFinalState(planServiceWrite({ base, local: toServicePayload(form), remote: base, mode: 'explicit' }), stored);
+    };
+
+    expect(planFor(bodyworkOrder()).writes.bodyworkStage).toBe('polish');
+    for (const status of ['Entregado', 'Cancelado']) {
+      const plan = planFor(bodyworkOrder({ status, bodyworkStage: 'delivery' }));
+      expect(plan.writes.bodyworkStage).toBeUndefined();
+      expect(plan.locked).toContain('bodyworkStage');
+      expect(plan.pulls).toContain('bodyworkStage');
+    }
   });
 });

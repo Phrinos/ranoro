@@ -11,7 +11,6 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { PlusCircle, Trash2, Droplets, Package, Save, Loader2 } from "lucide-react";
-import { formatCurrency } from "@/lib/utils";
 import type { OilType, PartTypeCatalogEntry } from "@/types";
 import { DEFAULT_PART_TYPES } from "../lib/pricing-calc";
 import { nanoid } from "nanoid";
@@ -25,9 +24,11 @@ interface Props {
   onSaveOils: (oils: OilType[]) => Promise<void>;
   onSavePartType: (entry: Omit<PartTypeCatalogEntry, "id">, id?: string) => Promise<void>;
   onDeletePartType: (id: string) => Promise<void>;
+  canEdit: boolean;
+  canDelete: boolean;
 }
 
-export function GlobalPricesTab({ oils, partTypes, onSaveOils, onSavePartType, onDeletePartType }: Props) {
+export function GlobalPricesTab({ oils, partTypes, onSaveOils, onSavePartType, onDeletePartType, canEdit, canDelete }: Props) {
   // ── Oils state ────────────────────────────────────────────
   const [draftOils, setDraftOils] = useState<OilType[]>(oils);
   const [savingOils, setSavingOils] = useState(false);
@@ -90,6 +91,7 @@ export function GlobalPricesTab({ oils, partTypes, onSaveOils, onSavePartType, o
               <Droplets className="h-5 w-5 text-amber-500" /> Precios de Aceite
               <span className="text-xs font-normal text-muted-foreground ml-1">— aplica a todos los vehículos</span>
             </CardTitle>
+            {canEdit && (
             <div className="flex gap-2">
               <Button variant="outline" size="sm" onClick={() => setAddingOil(true)} className="gap-1.5">
                 <PlusCircle className="h-3.5 w-3.5" /> Agregar Aceite
@@ -99,6 +101,7 @@ export function GlobalPricesTab({ oils, partTypes, onSaveOils, onSavePartType, o
                 Guardar
               </Button>
             </div>
+            )}
           </div>
         </CardHeader>
         <CardContent className="px-5 pb-5 space-y-3">
@@ -186,6 +189,7 @@ export function GlobalPricesTab({ oils, partTypes, onSaveOils, onSavePartType, o
               <Package className="h-5 w-5 text-zinc-500" /> Catálogo de Insumos
               <span className="text-xs font-normal text-muted-foreground ml-1">— tipos disponibles para todos los vehículos</span>
             </CardTitle>
+            {canEdit && (
             <div className="flex gap-2">
               {partTypes.length === 0 && (
                 <Button variant="outline" size="sm" className="gap-1.5" onClick={handleSeedDefaults}>
@@ -196,6 +200,7 @@ export function GlobalPricesTab({ oils, partTypes, onSaveOils, onSavePartType, o
                 <PlusCircle className="h-3.5 w-3.5" /> Agregar Tipo
               </Button>
             </div>
+            )}
           </div>
         </CardHeader>
         <CardContent className="px-5 pb-5 space-y-3">
@@ -232,12 +237,16 @@ export function GlobalPricesTab({ oils, partTypes, onSaveOils, onSavePartType, o
               <div key={pt.id} className="flex items-center gap-1.5 bg-zinc-100 border border-zinc-200 rounded-lg px-3 py-1.5 text-xs font-medium group">
                 <span>{pt.name}</span>
                 <span className="text-zinc-400">({pt.unit})</span>
-                <button
-                  onClick={() => onDeletePartType(pt.id)}
-                  className="ml-1 text-zinc-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"
-                >
-                  ×
-                </button>
+                {canDelete && (
+                  <button
+                    type="button"
+                    aria-label={`Eliminar ${pt.name}`}
+                    onClick={() => onDeletePartType(pt.id)}
+                    className="ml-1 text-zinc-400 hover:text-red-500 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                  >
+                    ×
+                  </button>
+                )}
               </div>
             ))}
           </div>
