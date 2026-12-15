@@ -54,7 +54,7 @@ export function DatePickerWithRange({ className, date, onDateChange }: DatePicke
             id="date"
             variant="outline"
             className={cn(
-              "w-full sm:w-[300px] justify-start text-left font-normal bg-white",
+              "w-full sm:w-[300px] justify-start text-left font-normal",
               !date && "text-muted-foreground"
             )}
           >

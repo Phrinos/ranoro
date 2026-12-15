@@ -1,17 +1,21 @@
 // app/layout.tsx
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Archivo } from "next/font/google";
+import { APP_THEME_COLOR } from "@/lib/design/tokens";
 import "./globals.css";
 
-const inter = Inter({ subsets: ["latin"], display: "swap" });
+// Variable con su eje de ancho (wdth 62–125): la línea A usa la misma familia condensada, normal y ancha.
+const archivo = Archivo({
+  subsets: ["latin"],
+  axes: ["wdth"],
+  display: "swap",
+  variable: "--font-archivo",
+});
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b0b0b" },
-  ],
+  themeColor: APP_THEME_COLOR,
 };
 
 export const metadata: Metadata = {
@@ -171,8 +175,8 @@ export default function RootLayout({
   };
 
   return (
-    <html lang="es-MX" suppressHydrationWarning>
-      <body className={inter.className}>
+    <html lang="es-MX" className={archivo.variable} suppressHydrationWarning>
+      <body className="font-sans">
         {children}
         <script
           type="application/ld+json"

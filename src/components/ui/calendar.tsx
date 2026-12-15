@@ -3,7 +3,6 @@
 import * as React from "react"
 import ReactCalendar, { type CalendarProps as ReactCalendarProps } from "react-calendar";
 import "react-calendar/dist/Calendar.css";
-import { cn } from "@/lib/utils";
 
 type ValuePiece = Date | null;
 export type CalendarValue = ValuePiece | [ValuePiece, ValuePiece];

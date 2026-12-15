@@ -1,0 +1,120 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  COLOR_TOKENS,
+  CONTRAST_PAIRS,
+  contrastRatio,
+  hslTripletToHex,
+  tokenHex,
+  type ColorToken,
+  type ThemeScope,
+} from '@/lib/design/tokens';
+
+const ROOT = path.resolve(import.meta.dirname, '../..');
+const css = readFileSync(path.join(ROOT, 'src/app/globals.css'), 'utf8');
+
+/** Variables de color de un bloque de globals.css: { nombre: { triplet, hexComment } }. */
+function scopeVars(selectorStart: string): Map<string, { triplet: string; hex: string }> {
+  const start = css.indexOf(selectorStart);
+  expect(start, `no encuentro ${selectorStart} en globals.css`).toBeGreaterThanOrEqual(0);
+  const open = css.indexOf('{', start);
+  const close = css.indexOf('}', open);
+  const body = css.slice(open + 1, close);
+  const vars = new Map<string, { triplet: string; hex: string }>();
+  for (const match of body.matchAll(/--([a-z0-9-]+):\s*([0-9.]+ [0-9.]+% [0-9.]+%);\s*\/\*\s*(#[0-9A-F]{6})\s*\*\//g)) {
+    vars.set(match[1], { triplet: match[2], hex: match[3] });
+  }
+  return vars;
+}
+
+const CSS_SCOPES: Record<ThemeScope, Map<string, { triplet: string; hex: string }>> = {
+  app: scopeVars(':root,\n  .theme-app {'),
+  site: scopeVars('.theme-site {'),
+};
+
+describe('tokens de color: globals.css y tokens.ts dicen lo mismo', () => {
+  for (const scope of ['app', 'site'] as const) {
+    it(`${scope}: cada triplete HSL corresponde a su hex comentado`, () => {
+      for (const [name, { triplet, hex }] of CSS_SCOPES[scope]) {
+        expect(hslTripletToHex(triplet), `--${name}`).toBe(hex);
+      }
+    });
+
+    it(`${scope}: cada token del catálogo existe en CSS con el mismo valor, y viceversa`, () => {
+      const cssVars = CSS_SCOPES[scope];
+      const catalog = COLOR_TOKENS[scope];
+      for (const [token, hex] of Object.entries(catalog)) {
+        expect(cssVars.get(token)?.hex, `--${token} en ${scope}`).toBe(hex);
+      }
+      for (const name of cssVars.keys()) {
+        if (name === 'shadow-color') continue;
+        expect(Object.keys(catalog), `--${name} de globals.css no está en tokens.ts (${scope})`).toContain(name);
+      }
+    });
+  }
+});
+
+describe('contraste AA (WCAG 2.x)', () => {
+  it('la fórmula da los valores de referencia', () => {
+    expect(contrastRatio('#000000', '#FFFFFF')).toBeCloseTo(21, 5);
+    expect(contrastRatio('#777777', '#FFFFFF')).toBeCloseTo(4.48, 2);
+    expect(contrastRatio('#6B665F', '#F1EDE6')).toBeCloseTo(4.88, 2);
+  });
+
+  for (const pair of CONTRAST_PAIRS) {
+    for (const scope of pair.scopes) {
+      it(`${scope}: ${pair.fg} sobre ${pair.bg} ≥ ${pair.min}:1`, () => {
+        const ratio = contrastRatio(tokenHex(scope, pair.fg), tokenHex(scope, pair.bg));
+        expect(ratio).toBeGreaterThanOrEqual(pair.min);
+      });
+    }
+  }
+});
+
+describe('reglas del rojo (D11)', () => {
+  const app = (token: ColorToken) => tokenHex('app', token);
+
+  it('el botón principal de la app es grafito con texto blanco, no rojo', () => {
+    expect(app('primary')).toBe('#16161A');
+    expect(app('primary-foreground')).toBe('#FFFFFF');
+    expect(app('primary')).not.toBe(app('brand'));
+  });
+
+  it('error y borrar tienen su propio rojo, distinto del de marca', () => {
+    expect(app('destructive')).not.toBe(app('brand'));
+    expect(tokenHex('site', 'destructive')).not.toBe(tokenHex('site', 'brand'));
+  });
+
+  it('la app no tiene fondos oscuros: superficies y menú claros', () => {
+    for (const token of ['background', 'card', 'popover', 'muted', 'accent', 'secondary', 'sidebar-background', 'sidebar-accent'] as const) {
+      expect(contrastRatio(app(token), '#000000'), token).toBeGreaterThan(15);
+    }
+  });
+});
+
+const COLOR_LITERAL =
+  /#[0-9a-fA-F]{3,8}\b|rgba?\(|\b(?:bg|text|border|ring|fill|stroke|from|to|via|outline|decoration|shadow|divide|placeholder|caret|accent)-(?:white|black|(?:red|green|blue|gray|zinc|neutral|slate|stone|orange|amber|yellow|lime|emerald|teal|cyan|sky|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3})\b/;
+
+function filesUnder(dir: string): string[] {
+  return readdirSync(dir).flatMap((entry) => {
+    const full = path.join(dir, entry);
+    return statSync(full).isDirectory() ? filesUnder(full) : /\.(tsx?|css)$/.test(entry) ? [full] : [];
+  });
+}
+
+describe('sin colores sueltos en el sistema de diseño', () => {
+  const dirs = ['src/components/ui', 'src/components/brand', 'src/app/(app)/sistema-de-diseno'];
+  for (const dir of dirs) {
+    it(`${dir} solo usa tokens`, () => {
+      const offenders = filesUnder(path.join(ROOT, dir)).flatMap((file) =>
+        readFileSync(file, 'utf8')
+          .split('\n')
+          .map((line, index) => ({ line, index }))
+          .filter(({ line }) => COLOR_LITERAL.test(line))
+          .map(({ line, index }) => `${path.relative(ROOT, file)}:${index + 1}: ${line.trim()}`)
+      );
+      expect(offenders).toEqual([]);
+    });
+  }
+});

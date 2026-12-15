@@ -54,9 +54,9 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
           onWheel={type === "number" ? (e) => (e.target as HTMLInputElement).blur() : (props as any).onWheel}
           className={cn(
             // Base
-            "block w-full rounded-md border bg-white text-foreground placeholder:text-muted-foreground outline-hidden transition",
+            "block w-full rounded-md border bg-card text-foreground placeholder:text-subtle-foreground outline-hidden transition",
             // Focus sin “doble borde”
-            "border-input focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 ring-offset-1 focus-visible:ring-offset-1",
+            "border-input focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25",
             // Deshabilitado
             "disabled:cursor-not-allowed disabled:opacity-60",
             // Error
@@ -65,9 +65,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             // Icon paddings go AFTER sizeClasses so they can override px
             sizeClasses,
             leftIcon && "pl-[34px]",
-            rightIcon && "pr-[34px]",
-            // Evitar fondo de autofill también por clase utilitaria
-            "[&:-webkit-autofill]:shadow-[inset_0_0_0_1000px_#fff] [&:-webkit-autofill]:[-webkit-text-fill-color:inherit]"
+            rightIcon && "pr-[34px]"
           )}
         />
 

@@ -27,8 +27,7 @@ ToastViewport.displayName = ToastPrimitives.Viewport.displayName;
 
 const toastVariants = cva(
   cn(
-    "group pointer-events-auto relative flex w-full items-start gap-3 overflow-hidden rounded-2xl border p-4 shadow-xl",
-    "bg-background/95 backdrop-blur-md",
+    "group pointer-events-auto relative flex w-full items-start gap-3 overflow-hidden rounded-lg border p-4 shadow-lg",
     "data-[state=open]:animate-in data-[state=closed]:animate-out",
     "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
     "data-[state=closed]:slide-out-to-right-full data-[state=open]:slide-in-from-bottom-2"
@@ -36,9 +35,9 @@ const toastVariants = cva(
   {
     variants: {
       variant: {
-        default: "border-border text-foreground",
-        success: "border-emerald-200 bg-emerald-50/80 text-emerald-950",
-        destructive: "border-destructive/30 bg-destructive/10 text-destructive",
+        default: "border-border bg-card text-card-foreground",
+        success: "border-success/30 bg-success-soft text-foreground",
+        destructive: "border-destructive/30 bg-destructive-soft text-foreground",
       },
     },
     defaultVariants: { variant: "default" },
@@ -47,6 +46,13 @@ const toastVariants = cva(
 
 type ToastIcon = "info" | "success" | "error";
 
+// Un aviso de error nunca va solo con color (D11): sin `icon` explícito, la variante elige el suyo.
+const VARIANT_ICON: Record<NonNullable<VariantProps<typeof toastVariants>["variant"]>, ToastIcon> = {
+  default: "info",
+  success: "success",
+  destructive: "error",
+};
+
 const Toast = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Root>,
   React.ComponentPropsWithoutRef<typeof ToastPrimitives.Root> &
@@ -54,12 +60,8 @@ const Toast = React.forwardRef<
       icon?: ToastIcon;
     }
 >(({ className, variant, icon, ...props }, ref) => {
-  const Icon =
-    icon === "success"
-      ? CheckCircle2
-      : icon === "error"
-      ? AlertTriangle
-      : Info;
+  const kind = icon ?? VARIANT_ICON[variant ?? "default"];
+  const Icon = kind === "success" ? CheckCircle2 : kind === "error" ? AlertTriangle : Info;
 
   return (
     <ToastPrimitives.Root
@@ -69,12 +71,13 @@ const Toast = React.forwardRef<
     >
       <div
         className={cn(
-          "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border bg-white/70",
-          variant === "success" && "border-emerald-200",
-          variant === "destructive" && "border-destructive/30"
+          "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md border bg-card",
+          kind === "success" && "border-success/30 text-success",
+          kind === "error" && "border-destructive/30 text-destructive",
+          kind === "info" && "text-muted-foreground"
         )}
       >
-        <Icon className="h-5 w-5 opacity-80" />
+        <Icon className="h-5 w-5" aria-hidden="true" />
       </div>
 
       {props.children}
@@ -114,9 +117,9 @@ const ToastAction = React.forwardRef<
   <ToastPrimitives.Action
     ref={ref}
     className={cn(
-      "inline-flex h-9 items-center justify-center rounded-xl border px-3 text-sm font-semibold",
-      "bg-white/70 hover:bg-white",
-      "focus:outline-hidden focus:ring-2 focus:ring-ring/30",
+      "inline-flex h-9 items-center justify-center rounded-md border border-border-strong px-3 text-sm font-semibold",
+      "bg-card text-foreground hover:bg-accent",
+      "focus:outline-hidden focus:ring-2 focus:ring-ring",
       "disabled:pointer-events-none disabled:opacity-50",
       className
     )}
@@ -132,14 +135,15 @@ const ToastClose = React.forwardRef<
   <ToastPrimitives.Close
     ref={ref}
     className={cn(
-      "absolute right-3 top-3 rounded-xl p-1 text-foreground/50 transition hover:text-foreground",
-      "focus:outline-hidden focus:ring-2 focus:ring-ring/30",
+      "absolute right-3 top-3 rounded-md p-1 text-muted-foreground transition hover:text-foreground",
+      "focus:outline-hidden focus:ring-2 focus:ring-ring",
       className
     )}
     toast-close=""
     {...props}
   >
-    <X className="h-4 w-4" />
+    <X className="h-4 w-4" aria-hidden="true" />
+    <span className="sr-only">Cerrar</span>
   </ToastPrimitives.Close>
 ));
 ToastClose.displayName = ToastPrimitives.Close.displayName;
