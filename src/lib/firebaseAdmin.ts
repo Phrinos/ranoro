@@ -3,7 +3,11 @@ import 'server-only';
 import { initializeApp, getApps, cert, getApp } from 'firebase-admin/app';
 import { getFirestore, type Firestore, FieldValue } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
+import { getStorage } from 'firebase-admin/storage';
 import { emulatorSettings } from './emulators';
+import { firebaseConfig } from './firebase.config';
+
+type Bucket = ReturnType<ReturnType<typeof getStorage>['bucket']>;
 
 /**
  * Inicializa y devuelve la instancia de Firestore del SDK de Firebase Admin,
@@ -81,3 +85,23 @@ export function getAdminAuth() {
 }
 
 export const serverTimestamp = () => FieldValue.serverTimestamp();
+
+/**
+ * Bucket de Storage del proyecto con el Admin SDK (subidas del servidor, p. ej. «Cotiza con fotos»). En modo emulador,
+ * el bucket `<projectId>.appspot.com` que usa también el cliente (src/lib/firebaseClient.ts).
+ */
+export function getAdminBucket(): Bucket {
+  getAdminDb();
+  if (process.env.FIRESTORE_EMULATOR_HOST && !process.env.FIREBASE_STORAGE_EMULATOR_HOST) {
+    throw new Error('Modo emulador sin FIREBASE_STORAGE_EMULATOR_HOST: Admin Storage saldría a la nube.');
+  }
+  return getStorage(getApp()).bucket(adminBucketName());
+}
+
+export function adminBucketName(): string {
+  if (process.env.FIREBASE_STORAGE_EMULATOR_HOST) {
+    const projectId = process.env.GCLOUD_PROJECT || emulatorSettings?.projectId || 'demo-ranoro';
+    return `${projectId}.appspot.com`;
+  }
+  return firebaseConfig.storageBucket;
+}

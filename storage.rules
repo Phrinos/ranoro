@@ -24,6 +24,11 @@ service firebase.storage {
       return getUserRole() == 'Superadministrador';
     }
 
+    function isStaff() {
+      let role = getUserRole();
+      return role == 'Superadministrador' || role == 'Asesor';
+    }
+
     // Fotos de servicios: visibles en el portal público del cliente; solo personal
     // activo con rol válido puede subir imágenes de hasta 10 MB.
     match /service-photos/{serviceId}/{fileName} {
@@ -39,6 +44,13 @@ service firebase.storage {
       allow write: if isSuperAdmin()
                    && request.resource.size < 5 * 1024 * 1024
                    && request.resource.contentType.matches('image/.*');
+    }
+
+    // «Cotiza con fotos» (Corte 11): las sube el servidor con el Admin SDK; solo el staff (Superadministrador y Asesor)
+    // las ve. Nadie sube ni borra desde el cliente.
+    match /quote-requests/{requestId}/{fileName} {
+      allow read: if isStaff();
+      allow write: if false;
     }
 
     // Deny-by-default: nada más es accesible.

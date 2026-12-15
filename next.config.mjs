@@ -10,6 +10,9 @@ const nextConfig = {
   agentRules: false,
   experimental: {
     agentUpgrade: false,
+    // «Cotiza con fotos» (Corte 11) manda hasta 6 fotos ya comprimidas, 5 MB en total como máximo (lo revisa la
+    // acción); el límite de fábrica de 1 MB lo rechazaría antes de llegar a ella.
+    serverActions: { bodySizeLimit: "6mb" },
   },
   async redirects() {
     return [

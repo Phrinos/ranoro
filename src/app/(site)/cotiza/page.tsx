@@ -6,6 +6,7 @@ import { siteMetadata } from '@/lib/site/metadata';
 import { Container } from '../_components/container';
 import { JsonLd } from '../_components/json-ld';
 import { AddressLines, ContactList, MapSchematic, MapsButton } from '../_components/location';
+import { QuoteForm } from '../_components/quote-form';
 import { QuotePanel } from '../_components/quote-panel';
 
 const PATH = '/cotiza';
@@ -24,7 +25,7 @@ export default async function QuotePage() {
   const contact = await getSiteContact();
   return (
     <>
-      <QuotePanel contact={contact} titleAs="h1" />
+      <QuotePanel contact={contact} titleAs="h1" form={<QuoteForm hoursText={BUSINESS.hours.text} />} />
 
       <section aria-labelledby="valoracion">
         <Container className="grid gap-12 py-20 md:grid-cols-[1fr_1.3fr] md:py-28">

@@ -195,11 +195,11 @@ describe('grep-gate del sitio público', () => {
     expect(generated).not.toMatch(FORBIDDEN);
   });
 
-  it('el sitio es Server Components salvo la isla del menú', () => {
+  it('el sitio es Server Components salvo las islas del menú y del formulario de cotización (Corte 11)', () => {
     const clientFiles = filesUnder('src/app/(site)')
       .filter((file) => /^\s*['"]use client['"]/m.test(readFileSync(file, 'utf8')))
       .map((file) => path.relative(ROOT, file));
-    expect(clientFiles).toEqual(['src/app/(site)/_components/site-nav.tsx']);
+    expect(clientFiles.sort()).toEqual(['src/app/(site)/_components/quote-form.tsx', 'src/app/(site)/_components/site-nav.tsx']);
   });
 
   it('sin variantes dark: (el sitio es oscuro por ámbito, D11)', () => {

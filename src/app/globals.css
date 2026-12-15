@@ -270,6 +270,12 @@
     --font-display: var(--font-archivo-condensed), var(--font-sans);
   }
 
+  /* Una sección clara dentro del sitio (formulario de cotización) regresa los controles nativos a claro: si no, las
+     casillas sin marcar se pintan rellenas en oscuro y no se distinguen de las marcadas. */
+  :where(.theme-app) {
+    color-scheme: light;
+  }
+
   body {
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;

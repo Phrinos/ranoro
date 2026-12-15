@@ -289,6 +289,35 @@ service cloud.firestore {
       allow write: if isStaff();
     }
 
+    // ─── «Cotiza con fotos» (Corte 11, D18) ──────────────────────────────
+    // Las crea solo el servidor (Server Action pública con Admin SDK, zod, honeypot y cuota); el staff las lee y cambia
+    // su estado a mano (nueva, contactada, descartada) con una entrada más en statusLog. «convertida», la orden ligada y
+    // el apartado de la conversión los escribe solo el servidor. Nadie las borra desde el cliente. La cuota del día
+    // (quoteRequestQuota) no tiene regla: la cierra el deny-by-default.
+    match /quoteRequests/{id} {
+      // La bitácora solo crece por el final: lo anterior queda igual y la entrada nueva es del propio usuario y del
+      // estado al que cambia.
+      function appendsOwnLogEntry() {
+        let before = resource.data.get('statusLog', []);
+        let after = request.resource.data.statusLog;
+        return after is list
+          && after.size() == before.size() + 1
+          && after[0:before.size()] == before
+          && after[before.size()].byUid == request.auth.uid
+          && after[before.size()].status == request.resource.data.status;
+      }
+
+      allow read: if isStaff();
+      allow create, delete: if false;
+      allow update: if isStaff()
+        && resource.data.status in ['nueva', 'contactada', 'descartada']
+        && request.resource.data.status in ['nueva', 'contactada', 'descartada']
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'statusLog', 'updatedAt', 'updatedByUid', 'updatedByName'])
+        && request.resource.data.get('updatedByUid', '') == request.auth.uid
+        && appendsOwnLogEntry();
+    }
+
     // ─── Denegar por defecto ──────────────────────────────────────────
     match /{document=**} {
       allow read, write: if false;
