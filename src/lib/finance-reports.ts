@@ -66,9 +66,46 @@ const SOURCE_LABEL: Record<CashOrigin, { in: string; out: string }> = {
   legacy_fleet: { in: 'Flotilla (histórico)', out: 'Flotilla (histórico)' },
 };
 
+// ── Anticipos de carrocería en caja (D30–D31) ────────────────────────────────
+// El anticipo entra a caja con id fijo `<orden>__deposit` (serviceDepositCashId en service.service.ts) y su
+// devolución es el contra-asiento `<orden>__deposit__rev`, con `reversalOf` apuntando al anticipo. Solo se rotulan:
+// siguen siendo cobros de la orden (origin 'service') y cuentan igual que antes en el corte y en los reportes.
+export const DEPOSIT_CASH_SUFFIX = '__deposit';
+
+const endsWithDeposit = (v: unknown): boolean => typeof v === 'string' && v.endsWith(DEPOSIT_CASH_SUFFIX);
+
+/** Cobro del anticipo de una orden (no su comisión ni su devolución). */
+export const isDepositCashTx = (t: CashTxLike): boolean => endsWithDeposit(t.id) && !endsWithDeposit(t.reversalOf);
+
+/** Devolución del anticipo al cancelar sin la pintura pedida (D31). */
+export const isDepositRefundCashTx = (t: CashTxLike): boolean => endsWithDeposit(t.reversalOf);
+
 export function cashSourceLabel(t: CashTxLike): string {
   const c = classifyCashTx(t);
+  if (c.origin === 'service' && isDepositRefundCashTx(t)) return 'Devolución de anticipo';
+  if (c.origin === 'service' && !c.isReversal && isDepositCashTx(t)) return 'Anticipo de orden';
   return c.isReversal ? 'Reversa' : SOURCE_LABEL[c.origin][c.direction];
+}
+
+export interface DepositCashSummary {
+  /** Anticipos cobrados (con IVA), aunque después se hayan devuelto. */
+  collected: number;
+  collectedCount: number;
+  /** Anticipos devueltos con contra-asiento. */
+  refunded: number;
+  refundedCount: number;
+}
+
+/** Anticipos cobrados y devueltos entre los movimientos de caja que se le pasen (ya filtrados por día o rango). */
+export function summarizeDepositCash(txs: readonly Loose[]): DepositCashSummary {
+  let collected = 0, collectedCount = 0, refunded = 0, refundedCount = 0;
+  for (const t of txs) {
+    const c = classifyCashTx(t);
+    if (c.origin !== 'service') continue;
+    if (isDepositRefundCashTx(t)) { refunded += c.amount; refundedCount++; }
+    else if (!c.isReversal && isDepositCashTx(t)) { collected += c.amount; collectedCount++; }
+  }
+  return { collected: round2(collected), collectedCount, refunded: round2(refunded), refundedCount };
 }
 
 export function summarizeCashDay(txs: readonly Loose[]): CashDaySummary {

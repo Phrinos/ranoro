@@ -8,7 +8,8 @@ import { usePermissions } from "@/hooks/usePermissions";
 import {
   dayKeyFromPickerDate, mxDayKeysRange, mxMonthKey, pickerDateFromDayKey, shiftDayKey, shiftMonthKey,
 } from "@/lib/date-mx";
-import { buildMovementRows } from "@/lib/finance-reports";
+import { buildMovementRows, summarizeDepositCash } from "@/lib/finance-reports";
+import { round2 } from "@/lib/money";
 import { inventoryCostsFrom } from "@/lib/services/finance.service";
 import { combineMeta, useInventoryDocs, useRangeDocs, useReportServices } from "../hooks/use-finance-data";
 import { ManualCashDialog } from "./dialogs/manual-cash-dialog";
@@ -52,6 +53,12 @@ export function MovimientosTab() {
     [range, services.docs, sales.docs, purchases.docs, cash.docs, costs],
   );
 
+  const deposits = useMemo(() => {
+    const cashSide = summarizeDepositCash(cash.docs);
+    const retained = rows.filter((r) => r.retainedDeposit);
+    return { ...cashSide, retained: round2(retained.reduce((sum, r) => sum + r.amount, 0)), retainedCount: retained.length };
+  }, [cash.docs, rows]);
+
   const openDialog = (type: "Entrada" | "Salida") => {
     setCashDialogType(type);
     setCashDialogOpen(true);
@@ -60,29 +67,19 @@ export function MovimientosTab() {
   return (
     <div className="space-y-4">
       {canManage && (
-        <div className="flex gap-2 justify-end">
-          <Button
-            variant="outline"
-            size="sm"
-            className="border-emerald-300 text-emerald-700 hover:bg-emerald-50 hover:border-emerald-400 gap-1.5"
-            onClick={() => openDialog("Entrada")}
-          >
-            <TrendingUp className="h-4 w-4" />
-            Registrar Ingreso
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" size="sm" onClick={() => openDialog("Entrada")}>
+            <TrendingUp className="mr-1.5 h-4 w-4 text-success" aria-hidden />
+            Registrar ingreso
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="border-red-300 text-red-700 hover:bg-red-50 hover:border-red-400 gap-1.5"
-            onClick={() => openDialog("Salida")}
-          >
-            <TrendingDown className="h-4 w-4" />
-            Registrar Salida
+          <Button variant="outline" size="sm" onClick={() => openDialog("Salida")}>
+            <TrendingDown className="mr-1.5 h-4 w-4 text-destructive" aria-hidden />
+            Registrar salida
           </Button>
         </div>
       )}
 
-      <DetallesReporteContent rows={rows} meta={meta} dateRange={picker} onDateRangeChange={setPicker} costs={costs} />
+      <DetallesReporteContent rows={rows} meta={meta} dateRange={picker} onDateRangeChange={setPicker} costs={costs} deposits={deposits} />
 
       {canManage && <ManualCashDialog open={cashDialogOpen} defaultType={cashDialogType} onOpenChange={setCashDialogOpen} />}
     </div>

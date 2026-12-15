@@ -5,6 +5,8 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Badge, type BadgeProps } from "@/components/ui/badge";
+import { StatCard, signTone } from "@/components/finance/figures";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -21,14 +23,14 @@ import { formatCurrency, cn } from "@/lib/utils";
 import { formatMx } from "@/lib/date-mx";
 import { toNumber } from "@/lib/money";
 import { purchaseAmounts, retainedDepositMetrics, saleMetrics, serviceMetrics, type CostLookup, type DocMetrics } from "@/lib/finance-metrics";
-import { movementTotals, type MovementRow } from "@/lib/finance-reports";
+import { isDepositCashTx, isDepositRefundCashTx, movementTotals, type DepositCashSummary, type MovementRow } from "@/lib/finance-reports";
 import type { LiveMeta } from "@/lib/services/finance.service";
 import { useAuthContext } from "@/lib/contexts/auth-context";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useToast } from "@/hooks/use-toast";
 import {
-  Search, TrendingUp, TrendingDown, ArrowUpDown, Sparkles, Car, ShoppingBag, ArrowDownCircle, ArrowUpCircle,
-  Package, FileText, Wrench, CreditCard, ExternalLink, StickyNote, MoreHorizontal, Undo2,
+  Search, Car, ShoppingBag, ArrowDownCircle, ArrowUpCircle, Package, FileText, Wrench, CreditCard, ExternalLink, StickyNote,
+  MoreHorizontal, Undo2, HandCoins,
 } from "lucide-react";
 import { canRunAction, linkedDocumentHref, movementActionFor, runMovementAction, type MovementAction } from "../lib/movement-actions";
 import { ReasonDialog } from "./dialogs/reason-dialog";
@@ -78,14 +80,14 @@ function NotesBlock({ notes }: { notes?: string }) {
 function ProfitBlock({ m, totalLabel, costLabel }: { m: DocMetrics; totalLabel: string; costLabel: string }) {
   return (
     <div className="divide-y">
-      <DetailField label={totalLabel} value={formatCurrency(m.revenue)} valueClass="text-lg text-emerald-600" />
+      <DetailField label={totalLabel} value={formatCurrency(m.revenue)} valueClass="type-figure text-lg text-success" />
       <DetailField label="IVA trasladado (16%)" value={`-${formatCurrency(m.iva)}`} valueClass="text-muted-foreground" />
-      {m.cost > 0 && <DetailField label={costLabel} value={`-${formatCurrency(m.cost)}`} valueClass="text-red-500" />}
-      {m.commission > 0 && <DetailField label="Comisión de tarjeta" value={`-${formatCurrency(m.commission)}`} valueClass="text-red-500" />}
+      {m.cost > 0 && <DetailField label={costLabel} value={`-${formatCurrency(m.cost)}`} valueClass="text-destructive" />}
+      {m.commission > 0 && <DetailField label="Comisión de tarjeta" value={`-${formatCurrency(m.commission)}`} valueClass="text-destructive" />}
       <DetailField
         label="Utilidad (sin IVA)"
         value={formatCurrency(m.profit)}
-        valueClass={cn("text-lg font-black", m.profit >= 0 ? "text-amber-600" : "text-red-600")}
+        valueClass={cn("type-figure text-lg", m.profit >= 0 ? "text-foreground" : "text-destructive")}
       />
     </div>
   );
@@ -132,12 +134,12 @@ function ServicioDetail({ row, costs }: { row: MovementRow; costs: CostLookup })
                         {supplies.map((su, j) => (
                           <div key={j} className="flex justify-between text-xs text-muted-foreground">
                             <span>• {text(su.name) || text(su.supplyName) || "Insumo"} ×{toNumber(su.quantity)}</span>
-                            <span className="text-red-500">-{formatCurrency(supplyUnit(su) * toNumber(su.quantity))}</span>
+                            <span className="tabular-nums">-{formatCurrency(supplyUnit(su) * toNumber(su.quantity))}</span>
                           </div>
                         ))}
                         <div className="flex justify-between text-xs font-medium pt-1 border-t border-dashed">
                           <span className="text-muted-foreground">Costo insumos</span>
-                          <span className="text-red-500">-{formatCurrency(cost)}</span>
+                          <span className="tabular-nums text-destructive">-{formatCurrency(cost)}</span>
                         </div>
                       </div>
                     )}
@@ -156,7 +158,7 @@ function ServicioDetail({ row, costs }: { row: MovementRow; costs: CostLookup })
 
       <Link
         href={`/servicios/${row.id}`}
-        className="flex items-center justify-center gap-2 w-full py-2.5 rounded-lg border text-sm font-semibold hover:bg-muted transition-colors"
+        className="flex min-h-control w-full items-center justify-center gap-2 rounded-md border border-border-strong text-sm font-semibold transition-colors hover:bg-muted"
       >
         <ExternalLink className="h-4 w-4" /> Abrir orden completa
       </Link>
@@ -185,7 +187,7 @@ function RetainedDepositDetail({ row }: { row: MovementRow }) {
       <NotesBlock notes={row.notes} />
       <Link
         href={`/servicios/${row.id}`}
-        className="flex items-center justify-center gap-2 w-full py-2.5 rounded-lg border text-sm font-semibold hover:bg-muted transition-colors"
+        className="flex min-h-control w-full items-center justify-center gap-2 rounded-md border border-border-strong text-sm font-semibold transition-colors hover:bg-muted"
       >
         <ExternalLink className="h-4 w-4" /> Abrir orden completa
       </Link>
@@ -264,7 +266,7 @@ function CajaDetail({ row }: { row: MovementRow }) {
   return (
     <div className="space-y-4">
       <div className="divide-y">
-        <DetailField label="Tipo" value={row.isReversal ? `${row.kind} (reversa)` : row.kind} />
+        <DetailField label="Tipo" value={depositLabel(row) ?? (row.isReversal ? `${row.kind} (reversa)` : row.kind)} />
         <DetailField label="Fecha" value={formatMx(row.date, "dd 'de' MMMM yyyy, HH:mm")} />
         <DetailField label="Concepto" value={row.description} />
         {text(t.userName) && <DetailField label="Registrado por" value={text(t.userName)} />}
@@ -273,12 +275,16 @@ function CajaDetail({ row }: { row: MovementRow }) {
         <DetailField
           label="Monto"
           value={`${row.isIncome ? "+" : "-"}${formatCurrency(row.amount)}`}
-          valueClass={cn("text-xl font-black", row.isIncome ? "text-emerald-600" : "text-red-600")}
+          valueClass={cn("type-figure text-xl", row.isIncome ? "text-success" : "text-destructive")}
         />
       </div>
       {!row.counts && (
         <p className="text-xs text-muted-foreground bg-muted/40 rounded-lg p-3">
-          Este movimiento es el cobro o pago de una orden, venta o compra: el importe ya cuenta en ese documento y aquí no suma otra vez.
+          {depositLabel(row) === "Devolución de anticipo"
+            ? "Devolución del anticipo al cancelar sin la pintura pedida: el anticipo nunca contó como ingreso y su devolución tampoco resta aquí."
+            : depositLabel(row)
+              ? "Anticipo de una orden de carrocería: entró a caja el día del cobro y cuenta como ingreso cuando la orden se entrega; aquí no suma otra vez."
+              : "Este movimiento es el cobro o pago de una orden, venta o compra: el importe ya cuenta en ese documento y aquí no suma otra vez."}
         </p>
       )}
       <NotesBlock notes={row.notes} />
@@ -296,7 +302,7 @@ function CompraDetail({ row }: { row: MovementRow }) {
         {text(p.invoiceId) && <DetailField label="Factura #" value={text(p.invoiceId)} />}
         <DetailField label="Fecha" value={formatMx(row.date, "dd 'de' MMMM yyyy, HH:mm")} />
         {text(p.paymentMethod) && <DetailField label="Método de pago" value={text(p.paymentMethod)} />}
-        <DetailField label="Total" value={formatCurrency(total)} valueClass="text-xl font-black text-red-600" />
+        <DetailField label="Total" value={formatCurrency(total)} valueClass="type-figure text-xl text-destructive" />
         {taxes > 0 && <DetailField label="IVA acreditable" value={formatCurrency(taxes)} valueClass="text-muted-foreground" />}
         {taxes > 0 && <DetailField label="Costo sin IVA" value={formatCurrency(net)} />}
       </div>
@@ -313,21 +319,78 @@ const TYPE_ICONS: Record<MovementRow["kind"], React.ElementType> = {
   Compra: Package,
 };
 
-const TYPE_COLORS: Record<MovementRow["kind"], string> = {
-  Servicio: "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300",
-  Venta: "bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300",
-  Entrada: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300",
-  Salida: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300",
-  Compra: "bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300",
+const TYPE_BADGE: Record<MovementRow["kind"], BadgeProps["variant"]> = {
+  Servicio: "blue",
+  Venta: "lightPurple",
+  Entrada: "success",
+  Salida: "lightRed",
+  Compra: "lightGray",
 };
 
-const TYPE_MODAL: Record<MovementRow["kind"], { bg: string; title: string }> = {
-  Servicio: { bg: "bg-blue-600", title: "Detalle de servicio" },
-  Venta: { bg: "bg-purple-600", title: "Detalle de venta PDV" },
-  Entrada: { bg: "bg-emerald-600", title: "Entrada de caja" },
-  Salida: { bg: "bg-red-600", title: "Salida de caja" },
-  Compra: { bg: "bg-orange-600", title: "Detalle de compra" },
+const TYPE_TITLE: Record<MovementRow["kind"], string> = {
+  Servicio: "Detalle de servicio",
+  Venta: "Detalle de venta PDV",
+  Entrada: "Entrada de caja",
+  Salida: "Salida de caja",
+  Compra: "Detalle de compra",
 };
+
+/** Rótulo del anticipo (D30–D31) en un movimiento de caja ligado; null en los demás. */
+function depositLabel(row: MovementRow): string | null {
+  if (row.origin !== "service") return null;
+  if (isDepositRefundCashTx(row.raw)) return "Devolución de anticipo";
+  if (!row.isReversal && isDepositCashTx(row.raw)) return "Anticipo";
+  return null;
+}
+
+export interface DepositsInPeriod extends DepositCashSummary {
+  /** Anticipos retenidos al cancelar con la pintura pedida (D31): ya suman en Ingresos. */
+  retained: number;
+  retainedCount: number;
+}
+
+function DepositsStrip({ deposits }: { deposits: DepositsInPeriod }) {
+  if (deposits.collectedCount + deposits.refundedCount + deposits.retainedCount === 0) return null;
+  const items = [
+    {
+      label: "Anticipos cobrados",
+      value: deposits.collected,
+      count: deposits.collectedCount,
+      note: "Entraron a caja el día del cobro; cuentan como ingreso al entregar la orden.",
+    },
+    {
+      label: "Anticipos devueltos",
+      value: deposits.refunded,
+      count: deposits.refundedCount,
+      note: "Contra-asiento al cancelar sin la pintura pedida.",
+    },
+    {
+      label: "Anticipos retenidos",
+      value: deposits.retained,
+      count: deposits.retainedCount,
+      note: "Cancelaciones con la pintura pedida: ya suman en Ingresos.",
+    },
+  ];
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-lg">
+          <HandCoins className="h-5 w-5 text-subtle-foreground" aria-hidden /> Anticipos del periodo
+        </CardTitle>
+        <CardDescription>El 50 % que se cobra antes del ingreso. Se muestran aparte y no suman otra vez.</CardDescription>
+      </CardHeader>
+      <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {items.map((it) => (
+          <div key={it.label} className="rounded-md border bg-background p-3">
+            <p className="type-eyebrow">{it.label} · {it.count}</p>
+            <p className="type-figure mt-1 text-xl">{formatCurrency(it.value)}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{it.note}</p>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
 
 // ── Tabla ────────────────────────────────────────────────────────────────────
 
@@ -337,9 +400,10 @@ interface Props {
   dateRange: PickerRange | undefined;
   onDateRangeChange: (range: PickerRange | undefined) => void;
   costs: CostLookup;
+  deposits?: DepositsInPeriod;
 }
 
-export function DetallesReporteContent({ rows, meta, dateRange, onDateRangeChange, costs }: Props) {
+export function DetallesReporteContent({ rows, meta, dateRange, onDateRangeChange, costs, deposits }: Props) {
   const router = useRouter();
   const { toast } = useToast();
   const { currentUser } = useAuthContext();
@@ -380,45 +444,24 @@ export function DetallesReporteContent({ rows, meta, dateRange, onDateRangeChang
     <div className="space-y-6">
       <DataStatus meta={meta} what="los movimientos del periodo" />
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Card>
-          <CardContent className="p-4">
-            <p className="text-2xl font-black text-emerald-600">{formatCurrency(totals.income)}</p>
-            <p className="text-xs text-muted-foreground uppercase tracking-wide mt-0.5 flex items-center gap-1">
-              <TrendingUp className="h-3 w-3" /> Ingresos (con IVA)
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <p className="text-2xl font-black text-red-600">{formatCurrency(totals.expense)}</p>
-            <p className="text-xs text-muted-foreground uppercase tracking-wide mt-0.5 flex items-center gap-1">
-              <TrendingDown className="h-3 w-3" /> Egresos
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <p className={cn("text-2xl font-black", totals.net >= 0 ? "text-emerald-600" : "text-red-600")}>{formatCurrency(totals.net)}</p>
-            <p className="text-xs text-muted-foreground uppercase tracking-wide mt-0.5 flex items-center gap-1">
-              <ArrowUpDown className="h-3 w-3" /> Neto
-            </p>
-          </CardContent>
-        </Card>
-        <Card className="border-amber-200 bg-amber-50 dark:bg-amber-950/20 dark:border-amber-800">
-          <CardContent className="p-4">
-            <p className={cn("text-2xl font-black", totals.profit >= 0 ? "text-amber-600" : "text-red-600")}>{formatCurrency(totals.profit)}</p>
-            <p className="text-xs text-amber-700 dark:text-amber-400 uppercase tracking-wide mt-0.5 flex items-center gap-1">
-              <Sparkles className="h-3 w-3" /> Utilidad (sin IVA)
-            </p>
-            <p className="text-[11px] text-amber-700/80 dark:text-amber-400/80 mt-0.5">Órdenes y ventas: ingreso sin IVA menos costo y comisión.</p>
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard label="Ingresos · con IVA" tone="success" loading={!meta.loaded} value={formatCurrency(totals.income)} caption="Órdenes entregadas, anticipos retenidos, ventas y entradas" />
+        <StatCard label="Egresos" tone="destructive" loading={!meta.loaded} value={formatCurrency(totals.expense)} caption="Compras, comisiones y salidas" />
+        <StatCard label="Neto" tone={signTone(totals.net)} loading={!meta.loaded} value={formatCurrency(totals.net)} caption="Ingresos menos egresos" />
+        <StatCard
+          label="Utilidad · sin IVA"
+          tone={totals.profit < 0 ? "destructive" : "default"}
+          loading={!meta.loaded}
+          value={formatCurrency(totals.profit)}
+          caption="Órdenes y ventas: ingreso sin IVA menos costo y comisión."
+        />
       </div>
+
+      {deposits ? <DepositsStrip deposits={deposits} /> : null}
 
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base">Movimientos</CardTitle>
+          <CardTitle className="text-lg">Movimientos</CardTitle>
           <CardDescription>
             {filtered.length} registro(s) · Clic en cualquier fila para ver el detalle. Cada peso cuenta una vez: en su orden, venta o compra.
           </CardDescription>
@@ -427,7 +470,7 @@ export function DetallesReporteContent({ rows, meta, dateRange, onDateRangeChang
           <div className="flex flex-wrap gap-3 items-center">
             <DatePickerWithRange date={dateRange} onDateChange={onDateRangeChange} />
             <Select value={typeFilter} onValueChange={(v) => setTypeFilter(v as typeof typeFilter)}>
-              <SelectTrigger className="w-36 h-9"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-40" aria-label="Tipo de movimiento"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="todos">Todos</SelectItem>
                 <SelectItem value="Servicio">Servicios</SelectItem>
@@ -438,18 +481,18 @@ export function DetallesReporteContent({ rows, meta, dateRange, onDateRangeChang
               </SelectContent>
             </Select>
             <div className="relative flex-1 min-w-[160px]">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input placeholder="Buscar por concepto, notas o método…" className="pl-8 h-9" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <Search className="absolute left-2.5 top-3 h-4 w-4 text-subtle-foreground" aria-hidden />
+              <Input placeholder="Buscar por concepto, notas o método…" aria-label="Buscar movimientos" className="pl-8" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
             <div className="flex items-center gap-2">
               <Checkbox id="show-linked" checked={showLinked} onCheckedChange={(v) => setShowLinked(v === true)} />
-              <Label htmlFor="show-linked" className="text-xs text-muted-foreground cursor-pointer">
+              <Label htmlFor="show-linked" className="cursor-pointer text-xs font-normal text-muted-foreground">
                 Ver cobros y pagos ligados (no suman){hiddenLinked > 0 ? ` · ${hiddenLinked}` : ""}
               </Label>
             </div>
           </div>
 
-          <div className="border rounded-xl overflow-hidden">
+          <div className="overflow-x-auto rounded-md border">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -478,7 +521,7 @@ export function DetallesReporteContent({ rows, meta, dateRange, onDateRangeChang
                       <TableRow
                         key={row.key}
                         onClick={() => setSelectedRow(row)}
-                        className={cn("cursor-pointer hover:bg-muted/50 transition-colors group", !row.counts && "opacity-60")}
+                        className={cn("group cursor-pointer", !row.counts && "text-muted-foreground")}
                       >
                         <TableCell className="text-xs text-muted-foreground whitespace-nowrap tabular-nums py-3">
                           {formatMx(row.date, "dd MMM")}
@@ -486,39 +529,36 @@ export function DetallesReporteContent({ rows, meta, dateRange, onDateRangeChang
                           <span className="text-[10px]">{formatMx(row.date, "HH:mm")}</span>
                         </TableCell>
                         <TableCell className="py-3">
-                          <span className={cn("inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap", TYPE_COLORS[row.kind])}>
-                            {row.kind}
-                          </span>
-                          {row.retainedDeposit && (
-                            <span className="block mt-1 w-fit text-[10px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap bg-amber-100 text-amber-900">
-                              Anticipo retenido
-                            </span>
-                          )}
-                          {row.isReversal && <span className="block mt-1 text-[10px] font-semibold text-amber-700">Reversa</span>}
-                          {reversedIds.has(row.id) && <span className="block mt-1 text-[10px] font-semibold text-muted-foreground">Revertido</span>}
-                          {!row.counts && <span className="block mt-1 text-[10px] text-muted-foreground">No suma</span>}
+                          <div className="flex flex-col items-start gap-1">
+                            <Badge variant={TYPE_BADGE[row.kind]} className="whitespace-nowrap px-2 text-[11px]">{row.kind}</Badge>
+                            {row.retainedDeposit && <Badge variant="waiting" className="whitespace-nowrap px-2 text-[11px]">Anticipo retenido</Badge>}
+                            {depositLabel(row) && <Badge variant="blue" className="whitespace-nowrap px-2 text-[11px]">{depositLabel(row)}</Badge>}
+                            {row.isReversal && !depositLabel(row) && <span className="text-[11px] font-semibold text-warning">Reversa</span>}
+                            {reversedIds.has(row.id) && <span className="text-[11px] font-semibold text-subtle-foreground">Revertido</span>}
+                            {!row.counts && <span className="text-[11px] text-subtle-foreground">No suma</span>}
+                          </div>
                         </TableCell>
                         <TableCell className="py-3">
-                          <p className="text-sm font-medium leading-snug group-hover:text-primary transition-colors">{row.description}</p>
+                          <p className="text-sm font-medium leading-snug text-foreground group-hover:underline">{row.description}</p>
                           {row.notes && <p className="text-xs text-muted-foreground mt-0.5 leading-snug line-clamp-1">{row.notes}</p>}
                         </TableCell>
                         <TableCell className="text-right py-3">
                           {row.profit !== null && row.cost > 0 ? (
-                            <span className="text-sm font-medium text-red-500 tabular-nums">{formatCurrency(row.cost)}</span>
+                            <span className="text-sm tabular-nums text-muted-foreground">{formatCurrency(row.cost)}</span>
                           ) : (
                             <span className="text-xs text-muted-foreground">—</span>
                           )}
                         </TableCell>
                         <TableCell className="text-right py-3">
                           {row.profit !== null ? (
-                            <span className={cn("text-sm font-bold tabular-nums", row.profit >= 0 ? "text-emerald-600" : "text-red-600")}>
+                            <span className={cn("text-sm font-semibold tabular-nums", row.profit >= 0 ? "text-foreground" : "text-destructive")}>
                               {formatCurrency(row.profit)}
                             </span>
                           ) : (
                             <span className="text-xs text-muted-foreground">—</span>
                           )}
                         </TableCell>
-                        <TableCell className={cn("text-right font-semibold text-sm py-3 tabular-nums", row.isIncome ? "text-emerald-600" : "text-red-600")}>
+                        <TableCell className={cn("text-right font-semibold text-sm py-3 tabular-nums", row.isIncome ? "text-success" : "text-destructive")}>
                           {row.isIncome ? "+" : "-"}
                           {formatCurrency(row.amount)}
                         </TableCell>
@@ -552,7 +592,7 @@ export function DetallesReporteContent({ rows, meta, dateRange, onDateRangeChang
                                 <>
                                   <DropdownMenuSeparator />
                                   <DropdownMenuItem
-                                    className="text-destructive focus:text-destructive focus:bg-red-50"
+                                    className="text-destructive focus:bg-destructive-soft focus:text-destructive"
                                     onClick={() => setPending({ row, action })}
                                   >
                                     <Undo2 className="h-3.5 w-3.5 mr-2" /> {action.label}
@@ -576,15 +616,15 @@ export function DetallesReporteContent({ rows, meta, dateRange, onDateRangeChang
         <DialogContent className="sm:max-w-md p-0 overflow-hidden max-h-[90vh] flex flex-col">
           {selectedRow && (
             <>
-              <div className={cn("px-6 py-5 flex items-center gap-4", TYPE_MODAL[selectedRow.kind].bg)}>
-                <div className="p-2.5 bg-white/20 rounded-xl">
-                  <ModalIcon className="h-6 w-6 text-white" />
+              <div className="flex items-center gap-4 border-b px-6 py-5">
+                <div className="rounded-md bg-secondary p-2.5">
+                  <ModalIcon className="h-6 w-6" aria-hidden />
                 </div>
                 <div>
-                  <DialogTitle className="text-white text-base font-black leading-tight">
-                    {selectedRow.retainedDeposit ? "Anticipo retenido" : TYPE_MODAL[selectedRow.kind].title}
+                  <DialogTitle className="text-base font-bold leading-tight">
+                    {selectedRow.retainedDeposit ? "Anticipo retenido" : depositLabel(selectedRow) ?? TYPE_TITLE[selectedRow.kind]}
                   </DialogTitle>
-                  <p className="text-white/70 text-xs mt-0.5 first-letter:uppercase">{formatMx(selectedRow.date, "EEEE dd 'de' MMMM, yyyy")}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground first-letter:uppercase">{formatMx(selectedRow.date, "EEEE dd 'de' MMMM, yyyy")}</p>
                 </div>
               </div>
               <div className="overflow-y-auto flex-1 px-6 py-4">

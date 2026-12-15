@@ -1,79 +1,78 @@
-import { doc, onSnapshot, collection, query, where, orderBy } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
-import { startOfDay } from 'date-fns';
-import { toZonedTime, fromZonedTime } from 'date-fns-tz';
 import { app, db } from '../firebaseClient';
-import type { ServiceRecord, SaleReceipt } from '@/types';
 
-const TZ = 'America/Mexico_City';
+// Lo que escribe el cron del tablero (functions/src/dashboard.ts) en system/dashboard_stats. Los ingresos y las
+// órdenes del día ya no salen de aquí: el tablero los lee por rango, con la misma definición que Caja (Corte 17).
 
-function getTodayStartMxIso(): string {
-  const nowMx = toZonedTime(new Date(), TZ);
-  return fromZonedTime(startOfDay(nowMx), TZ).toISOString();
+/** Un mes de «Rendimiento del taller»: con IVA los ingresos; sin IVA la ganancia y la utilidad (D25). */
+export interface FinancialMonth {
+  name: string;
+  ingresos?: number;
+  ivaTrasladado?: number;
+  costoInsumos?: number;
+  comisiones?: number;
+  gananciaBruta?: number;
+  gastosFijos?: number;
+  utilidadNeta?: number;
 }
 
-const onDashboardStatsUpdate = (callback: (stats: any) => void, onError?: (error: unknown) => void): (() => void) => {
+/** Conteo de órdenes por tipo de servicio y de ventas POS de un mes; `name` es el mes. */
+export type OperationalMonth = { name: string } & Record<string, number | string>;
+
+export type RevenueLine = 'bodywork' | 'mechanical' | 'pos';
+
+export interface LineRevenue {
+  line: RevenueLine;
+  name: string;
+  revenue: number;
+  count: number;
+}
+
+export type MonthLineRevenue = { month: string; name: string } & Partial<Record<RevenueLine, number>>;
+
+export interface PanelRevenue {
+  panel: string;
+  name: string;
+  revenue: number;
+  count: number;
+}
+
+export interface DashboardStats {
+  financialData: FinancialMonth[];
+  operationalData: { lineData: OperationalMonth[]; pieData: Array<{ name: string; value: number }> };
+  /** Corte 9: ingresos por línea; falta hasta que el cron nuevo corre por primera vez. */
+  serviceLineData?: { totals: LineRevenue[]; byMonth: MonthLineRevenue[] };
+  /** Corte 9: piezas de las órdenes entregadas en el periodo. */
+  panelData?: PanelRevenue[];
+}
+
+export const EMPTY_DASHBOARD_STATS: DashboardStats = { financialData: [], operationalData: { lineData: [], pieData: [] } };
+
+const onDashboardStatsUpdate = (callback: (stats: DashboardStats) => void, onError?: (error: unknown) => void): (() => void) => {
   if (!db) return () => {};
   const ref = doc(db, 'system', 'dashboard_stats');
   return onSnapshot(
     ref,
     (snap) => {
-      if (snap.exists()) {
-        callback(snap.data());
-      } else {
-        callback({ financialData: [], operationalData: { lineData: [], pieData: [] } });
+      if (!snap.exists()) {
+        callback(EMPTY_DASHBOARD_STATS);
+        return;
       }
+      const data = snap.data() as Partial<DashboardStats>;
+      callback({
+        financialData: Array.isArray(data.financialData) ? data.financialData : [],
+        operationalData: {
+          lineData: Array.isArray(data.operationalData?.lineData) ? data.operationalData.lineData : [],
+          pieData: Array.isArray(data.operationalData?.pieData) ? data.operationalData.pieData : [],
+        },
+        serviceLineData: data.serviceLineData,
+        panelData: Array.isArray(data.panelData) ? data.panelData : undefined,
+      });
     },
     (err) => {
       console.warn('Error listening to dashboard_stats:', err);
       onError?.(err);
-    }
-  );
-};
-
-const onSalesTodayUpdate = (callback: (sales: SaleReceipt[]) => void, onError?: (error: unknown) => void): (() => void) => {
-  if (!db) return () => {};
-  const todayStart = getTodayStartMxIso();
-  const q = query(
-    collection(db, 'sales'),
-    where('saleDate', '>=', todayStart),
-    orderBy('saleDate', 'desc')
-  );
-  return onSnapshot(
-    q,
-    (snap) => {
-      const activeSales = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() } as SaleReceipt))
-        .filter((s) => s.status !== 'Cancelado');
-      callback(activeSales);
-    },
-    (err) => {
-      console.warn('Error listening to today sales:', err);
-      onError?.(err);
-    }
-  );
-};
-
-const onServicesCompletedTodayUpdate = (callback: (services: ServiceRecord[]) => void): (() => void) => {
-  if (!db) return () => {};
-  const todayStart = getTodayStartMxIso();
-
-  const q = query(
-    collection(db, 'serviceRecords'),
-    where('deliveryDateTime', '>=', todayStart)
-  );
-
-  return onSnapshot(
-    q,
-    (snap) => {
-      const services = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() } as ServiceRecord))
-        .filter((s) => s.status === 'Entregado');
-      callback(services);
-    },
-    (err) => {
-      console.warn('Error getting completed today services:', err);
-      callback([]);
     }
   );
 };
@@ -86,7 +85,5 @@ const forceGenerateDashboardStats = async () => {
 
 export const dashboardService = {
   onDashboardStatsUpdate,
-  onSalesTodayUpdate,
-  onServicesCompletedTodayUpdate,
   forceGenerateDashboardStats,
 };

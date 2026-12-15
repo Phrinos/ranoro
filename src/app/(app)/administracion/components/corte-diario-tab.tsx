@@ -3,18 +3,17 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Badge, type BadgeProps } from "@/components/ui/badge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatCurrency, cn } from "@/lib/utils";
-import {
-  ChevronLeft, ChevronRight, Scissors, CheckCircle2, Clock, RotateCcw, AlertTriangle,
-  TrendingUp, TrendingDown, Minus, ArrowUpRight, ArrowDownRight,
-} from "lucide-react";
+import { NetAmount, SignedAmount, StatCard, signTone } from "@/components/finance/figures";
+import { formatCurrency } from "@/lib/utils";
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Clock, History, RotateCcw, Scissors } from "lucide-react";
 import { formatDayKey, formatMx, mxDayKey, mxYesterdayKey, parseAnyDate, shiftDayKey } from "@/lib/date-mx";
 import { classifyCashTx } from "@/lib/finance-metrics";
-import { cashSourceLabel, cashTxText, cutDrift, summarizeCashDay } from "@/lib/finance-reports";
+import { cashSourceLabel, cashTxText, cutDrift, summarizeCashDay, summarizeDepositCash } from "@/lib/finance-reports";
 import { financeService, isCutClosed } from "@/lib/services/finance.service";
 import { useAuthContext } from "@/lib/contexts/auth-context";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -25,6 +24,13 @@ import { ReasonDialog } from "./dialogs/reason-dialog";
 import { DataStatus } from "./data-status";
 
 const METHOD_LABELS = { cash: "Efectivo", card: "Tarjeta", transfer: "Transferencia" } as const;
+
+/** Insignia de la fuente del movimiento: el anticipo y su devolución van rotulados aparte (D30–D31). */
+const SOURCE_BADGE: Record<string, BadgeProps["variant"]> = {
+  "Anticipo de orden": "blue",
+  "Devolución de anticipo": "waiting",
+  Reversa: "waiting",
+};
 
 export function CorteDiarioTab() {
   const { currentUser } = useAuthContext();
@@ -48,6 +54,11 @@ export function CorteDiarioTab() {
     [txs],
   );
   const summary = useMemo(() => summarizeCashDay(txs), [txs]);
+  const deposits = useMemo(() => summarizeDepositCash(txs), [txs]);
+  const sources = useMemo(
+    () => Object.entries(summary.bySource).sort(([, a], [, b]) => Math.abs(b.total) - Math.abs(a.total)),
+    [summary.bySource],
+  );
 
   const closed = isCutClosed(cut);
   const drift = closed && cut && meta.loaded && !meta.fromCache && !meta.error ? cutDrift(cut, summary) : null;
@@ -70,33 +81,33 @@ export function CorteDiarioTab() {
   return (
     <>
       <div className="space-y-5">
-        <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between gap-2 flex-wrap shadow-sm">
-          <div className="flex items-center gap-2 flex-wrap">
+        <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="icon" onClick={() => goDay(-1)} aria-label="Día anterior">
               <ChevronLeft className="h-4 w-4" />
             </Button>
-            <h3 className="font-bold text-base text-center min-w-[200px] first-letter:uppercase">
+            <h2 className="min-w-[13rem] text-center text-base font-bold first-letter:uppercase">
               {formatDayKey(dayKey, "EEEE dd 'de' MMMM yyyy")}
-            </h3>
+            </h2>
             <Button variant="outline" size="icon" onClick={() => goDay(1)} disabled={dayKey >= today} aria-label="Día siguiente">
               <ChevronRight className="h-4 w-4" />
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setDayKey(mxDayKey())}>Hoy</Button>
-            <Button variant="outline" size="sm" onClick={() => setDayKey(mxYesterdayKey())}>Ayer</Button>
+            <Button variant="ghost" size="sm" onClick={() => setDayKey(mxDayKey())} aria-pressed={dayKey === today}>Hoy</Button>
+            <Button variant="ghost" size="sm" onClick={() => setDayKey(mxYesterdayKey())} aria-pressed={dayKey === mxYesterdayKey()}>Ayer</Button>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex flex-wrap items-center gap-2">
             {closed && cut ? (
-              <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300">
-                <CheckCircle2 className="h-3 w-3 mr-1" /> Corte cerrado por {cut.closedByName}
+              <Badge variant="success" className="gap-1">
+                <CheckCircle2 className="h-3 w-3" aria-hidden /> Corte cerrado por {cut.closedByName}
               </Badge>
             ) : cut ? (
-              <Badge variant="outline" className="text-amber-700 border-amber-400">
-                <RotateCcw className="h-3 w-3 mr-1" /> Reabierto por {cut.reopenedByName ?? "Superadmin"}
+              <Badge variant="waiting" className="gap-1">
+                <RotateCcw className="h-3 w-3" aria-hidden /> Reabierto por {cut.reopenedByName ?? "Superadmin"}
               </Badge>
             ) : (
-              <Badge variant="outline" className="text-amber-700 border-amber-400">
-                <Clock className="h-3 w-3 mr-1" /> Sin corte
+              <Badge variant="waiting" className="gap-1">
+                <Clock className="h-3 w-3" aria-hidden /> Sin corte
               </Badge>
             )}
             {canClose && (
@@ -105,108 +116,140 @@ export function CorteDiarioTab() {
                 onClick={() => setCutDialogOpen(true)}
                 disabled={!serverReady}
                 title={serverReady ? undefined : "Esperando datos confirmados del servidor"}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white"
               >
-                <Scissors className="mr-2 h-4 w-4" /> {serverReady ? "Cerrar corte" : "Cargando…"}
+                <Scissors className="mr-2 h-4 w-4" aria-hidden /> {serverReady ? "Cerrar corte" : "Cargando…"}
               </Button>
             )}
             {closed && isSuperAdmin && (
               <Button size="sm" variant="outline" onClick={() => setReopenOpen(true)}>
-                <RotateCcw className="mr-2 h-4 w-4" /> Reabrir
+                <RotateCcw className="mr-2 h-4 w-4" aria-hidden /> Reabrir
               </Button>
             )}
-            <Button size="sm" className="bg-zinc-800 hover:bg-zinc-700 text-white" asChild>
-              <Link href="/administracion/cortes">Ver historial</Link>
+            <Button size="sm" variant="outline" asChild>
+              <Link href="/administracion/cortes"><History className="mr-2 h-4 w-4" aria-hidden /> Ver historial</Link>
             </Button>
           </div>
-        </div>
+        </Card>
 
         <DataStatus meta={meta} what="los movimientos de caja del día" />
 
         {drift?.changed && (
-          <div role="status" className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <p>
+          <Alert variant="warning" role="status">
+            <AlertTriangle className="h-4 w-4" aria-hidden />
+            <AlertDescription>
               Hay movimientos de este día que no estaban al cerrar el corte: {drift.count >= 0 ? "+" : ""}{drift.count} movimientos,
               neto {formatCurrency(drift.net)}. {isSuperAdmin ? "Reabre el corte para volver a cerrarlo con las cifras actuales." : "Avísale al Superadministrador."}
-            </p>
-          </div>
+            </AlertDescription>
+          </Alert>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {[
-            { label: "Ingresos", value: summary.income, color: "text-emerald-600", icon: TrendingUp, bg: "bg-emerald-50 border-emerald-200" },
-            { label: "Egresos", value: summary.expenses, color: "text-red-600", icon: TrendingDown, bg: "bg-red-50 border-red-200" },
-            { label: "Neto del día", value: summary.net, color: summary.net >= 0 ? "text-emerald-600" : "text-red-600", icon: Minus, bg: summary.net >= 0 ? "bg-emerald-50 border-emerald-200" : "bg-red-50 border-red-200" },
-          ].map(({ label, value, color, icon: Icon, bg }) => (
-            <Card key={label} className={`border ${bg} shadow-xs`}>
-              <CardContent className="p-5 flex items-center justify-between">
-                <div>
-                  <p className={cn("text-2xl font-black", color)}>{meta.loaded ? formatCurrency(value) : "—"}</p>
-                  <p className="text-xs text-muted-foreground uppercase tracking-wide mt-0.5">{label}</p>
-                </div>
-                <Icon className={cn("h-8 w-8 opacity-20", color)} />
-              </CardContent>
-            </Card>
-          ))}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <StatCard
+            label="Ingresos"
+            tone="success"
+            loading={!meta.loaded}
+            value={formatCurrency(summary.income)}
+            caption={deposits.collectedCount > 0 ? <>Incluye <span className="font-semibold text-foreground tabular-nums">{formatCurrency(deposits.collected)}</span> de anticipos</> : "Entradas de caja del día"}
+          />
+          <StatCard
+            label="Egresos"
+            tone="destructive"
+            loading={!meta.loaded}
+            value={formatCurrency(summary.expenses)}
+            caption={deposits.refundedCount > 0 ? <>Incluye <span className="font-semibold text-foreground tabular-nums">{formatCurrency(deposits.refunded)}</span> de anticipos devueltos</> : "Salidas de caja del día"}
+          />
+          <StatCard
+            label="Neto del día"
+            tone={signTone(summary.net)}
+            loading={!meta.loaded}
+            value={formatCurrency(summary.net)}
+            caption="Ingresos menos egresos"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+          <Card className="lg:col-span-3">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-lg">Por método de pago</CardTitle>
+              <CardDescription>Entradas menos salidas del día, por método; no incluye el fondo de caja.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {(["cash", "card", "transfer"] as const).map((method) => {
+                const b = summary[method];
+                return (
+                  <div key={method} className="rounded-md border bg-background p-3">
+                    <p className="type-eyebrow">{METHOD_LABELS[method]}</p>
+                    <NetAmount value={b.net} className="type-figure mt-2 block text-xl" />
+                    <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-2 text-xs text-muted-foreground">
+                      <dt>Entradas</dt>
+                      <dd className="text-right tabular-nums text-foreground">{formatCurrency(b.income)}</dd>
+                      <dt>Salidas</dt>
+                      <dd className="text-right tabular-nums text-foreground">{formatCurrency(b.expenses)}</dd>
+                    </dl>
+                  </div>
+                );
+              })}
+            </CardContent>
+          </Card>
+
+          <Card className="lg:col-span-2">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-lg">Por concepto</CardTitle>
+              <CardDescription>Así se guarda en el corte. Los anticipos van aparte del cobro final de la orden.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {sources.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{meta.loaded ? "Sin movimientos." : "Cargando…"}</p>
+              ) : (
+                <ul className="divide-y text-sm">
+                  {sources.map(([label, data]) => (
+                    <li key={label} className="flex items-center justify-between gap-3 py-2">
+                      <span>
+                        {label} <span className="text-subtle-foreground">· {data.count}</span>
+                      </span>
+                      <NetAmount value={data.total} className="font-semibold" />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
         </div>
 
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">Por método de pago</CardTitle>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {(["cash", "card", "transfer"] as const).map((method) => {
-              const b = summary[method];
-              return (
-                <div key={method} className="text-center border rounded-xl p-3 bg-muted/20">
-                  <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider mb-2">{METHOD_LABELS[method]}</p>
-                  <p className="text-xs text-muted-foreground">Entradas: <span className="text-emerald-700 font-bold">{formatCurrency(b.income)}</span></p>
-                  <p className="text-xs text-muted-foreground">Salidas: <span className="text-red-700 font-bold">{formatCurrency(b.expenses)}</span></p>
-                  <p className={cn("mt-1 text-base font-black", b.net >= 0 ? "text-emerald-600" : "text-red-600")}>{formatCurrency(b.net)}</p>
-                </div>
-              );
-            })}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
-              Movimientos del día ({dayTxs.length})
-            </CardTitle>
+            <CardTitle className="text-lg">Movimientos del día <span className="font-normal text-subtle-foreground">({dayTxs.length})</span></CardTitle>
           </CardHeader>
           <CardContent className="p-0">
             {dayTxs.length > 0 ? (
               <div className="overflow-x-auto">
                 <Table>
-                  <TableHeader className="bg-muted/50">
+                  <TableHeader>
                     <TableRow>
-                      <TableHead className="text-xs">Hora</TableHead>
-                      <TableHead className="text-xs">Concepto</TableHead>
-                      <TableHead className="text-xs">Método</TableHead>
-                      <TableHead className="text-xs">Fuente</TableHead>
-                      <TableHead className="text-xs text-right">Monto</TableHead>
+                      <TableHead>Hora</TableHead>
+                      <TableHead>Concepto</TableHead>
+                      <TableHead>Método</TableHead>
+                      <TableHead>Fuente</TableHead>
+                      <TableHead className="text-right">Monto</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {dayTxs.map(({ t, d, c }) => {
-                      const income = c.direction === "in";
                       const method = String(t.paymentMethod ?? t.method ?? "");
+                      const source = cashSourceLabel(t);
+                      const badge = SOURCE_BADGE[source];
                       return (
-                        <TableRow key={t.id} className="hover:bg-muted/40">
-                          <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{d ? formatMx(d, "HH:mm") : "—"}</TableCell>
-                          <TableCell className="text-xs max-w-[220px] truncate" title={cashTxText(t)}>{cashTxText(t) || "—"}</TableCell>
-                          <TableCell className="text-xs">
-                            <Badge variant="outline" className="text-[10px]">{method || "Efectivo"}</Badge>
+                        <TableRow key={t.id}>
+                          <TableCell className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">{d ? formatMx(d, "HH:mm") : "—"}</TableCell>
+                          <TableCell className="max-w-[260px] truncate text-sm" title={cashTxText(t)}>{cashTxText(t) || "—"}</TableCell>
+                          <TableCell>
+                            <Badge variant="outline" className="whitespace-nowrap text-[11px] font-medium">{method || "Efectivo"}</Badge>
                           </TableCell>
-                          <TableCell className="text-xs text-muted-foreground">{cashSourceLabel(t)}</TableCell>
-                          <TableCell className="text-right text-xs font-bold">
-                            <span className={cn("flex items-center justify-end gap-1", income ? "text-emerald-700" : "text-red-700")}>
-                              {income ? <ArrowUpRight className="h-3.5 w-3.5" aria-hidden /> : <ArrowDownRight className="h-3.5 w-3.5" aria-hidden />}
-                              <span className="sr-only">{income ? "Entrada" : "Salida"}</span>
-                              {formatCurrency(c.amount)}
-                            </span>
+                          <TableCell className="text-sm text-muted-foreground">
+                            {badge ? <Badge variant={badge} className="whitespace-nowrap text-[11px]">{source}</Badge> : source}
+                          </TableCell>
+                          <TableCell className="text-right text-sm font-semibold">
+                            <SignedAmount amount={c.amount} income={c.direction === "in"} />
                           </TableCell>
                         </TableRow>
                       );
@@ -215,7 +258,7 @@ export function CorteDiarioTab() {
                 </Table>
               </div>
             ) : (
-              <div className="h-24 flex items-center justify-center text-muted-foreground text-sm">
+              <div className="flex h-24 items-center justify-center text-sm text-muted-foreground">
                 {meta.loaded ? "Sin movimientos del taller en este día." : "Cargando…"}
               </div>
             )}

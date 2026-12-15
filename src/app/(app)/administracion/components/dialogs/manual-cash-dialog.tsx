@@ -124,21 +124,17 @@ export function ManualCashDialog({ open, defaultType = "Entrada", onOpenChange }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-sm p-0 overflow-hidden">
-        {/* Colored header */}
-        <div className={cn(
-          "px-6 py-5 flex items-center gap-3",
-          isIncome ? "bg-emerald-600" : "bg-red-600"
-        )}>
-          <div className="p-2 bg-white/20 rounded-xl">
+        <div className="flex items-center gap-3 border-b px-6 py-5">
+          <div className={cn("rounded-md p-2", isIncome ? "bg-success-soft text-success" : "bg-destructive-soft text-destructive")}>
             {isIncome
-              ? <TrendingUp className="h-5 w-5 text-white" />
-              : <TrendingDown className="h-5 w-5 text-white" />}
+              ? <TrendingUp className="h-5 w-5" aria-hidden />
+              : <TrendingDown className="h-5 w-5" aria-hidden />}
           </div>
           <div>
-            <DialogTitle className="text-white font-black text-base">
-              {isIncome ? "Registrar Ingreso" : "Registrar Salida"}
+            <DialogTitle className="text-base font-bold">
+              {isIncome ? "Registrar ingreso" : "Registrar salida"}
             </DialogTitle>
-            <DialogDescription className="text-white/70 text-xs mt-0.5">
+            <DialogDescription className="mt-0.5 text-xs">
               Taller · Movimiento manual de caja
             </DialogDescription>
           </div>
@@ -159,11 +155,12 @@ export function ManualCashDialog({ open, defaultType = "Entrada", onOpenChange }
                       key={t}
                       type="button"
                       onClick={() => field.onChange(t)}
+                      aria-pressed={field.value === t}
                       className={cn(
-                        "py-2 rounded-lg text-sm font-bold border-2 transition-all",
-                        field.value === t && t === "Entrada" && "border-emerald-500 bg-emerald-50 text-emerald-700",
-                        field.value === t && t === "Salida"  && "border-red-500 bg-red-50 text-red-700",
-                        field.value !== t && "border-muted text-muted-foreground hover:border-foreground/20"
+                        "min-h-control rounded-md border-2 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        field.value === t && t === "Entrada" && "border-success bg-success-soft text-success",
+                        field.value === t && t === "Salida" && "border-destructive bg-destructive-soft text-destructive",
+                        field.value !== t && "border-border text-muted-foreground hover:border-border-strong"
                       )}
                     >
                       {t === "Entrada" ? "↑ Ingreso" : "↓ Salida"}
@@ -250,12 +247,8 @@ export function ManualCashDialog({ open, defaultType = "Entrada", onOpenChange }
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 Cancelar
               </Button>
-              <Button
-                type="submit"
-                disabled={isSaving}
-                className={cn(isIncome ? "bg-emerald-600 hover:bg-emerald-700" : "bg-red-600 hover:bg-red-700")}
-              >
-                {isSaving ? "Guardando…" : isIncome ? "Registrar Ingreso" : "Registrar Salida"}
+              <Button type="submit" disabled={isSaving}>
+                {isSaving ? "Guardando…" : isIncome ? "Registrar ingreso" : "Registrar salida"}
               </Button>
             </DialogFooter>
           </form>

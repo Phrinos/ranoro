@@ -10,6 +10,7 @@ import { formatCurrency, cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { Scissors, CheckCircle2 } from "lucide-react";
+import { NetAmount } from "@/components/finance/figures";
 import { formatDayKey } from "@/lib/date-mx";
 import type { CashDaySummary } from "@/lib/finance-reports";
 import { financeService, FinanceError } from "@/lib/services/finance.service";
@@ -69,7 +70,7 @@ export function DailyCutDialog({ open, onOpenChange, dayKey, preview, currentUse
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Scissors className="h-5 w-5 text-primary" /> Cerrar corte del día
+            <Scissors className="h-5 w-5" aria-hidden /> Cerrar corte del día
           </DialogTitle>
           <DialogDescription className="first-letter:uppercase">{formatDayKey(dayKey, "EEEE dd 'de' MMMM yyyy")}</DialogDescription>
         </DialogHeader>
@@ -77,25 +78,25 @@ export function DailyCutDialog({ open, onOpenChange, dayKey, preview, currentUse
         <div className="space-y-4">
           <div className="grid grid-cols-3 gap-2">
             {[
-              { label: "Ingresos", value: preview.income, color: "text-emerald-600" },
-              { label: "Egresos", value: preview.expenses, color: "text-red-600" },
-              { label: "Neto", value: preview.net, color: preview.net >= 0 ? "text-emerald-600" : "text-red-600" },
-            ].map(({ label, value, color }) => (
-              <div key={label} className="bg-muted/50 rounded-xl p-3 text-center border">
-                <p className={cn("text-lg font-black", color)}>{formatCurrency(value)}</p>
-                <p className="text-[11px] text-muted-foreground uppercase tracking-wide mt-0.5">{label}</p>
+              { label: "Ingresos", value: preview.income, tone: "text-success" },
+              { label: "Egresos", value: preview.expenses, tone: "text-destructive" },
+              { label: "Neto", value: preview.net, tone: preview.net < 0 ? "text-destructive" : "text-success" },
+            ].map(({ label, value, tone }) => (
+              <div key={label} className="rounded-md border bg-background p-3 text-center">
+                <p className="type-eyebrow">{label}</p>
+                <p className={cn("type-figure mt-1 text-lg", tone)}>{formatCurrency(value)}</p>
               </div>
             ))}
           </div>
 
-          <div className="space-y-1 text-sm border rounded-xl p-3">
-            <p className="font-semibold text-xs text-muted-foreground uppercase tracking-wide mb-2">Por método de pago</p>
+          <div className="rounded-md border p-3 text-sm">
+            <p className="type-eyebrow mb-2">Por método de pago</p>
             {(["cash", "card", "transfer"] as const).map((method) => {
               const b = preview[method];
               return (
-                <div key={method} className="flex justify-between items-center py-1 border-b last:border-0">
+                <div key={method} className="flex items-center justify-between border-b py-1.5 last:border-0">
                   <span className="text-muted-foreground">{METHOD_LABELS[method]}</span>
-                  <span className={cn("font-bold", b.net >= 0 ? "text-emerald-600" : "text-red-600")}>{formatCurrency(b.net)}</span>
+                  <NetAmount value={b.net} className="font-semibold" />
                 </div>
               );
             })}
@@ -120,7 +121,7 @@ export function DailyCutDialog({ open, onOpenChange, dayKey, preview, currentUse
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancelar</Button>
-          <Button onClick={handleSave} disabled={saving} className="bg-emerald-600 hover:bg-emerald-700 text-white">
+          <Button onClick={handleSave} disabled={saving}>
             <CheckCircle2 className="mr-2 h-4 w-4" />
             {saving ? "Guardando…" : "Cerrar corte"}
           </Button>

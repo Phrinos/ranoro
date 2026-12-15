@@ -4,10 +4,12 @@
 import React, { useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { AlertTriangle } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { AlertTriangle, HandCoins } from "lucide-react";
 import { formatCurrency, cn } from "@/lib/utils";
 import { monthOptions, mxMonthRange } from "@/lib/date-mx";
-import { summarizeMonth } from "@/lib/finance-reports";
+import { summarizeDepositCash, summarizeMonth } from "@/lib/finance-reports";
+import { StatCard, signTone } from "@/components/finance/figures";
 import { combineMeta, useFixedExpenses, useRangeDocs, useReportServices, useUsers } from "../hooks/use-finance-data";
 import { DataStatus } from "./data-status";
 
@@ -39,6 +41,7 @@ export function ResumenMensualTab() {
       ),
     [services.docs, sales.docs, purchases.docs, cash.docs, expenses, users, range],
   );
+  const deposits = useMemo(() => summarizeDepositCash(cash.docs), [cash.docs]);
 
   const lines: Line[] = [
     { label: "Ingresos por servicios (con IVA)", value: k.serviceRevenue, note: `${k.serviceCount} órdenes entregadas`, tone: "income" },
@@ -64,13 +67,13 @@ export function ResumenMensualTab() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between flex-wrap gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h3 className="text-lg font-bold">Resumen Financiero</h3>
+          <h2 className="text-xl font-semibold tracking-tight">Resumen del mes</h2>
           <p className="text-sm text-muted-foreground">Estado de resultados estimado del mes, sin IVA.</p>
         </div>
         <Select value={month} onValueChange={setMonth}>
-          <SelectTrigger className="w-[200px] bg-white border-slate-200" aria-label="Mes"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="w-[200px]" aria-label="Mes"><SelectValue /></SelectTrigger>
           <SelectContent>{options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
         </Select>
       </div>
@@ -78,71 +81,78 @@ export function ResumenMensualTab() {
       <DataStatus meta={meta} what="los datos del mes" />
 
       {k.payrollOverlap && (
-        <div role="status" className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <p>
-            Hay sueldos registrados en Personal y además nómina en Gastos Fijos o en salidas de caja («Pago de nómina»): la nómina
-            puede estar contándose dos veces.
-          </p>
-        </div>
+        <Alert variant="warning">
+          <AlertTriangle className="h-4 w-4" aria-hidden />
+          <AlertTitle>La nómina puede estar contándose dos veces</AlertTitle>
+          <AlertDescription>
+            Hay sueldos registrados en Personal y además nómina en Gastos Fijos o en salidas de caja («Pago de nómina»).
+          </AlertDescription>
+        </Alert>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {[
-          { label: "Ingresos sin IVA", value: k.revenueNet, color: "text-emerald-600", bg: "bg-emerald-50 border-emerald-200" },
-          { label: "Total egresos", value: k.totalExpenses, color: "text-red-600", bg: "bg-red-50 border-red-200" },
-          {
-            label: "Utilidad neta (sin IVA)",
-            value: k.netProfit,
-            color: k.netProfit >= 0 ? "text-emerald-600" : "text-red-600",
-            bg: k.netProfit >= 0 ? "bg-emerald-50 border-emerald-200" : "bg-red-50 border-red-200",
-          },
-        ].map(({ label, value, color, bg }) => (
-          <Card key={label} className={`border ${bg}`}>
-            <CardContent className="p-5">
-              <p className={`text-2xl font-black ${color}`}>{meta.loaded ? formatCurrency(value) : "—"}</p>
-              <p className="text-xs text-muted-foreground uppercase tracking-wide mt-0.5">{label}</p>
-              {label === "Utilidad neta (sin IVA)" && <p className="text-xs text-muted-foreground mt-1">Margen sobre ingresos sin IVA: {margin}%</p>}
-            </CardContent>
-          </Card>
-        ))}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <StatCard label="Ingresos sin IVA" tone="success" loading={!meta.loaded} value={formatCurrency(k.revenueNet)} caption="Total cobrado menos el IVA trasladado" />
+        <StatCard label="Total egresos" tone="destructive" loading={!meta.loaded} value={formatCurrency(k.totalExpenses)} caption="Compras, comisiones, nómina, gastos fijos y salidas" />
+        <StatCard
+          label="Utilidad neta · sin IVA"
+          tone={signTone(k.netProfit)}
+          loading={!meta.loaded}
+          value={formatCurrency(k.netProfit)}
+          caption={`Margen sobre ingresos sin IVA: ${margin}%`}
+        />
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Desglose</CardTitle>
+          <CardTitle className="text-lg">Desglose</CardTitle>
           <CardDescription>
             Cada peso cuenta una vez: los cobros de órdenes y ventas ya van en sus líneas; el IVA trasladado se resta antes de la utilidad.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="space-y-2">
+          <dl className="space-y-1">
             {lines.map(({ label, value, note, tone }) => (
-              <div key={label} className={cn("flex items-center justify-between gap-2 py-2 border-b last:border-0", tone === "total" && "bg-muted/30 px-2 rounded")}>
-                <div>
-                  <p className={cn("text-sm", tone === "total" ? "font-bold" : "font-medium")}>{label}</p>
-                  {note && <p className="text-[11px] text-muted-foreground">{note}</p>}
-                </div>
-                <p
+              <div key={label} className={cn("flex items-center justify-between gap-3 border-b py-2.5 last:border-0", tone === "total" && "rounded-md bg-muted px-3")}>
+                <dt>
+                  <span className={cn("block text-sm", tone === "total" ? "font-semibold" : "font-medium")}>{label}</span>
+                  {note && <span className="block text-xs text-muted-foreground">{note}</span>}
+                </dt>
+                <dd
                   className={cn(
-                    "font-bold text-sm tabular-nums",
-                    tone === "income" && "text-emerald-600",
-                    tone === "expense" && "text-red-600",
+                    "text-sm font-semibold tabular-nums",
+                    tone === "income" && "text-success",
+                    tone === "expense" && "text-destructive",
                     tone === "muted" && "text-muted-foreground",
                   )}
                 >
                   {value < 0 ? "-" : ""}
                   {formatCurrency(Math.abs(value))}
-                </p>
+                </dd>
               </div>
             ))}
-            <div className="flex items-center justify-between gap-2 pt-3 border-t-2 border-foreground/10">
-              <p className="font-black text-base">Utilidad neta del mes (sin IVA)</p>
-              <p className={cn("font-black text-xl tabular-nums", k.netProfit >= 0 ? "text-emerald-600" : "text-red-600")}>{formatCurrency(k.netProfit)}</p>
-            </div>
+          </dl>
+          <div className="mt-2 flex items-center justify-between gap-3 border-t-2 pt-3">
+            <p className="text-base font-semibold">Utilidad neta del mes (sin IVA)</p>
+            <p className={cn("type-figure text-xl", k.netProfit >= 0 ? "text-success" : "text-destructive")}>{formatCurrency(k.netProfit)}</p>
           </div>
         </CardContent>
       </Card>
+
+      {deposits.collectedCount + deposits.refundedCount > 0 && (
+        <Alert variant="info">
+          <HandCoins className="h-4 w-4" aria-hidden />
+          <AlertTitle>Anticipos del mes, aparte del resultado</AlertTitle>
+          <AlertDescription>
+            {deposits.collectedCount === 0
+              ? "No entraron anticipos"
+              : `Entraron ${formatCurrency(deposits.collected)} de ${deposits.collectedCount === 1 ? "1 anticipo" : `${deposits.collectedCount} anticipos`}`}
+            {deposits.refundedCount > 0
+              ? ` y se devolvieron ${formatCurrency(deposits.refunded)} (${deposits.refundedCount === 1 ? "1 devolución" : `${deposits.refundedCount} devoluciones`})`
+              : ""}
+            . No suman aquí: el anticipo cuenta como ingreso cuando la orden se entrega, o como anticipo retenido si se cancela con la pintura pedida.
+          </AlertDescription>
+        </Alert>
+      )}
     </div>
   );
 }

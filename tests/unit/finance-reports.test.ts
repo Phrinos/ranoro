@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { buildMovementRows, cutDrift, movementTotals, summarizeCashDay, summarizeMonth } from '@/lib/finance-reports';
+import {
+  buildMovementRows,
+  cashSourceLabel,
+  cutDrift,
+  isDepositCashTx,
+  isDepositRefundCashTx,
+  movementTotals,
+  summarizeCashDay,
+  summarizeDepositCash,
+  summarizeMonth,
+} from '@/lib/finance-reports';
 import { buildReversalData } from '@/lib/finance-reversal';
 import { mxDayKey, mxDayRange, mxMonthRange } from '@/lib/date-mx';
 
@@ -315,7 +325,9 @@ describe('anticipo: entra a caja el día que se cobra y la orden cuenta al entre
   it('el corte del día del anticipo lo cuenta (tarjeta) con su comisión; el del día de entrega, solo el saldo', () => {
     const depDay = summarizeCashDay(cajaOrden.filter((t) => mxDayKey(new Date(String(t.date))) === DEP_DAY));
     expect(depDay.card).toEqual({ income: 2000, expenses: 81.2, net: 1918.8 });
-    expect(depDay.bySource['Cobro de orden']).toEqual({ total: 2000, count: 1 });
+    // Corte 17: el anticipo se rotula aparte en el corte (mismo importe; antes salía como «Cobro de orden»).
+    expect(depDay.bySource['Anticipo de orden']).toEqual({ total: 2000, count: 1 });
+    expect(depDay.bySource['Cobro de orden']).toBeUndefined();
     const delivery = summarizeCashDay(cajaOrden.filter((t) => mxDayKey(new Date(String(t.date))) === DAY));
     expect(delivery.income).toBe(2000);
     expect(delivery.cash.income).toBe(2000);
@@ -382,5 +394,53 @@ describe('anticipo retenido (D31): ingreso del día de la cancelación, sin IVA 
   it('una orden no cancelada con retainedDeposit no cuenta (solo Cancelado)', () => {
     const rara = { ...retenida, status: 'Autorizado' };
     expect(summarizeMonth({ ...input, services: [rara] }, monthRange).retainedDeposits).toBe(0);
+  });
+});
+
+// ── Corte 17: el anticipo y su devolución se rotulan en caja sin cambiar ninguna cifra ─────────────────────────
+describe('rótulo del anticipo en caja (D30–D31)', () => {
+  const depAt = `${DAY}T10:00:00-06:00`;
+  const anticipo = { id: 'emu-cr-x__deposit', date: depAt, type: 'Entrada', amount: 1000, origin: 'service', relatedType: 'Servicio', relatedId: 'emu-cr-x', paymentMethod: 'Efectivo', concept: 'Anticipo de la orden #EMU-0110' };
+  const comision = { id: 'emu-cr-y__deposit_fee', date: depAt, type: 'Salida', amount: 40.6, origin: 'card_fee', relatedType: 'Servicio', relatedId: 'emu-cr-y', paymentMethod: 'Tarjeta', concept: 'Comisión Terminal (Tarjeta) - Anticipo orden #EMU-0111' };
+  const devolucion = { ...buildReversalData(anticipo, { reason: 'Se retiró antes de pedir la pintura', actor: { id: 'a', name: 'A' }, date: `${DAY}T12:00:00-06:00` }), id: 'emu-cr-x__deposit__rev' };
+  const devolucionComision = { ...buildReversalData(comision, { reason: 'x', actor: { id: 'a', name: 'A' } }), id: 'emu-cr-y__deposit_fee__rev' };
+  const saldo = { id: 'emu-cr-x__pay_0', date: depAt, type: 'Entrada', amount: 1000, origin: 'service', relatedType: 'Servicio', relatedId: 'emu-cr-x', paymentMethod: 'Efectivo', concept: 'Pago de servicio #EMU-0110' };
+
+  it('distingue el cobro del anticipo, su devolución, su comisión y el cobro del saldo', () => {
+    expect(isDepositCashTx(anticipo)).toBe(true);
+    expect(isDepositRefundCashTx(anticipo)).toBe(false);
+    expect(isDepositCashTx(devolucion)).toBe(false);
+    expect(isDepositRefundCashTx(devolucion)).toBe(true);
+    expect(isDepositCashTx(comision)).toBe(false);
+    expect(isDepositRefundCashTx(devolucionComision)).toBe(false);
+    expect(isDepositCashTx(saldo)).toBe(false);
+    expect(cashSourceLabel(anticipo)).toBe('Anticipo de orden');
+    expect(cashSourceLabel(devolucion)).toBe('Devolución de anticipo');
+    expect(cashSourceLabel(comision)).toBe('Comisión de terminal');
+    expect(cashSourceLabel(devolucionComision)).toBe('Reversa');
+    expect(cashSourceLabel(saldo)).toBe('Cobro de orden');
+  });
+
+  it('un movimiento manual con un id parecido no se rotula como anticipo (solo los de origen orden)', () => {
+    const manual = { id: 'm1__deposit', date: depAt, type: 'Entrada', amount: 50, origin: 'manual', concept: 'Depósito' };
+    expect(cashSourceLabel(manual)).toBe('Entrada manual');
+    expect(summarizeDepositCash([manual]).collectedCount).toBe(0);
+  });
+
+  it('el corte del día no cambia sus totales: solo separa el anticipo y su devolución por rótulo', () => {
+    const txs = [anticipo, comision, devolucion, devolucionComision, saldo];
+    const s = summarizeCashDay(txs);
+    expect(s.income).toBe(1000 + 1000 + 40.6);
+    expect(s.expenses).toBe(40.6 + 1000);
+    expect(s.bySource['Anticipo de orden']).toEqual({ total: 1000, count: 1 });
+    expect(s.bySource['Devolución de anticipo']).toEqual({ total: -1000, count: 1 });
+    expect(s.bySource['Cobro de orden']).toEqual({ total: 1000, count: 1 });
+  });
+
+  it('resume lo cobrado y lo devuelto de anticipos', () => {
+    expect(summarizeDepositCash([anticipo, comision, devolucion, devolucionComision, saldo])).toEqual({
+      collected: 1000, collectedCount: 1, refunded: 1000, refundedCount: 1,
+    });
+    expect(summarizeDepositCash([])).toEqual({ collected: 0, collectedCount: 0, refunded: 0, refundedCount: 0 });
   });
 });

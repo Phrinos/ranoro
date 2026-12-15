@@ -81,28 +81,28 @@ function ExpenseDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-sm p-0 overflow-hidden">
-        <div className="bg-red-700 text-white px-6 py-4">
-          <DialogTitle className="text-base font-bold text-white">{expense ? "Editar" : "Nuevo"} Gasto Fijo</DialogTitle>
-          <DialogDescription className="text-red-200 text-xs mt-0.5">Gastos recurrentes del taller.</DialogDescription>
+        <div className="border-b px-6 py-4">
+          <DialogTitle className="text-base font-bold">{expense ? "Editar gasto fijo" : "Nuevo gasto fijo"}</DialogTitle>
+          <DialogDescription className="mt-0.5 text-xs">Gastos recurrentes del taller.</DialogDescription>
         </div>
         <div className="p-6">
           <Form {...form}>
             <form onSubmit={form.handleSubmit(submit)} className="space-y-4">
               <FormField control={form.control} name="name" render={({ field }) => (
                 <FormItem><FormLabel>Nombre *</FormLabel>
-                  <FormControl><Input placeholder="Ej: Renta, Internet…" className="bg-white" {...field} /></FormControl>
+                  <FormControl><Input placeholder="Ej: Renta, Internet…" {...field} /></FormControl>
                   <FormMessage /></FormItem>
               )} />
               <div className="grid grid-cols-2 gap-3">
                 <FormField control={form.control} name="amount" render={({ field }) => (
                   <FormItem><FormLabel>Monto *</FormLabel>
-                    <FormControl><Input type="number" min="0" step="0.01" className="bg-white" {...field} /></FormControl>
+                    <FormControl><Input type="number" min="0" step="0.01" {...field} /></FormControl>
                     <FormMessage /></FormItem>
                 )} />
                 <FormField control={form.control} name="frequency" render={({ field }) => (
                   <FormItem><FormLabel>Frecuencia</FormLabel>
                     <Select onValueChange={field.onChange} value={field.value}>
-                      <FormControl><SelectTrigger className="bg-white"><SelectValue /></SelectTrigger></FormControl>
+                      <FormControl><SelectTrigger><SelectValue /></SelectTrigger></FormControl>
                       <SelectContent>
                         {Object.entries(FREQ_LABELS).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
                       </SelectContent>
@@ -112,24 +112,24 @@ function ExpenseDialog({
               <FormField control={form.control} name="category" render={({ field }) => (
                 <FormItem><FormLabel>Categoría *</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
-                    <FormControl><SelectTrigger className="bg-white"><SelectValue placeholder="Selecciona…" /></SelectTrigger></FormControl>
+                    <FormControl><SelectTrigger><SelectValue placeholder="Selecciona…" /></SelectTrigger></FormControl>
                     <SelectContent>{CATEGORIES.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
                   </Select><FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="notes" render={({ field }) => (
                 <FormItem><FormLabel>Notas / Detalles</FormLabel>
-                  <FormControl><Textarea className="resize-none h-16 bg-white" placeholder="Información adicional…" {...field} /></FormControl>
+                  <FormControl><Textarea className="h-16 resize-none" placeholder="Información adicional…" {...field} /></FormControl>
                   <FormMessage /></FormItem>
               )} />
               <FormField control={form.control} name="isActive" render={({ field }) => (
-                <div className="flex items-center gap-3 p-3 rounded-xl border bg-muted/30">
+                <div className="flex items-center gap-3 rounded-md border bg-muted p-3">
                   <Label htmlFor="expense-active">Activo en resumen mensual</Label>
                   <Switch id="expense-active" checked={field.value} onCheckedChange={field.onChange} />
                 </div>
               )} />
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-                <Button type="submit" className="bg-red-700 hover:bg-red-800 text-white" disabled={form.formState.isSubmitting}>
+                <Button type="submit" disabled={form.formState.isSubmitting}>
                   {form.formState.isSubmitting ? "Guardando…" : expense ? "Actualizar" : "Crear"}
                 </Button>
               </DialogFooter>
@@ -193,15 +193,15 @@ export function GastosFijosTab() {
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
-            <h3 className="text-lg font-bold">Gastos Fijos</h3>
+            <h2 className="text-xl font-semibold tracking-tight">Gastos fijos</h2>
             <p className="text-sm text-muted-foreground">
-              Total mensual estimado: <span className="font-bold text-foreground">{formatCurrency(totalMensual)}</span>
+              Total mensual estimado: <span className="font-semibold tabular-nums text-foreground">{formatCurrency(totalMensual)}</span>
             </p>
             {!canEdit && <p className="text-xs text-muted-foreground mt-0.5">Solo el Superadministrador puede cambiar los gastos fijos.</p>}
           </div>
           {canEdit && (
             <Button onClick={() => { setEditExpense(null); setDialogOpen(true); }}>
-              <PlusCircle className="mr-2 h-4 w-4" /> Nuevo Gasto
+              <PlusCircle className="mr-2 h-4 w-4" aria-hidden /> Nuevo gasto
             </Button>
           )}
         </div>
@@ -210,13 +210,13 @@ export function GastosFijosTab() {
 
         <Card className="overflow-hidden">
           <Table>
-            <TableHeader className="bg-muted/50">
+            <TableHeader>
               <TableRow>
                 <TableHead className="text-xs w-[200px]">Nombre</TableHead>
                 <TableHead className="text-xs">Categoría</TableHead>
                 <TableHead className="text-xs">Frecuencia</TableHead>
                 <TableHead className="text-xs text-right">Monto</TableHead>
-                <TableHead className="text-xs text-right">Equiv. Mensual</TableHead>
+                <TableHead className="text-xs text-right">Equiv. mensual</TableHead>
                 <TableHead className="text-xs">Notas</TableHead>
                 <TableHead className="text-xs text-center">Estado</TableHead>
                 {canEdit && <TableHead className="text-xs"><span className="sr-only">Acciones</span></TableHead>}
@@ -224,16 +224,16 @@ export function GastosFijosTab() {
             </TableHeader>
             <TableBody>
               {expenses.length > 0 ? expenses.map((e) => (
-                <TableRow key={e.id} className={cn("transition-all", !e.isActive && "opacity-50")}>
+                <TableRow key={e.id} className={cn(!e.isActive && "text-muted-foreground")}>
                   <TableCell><p className="font-semibold text-sm">{e.name}</p></TableCell>
-                  <TableCell><Badge variant="outline" className="text-[10px] bg-muted/30">{e.category}</Badge></TableCell>
+                  <TableCell><Badge variant="lightGray" className="px-2 text-[11px]">{e.category}</Badge></TableCell>
                   <TableCell className="text-sm text-muted-foreground">{FREQ_LABELS[e.frequency]}</TableCell>
-                  <TableCell className="text-right font-bold text-sm text-primary">{formatCurrency(e.amount)}</TableCell>
+                  <TableCell className="text-right text-sm font-semibold tabular-nums">{formatCurrency(e.amount)}</TableCell>
                   <TableCell className="text-right text-sm text-muted-foreground">
                     {e.frequency !== "mensual" ? <span className="font-semibold">≈ {formatCurrency(monthlyEquivalent({ ...e, isActive: true }))}</span> : <span>&mdash;</span>}
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground max-w-[160px] truncate" title={e.notes}>
-                    {e.notes || <span className="text-muted-foreground/50">—</span>}
+                    {e.notes || <span className="text-subtle-foreground">—</span>}
                   </TableCell>
                   <TableCell className="text-center">
                     <div className="flex items-center justify-center gap-2">
@@ -244,7 +244,7 @@ export function GastosFijosTab() {
                         id={`switch-${e.id}`}
                         aria-label={e.isActive ? `Desactivar ${e.name}` : `Activar ${e.name}`}
                       />
-                      <span className={cn("text-[10px] font-semibold", e.isActive ? "text-emerald-600" : "text-muted-foreground")}>
+                      <span className={cn("text-[11px] font-semibold", e.isActive ? "text-success" : "text-muted-foreground")}>
                         {e.isActive ? "Activo" : "Inactivo"}
                       </span>
                     </div>
@@ -283,14 +283,14 @@ export function GastosFijosTab() {
       <AlertDialog open={!!deleteTarget} onOpenChange={(v) => !v && setDeleteTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Eliminar Gasto Fijo</AlertDialogTitle>
+            <AlertDialogTitle>Eliminar gasto fijo</AlertDialogTitle>
             <AlertDialogDescription>
               ¿Eliminar &quot;{deleteTarget?.name}&quot;? Deja de contar en el resumen; queda registro en la bitácora.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction className="bg-destructive hover:bg-destructive/90" onClick={() => deleteTarget && handleDelete(deleteTarget)}>
+            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => deleteTarget && handleDelete(deleteTarget)}>
               Eliminar
             </AlertDialogAction>
           </AlertDialogFooter>
