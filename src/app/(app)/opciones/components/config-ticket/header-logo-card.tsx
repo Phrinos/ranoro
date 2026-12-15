@@ -5,23 +5,17 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { FormField, FormItem, FormControl } from '@/components/ui/form';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
-import { Upload, Loader2 } from 'lucide-react';
+import { TICKET_LAYOUT_LIMITS } from '@/lib/workshop/config';
+
+const [MIN_LOGO_WIDTH, MAX_LOGO_WIDTH] = TICKET_LAYOUT_LIMITS.logoWidth;
+const [MIN_BLANK_LINES, MAX_BLANK_LINES] = TICKET_LAYOUT_LIMITS.blankLinesTop;
 
 interface HeaderLogoCardProps {
-  fileInputRef: React.RefObject<HTMLInputElement | null>;
-  isUploading: boolean;
-  handleImageUpload: (event: React.ChangeEvent<HTMLInputElement>) => void;
   defaultLogoWidth: number;
 }
 
-export const HeaderLogoCard: React.FC<HeaderLogoCardProps> = ({
-  fileInputRef,
-  isUploading,
-  handleImageUpload,
-  defaultLogoWidth,
-}) => {
+export const HeaderLogoCard: React.FC<HeaderLogoCardProps> = ({ defaultLogoWidth }) => {
   const { control } = useFormContext();
 
   return (
@@ -37,36 +31,12 @@ export const HeaderLogoCard: React.FC<HeaderLogoCardProps> = ({
             <FormItem>
               <Label className="mb-2 block">Líneas en Blanco (Arriba)</Label>
               <FormControl>
-                <Input type="number" min={0} max={10} {...field} value={field.value ?? 0} />
+                <Input type="number" min={MIN_BLANK_LINES} max={MAX_BLANK_LINES} {...field} value={field.value ?? 0} />
               </FormControl>
             </FormItem>
           )}
         />
-        <div className="space-y-2">
-          <Label>Subir Logo</Label>
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={isUploading}
-          >
-            {isUploading ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <Upload className="mr-2 h-4 w-4" />
-            )}
-            {isUploading ? 'Subiendo...' : 'Seleccionar Imagen'}
-          </Button>
-          <input
-            type="file"
-            ref={fileInputRef as any}
-            className="hidden"
-            accept="image/png, image/jpeg, image/webp"
-            onChange={handleImageUpload}
-          />
-          <p className="text-[0.8rem] text-muted-foreground">El logo se guarda y actualiza en la vista previa.</p>
-        </div>
+        <p className="text-[0.8rem] text-muted-foreground">El logo del ticket es el del taller: se cambia en Opciones › Mi Taller.</p>
         <FormField
           control={control}
           name="logoWidth"
@@ -75,10 +45,10 @@ export const HeaderLogoCard: React.FC<HeaderLogoCardProps> = ({
               <Label className="mb-2 block">Ancho del Logo: {field.value ?? defaultLogoWidth}px</Label>
               <FormControl>
                 <Slider
-                  value={[field.value ?? defaultLogoWidth ?? 120]}
+                  value={[field.value ?? defaultLogoWidth]}
                   onValueChange={(value) => field.onChange(value[0])}
-                  min={40}
-                  max={250}
+                  min={MIN_LOGO_WIDTH}
+                  max={MAX_LOGO_WIDTH}
                   step={5}
                 />
               </FormControl>

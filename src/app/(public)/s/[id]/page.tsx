@@ -236,7 +236,6 @@ export default function PublicServicePage() {
   const [isScheduling, setIsScheduling] = useState(false);
   const [isConfirming, setIsConfirming] = useState(false);
   const [isTicketDialogOpen, setIsTicketDialogOpen] = useState(false);
-  const [workshopInfo, setWorkshopInfo] = useState<any | null>(null);
 
   // Carga puntual (getDoc) en lugar de un listener realtime: una página pública
   // anónima no debe mantener un websocket Firestore por visitante. Se re-carga
@@ -260,13 +259,6 @@ export default function PublicServicePage() {
   }, [publicId]);
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem("workshopTicketInfo");
-      if (stored) setWorkshopInfo(JSON.parse(stored));
-    } catch (e) {
-      console.error("Could not parse workshop info from storage", e);
-    }
-
     if (!publicId) {
       setError("Enlace inválido.");
       setService(null);
@@ -437,7 +429,6 @@ export default function PublicServicePage() {
         onOpenChange={setIsTicketDialogOpen}
         service={service as any}
         vehicle={vehicle as any}
-        workshopInfo={workshopInfo}
         isPublicView={true}
       />
     </>

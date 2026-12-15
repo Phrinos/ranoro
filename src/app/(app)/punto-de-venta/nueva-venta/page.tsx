@@ -12,7 +12,7 @@ import { RequirePermission } from "@/components/auth/RequirePermission";
  */
 
 import React, {
-  useState, useEffect, useCallback, useRef, useMemo,
+  useState, useCallback, useRef, useMemo,
 } from "react";
 import { FormProvider, type Resolver } from "react-hook-form";
 import { useForm } from "react-hook-form";
@@ -35,6 +35,7 @@ import { Button } from "@/components/ui/button";
 import { Loader2, Copy, Share2, ArrowLeft } from "lucide-react";
 import { UnifiedPreviewDialog } from "@/components/shared/unified-preview-dialog";
 import { TicketContent } from "@/app/(app)/ticket/components";
+import { waShareUrl } from "@/lib/constants/business";
 import {
   Tooltip, TooltipProvider, TooltipContent, TooltipTrigger,
 } from "@/components/ui/tooltip";
@@ -151,7 +152,6 @@ function NuevaVentaPageInner() {
   const { items, categories, suppliers, isLoading } = usePosData();
   const ticketRef = useRef<HTMLDivElement>(null);
 
-  const [workshopInfo, setWorkshopInfo] = useState<any>(null);
   const [saleForTicket, setSaleForTicket] = useState<SaleReceipt | null>(null);
   const [ticketOpen, setTicketOpen] = useState(false);
   const [addItemOpen, setAddItemOpen] = useState(false);
@@ -171,13 +171,6 @@ function NuevaVentaPageInner() {
   });
 
   const { watch, setValue, getValues } = methods;
-
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem("workshopTicketInfo");
-      if (stored) setWorkshopInfo(JSON.parse(stored));
-    } catch { /* ignore */ }
-  }, []);
 
   // Convert PosInventoryItem to shape expected by saleService (matches old InventoryItem)
   const inventoryItemsForService = useMemo(() => items.map((it) => ({
@@ -295,7 +288,7 @@ function NuevaVentaPageInner() {
         await (navigator as any).share({ files: [file], title: "Ticket de Venta" });
       } else {
         const msg = `Folio: ${saleForTicket.id}\nTotal: ${formatCurrency(saleForTicket.totalAmount)}\n¡Gracias!`;
-        window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank");
+        window.open(waShareUrl(msg), "_blank");
       }
     } catch (e) {
       if (!String(e).includes("AbortError")) toast({ title: "Error al compartir", variant: "destructive" });
@@ -379,7 +372,7 @@ function NuevaVentaPageInner() {
             </div>
           }
         >
-          <TicketContent ref={ticketRef} sale={saleForTicket} previewWorkshopInfo={workshopInfo || undefined} />
+          <TicketContent ref={ticketRef} sale={saleForTicket} />
         </UnifiedPreviewDialog>
       )}
 

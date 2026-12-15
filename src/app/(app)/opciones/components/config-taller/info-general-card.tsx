@@ -1,12 +1,12 @@
 import React from 'react';
 import { useFormContext } from 'react-hook-form';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/components/ui/form';
+import { FormField, FormItem, FormLabel, FormControl, FormMessage, FormDescription } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Building2, UploadCloud, Loader2, MapPin, Phone } from 'lucide-react';
+import { Building2, UploadCloud, Loader2, MapPin, Phone, Mail, MessageCircle } from 'lucide-react';
 import Image from 'next/image';
-import { capitalizeWords } from '@/lib/utils';
+import type { WorkshopProfileFormValues } from '@/lib/workshop/forms';
 
 interface InfoGeneralCardProps {
   watchedLogoUrl: string;
@@ -15,14 +15,59 @@ interface InfoGeneralCardProps {
   onFileChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
 }
 
+type TextFieldName = Exclude<keyof WorkshopProfileFormValues, 'features'>;
+
+const labelClass = 'text-xs uppercase tracking-wider text-muted-foreground font-bold';
+
+function ProfileTextField({
+  name,
+  label,
+  placeholder,
+  icon: IconComponent,
+  type = 'text',
+  description,
+}: {
+  name: TextFieldName;
+  label: string;
+  placeholder?: string;
+  icon?: React.ComponentType<{ className?: string }>;
+  type?: 'text' | 'tel' | 'email' | 'url';
+  description?: string;
+}) {
+  const { control } = useFormContext<WorkshopProfileFormValues>();
+  return (
+    <FormField
+      control={control}
+      name={name}
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel className={labelClass}>{label}</FormLabel>
+          <FormControl>
+            <div className="relative">
+              {IconComponent && <IconComponent className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground/60" />}
+              <Input
+                type={type}
+                className={IconComponent ? 'pl-9 h-10' : 'h-10'}
+                placeholder={placeholder}
+                {...field}
+                value={field.value ?? ''}
+              />
+            </div>
+          </FormControl>
+          {description && <FormDescription className="text-[11px]">{description}</FormDescription>}
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+}
+
 export const InfoGeneralCard: React.FC<InfoGeneralCardProps> = ({
   watchedLogoUrl,
   fileInputRef,
   isUploading,
   onFileChange,
 }) => {
-  const { control } = useFormContext();
-
   return (
     <Card className="overflow-hidden border-border/50 shadow-xs transition-all hover:shadow-md">
       <CardHeader className="bg-linear-to-r from-muted/50 to-muted/10 border-b border-border/50 pb-6">
@@ -30,11 +75,12 @@ export const InfoGeneralCard: React.FC<InfoGeneralCardProps> = ({
           <Building2 className="h-5 w-5 text-primary" />
           Perfil del Taller
         </CardTitle>
-        <CardDescription>Esta información será visible en los tickets y cotizaciones que imprimas.</CardDescription>
+        <CardDescription>
+          Datos públicos: salen en los tickets, en la hoja de servicio y en el portal del cliente. Lo que dejes vacío no se muestra.
+        </CardDescription>
       </CardHeader>
-      
+
       <CardContent className="space-y-6 pt-6">
-        {/* LOGO SECTION */}
         <div className="flex flex-col sm:flex-row gap-6 items-center sm:items-start p-4 rounded-xl border border-dashed border-border/60 bg-muted/20">
           <div className="w-32 h-32 shrink-0 bg-white dark:bg-black rounded-2xl flex items-center justify-center border shadow-xs relative overflow-hidden group">
             {watchedLogoUrl ? (
@@ -46,7 +92,7 @@ export const InfoGeneralCard: React.FC<InfoGeneralCardProps> = ({
               </div>
             )}
           </div>
-          
+
           <div className="flex-1 w-full text-center sm:text-left pt-2">
             <h3 className="font-semibold text-base mb-1">Identidad Visual</h3>
             <p className="text-xs text-muted-foreground mb-4">
@@ -77,75 +123,41 @@ export const InfoGeneralCard: React.FC<InfoGeneralCardProps> = ({
           </div>
         </div>
 
-        {/* INPUTS SECTION */}
         <div className="space-y-4 pt-2">
-          <FormField
-            control={control}
-            name="name"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel className="text-xs uppercase tracking-wider text-muted-foreground font-bold">Razón Social o Nombre</FormLabel>
-                <FormControl>
-                  <div className="relative">
-                    <Building2 className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground/60" />
-                    <Input className="pl-9 h-10" placeholder="Automotriz XYZ" {...field} onChange={(e) => field.onChange(capitalizeWords(e.target.value))} />
-                  </div>
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <FormField
-              control={control}
-              name="phone"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel className="text-xs uppercase tracking-wider text-muted-foreground font-bold">Teléfono Principal</FormLabel>
-                  <FormControl>
-                    <div className="relative">
-                      <Phone className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground/60" />
-                      <Input className="pl-9 h-10" placeholder="(555) 000-0000" {...field} />
-                    </div>
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+          <ProfileTextField name="name" label="Nombre del taller" placeholder="Ranoro" icon={Building2} />
 
-            <FormField
-              control={control}
-              name="addressLine1"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel className="text-xs uppercase tracking-wider text-muted-foreground font-bold">Dirección</FormLabel>
-                  <FormControl>
-                    <div className="relative">
-                      <MapPin className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground/60" />
-                      <Input className="pl-9 h-10" placeholder="Calle, Num, Col." {...field} />
-                    </div>
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <ProfileTextField name="phone" label="Teléfono" type="tel" placeholder="618 123 4567" icon={Phone} />
+            <ProfileTextField
+              name="whatsapp"
+              label="WhatsApp"
+              type="tel"
+              placeholder="618 123 4567"
+              icon={MessageCircle}
+              description="El botón de WhatsApp aparece solo si capturas este número."
             />
           </div>
 
-          <FormField
-            control={control}
+          <ProfileTextField name="email" label="Correo de contacto" type="email" placeholder="contacto@ejemplo.mx" icon={Mail} />
+
+          <ProfileTextField name="addressLine1" label="Calle y número" placeholder="Calle 123" icon={MapPin} />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <ProfileTextField name="addressLine2" label="Colonia y C.P." placeholder="Col. Centro, C.P. 34000" />
+            <ProfileTextField name="cityState" label="Ciudad y estado" placeholder="Durango, Dgo." />
+          </div>
+
+          <ProfileTextField
             name="googleMapsUrl"
-            render={({ field }) => (
-              <FormItem className="pt-2">
-                <FormLabel className="text-xs uppercase tracking-wider text-muted-foreground font-bold">URL de Google Maps</FormLabel>
-                <FormControl>
-                  <Input type="url" className="h-10 text-primary" placeholder="https://maps.app.goo.gl/..." {...field} value={field.value ?? ''} />
-                </FormControl>
-                <p className="text-[11px] text-muted-foreground mt-1">Si proporcionas este enlace, los tickets digitales tendrán un botón hacia tu ubicación.</p>
-                <FormMessage />
-              </FormItem>
-            )}
+            label="URL de Google Maps"
+            type="url"
+            placeholder="https://maps.app.goo.gl/..."
+            description="Si la dejas vacía, el botón de ubicación busca la dirección de arriba en Google Maps."
           />
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <ProfileTextField name="facebookUrl" label="Facebook" type="url" placeholder="https://www.facebook.com/..." />
+            <ProfileTextField name="instagramUrl" label="Instagram" type="url" placeholder="https://www.instagram.com/..." />
+          </div>
         </div>
       </CardContent>
     </Card>

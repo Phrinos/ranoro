@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Car, User as UserIcon, MessageSquare, Edit, ChevronDown } from "lucide-react";
 import type { Vehicle, ServiceRecord } from "@/types";
 import { VehicleSelectorDialog } from "../dialogs/vehicle-selector-dialog";
+import { toWaMe } from "@/lib/constants/business";
 
 interface VehicleInfoCardProps {
   vehicles: Vehicle[];
@@ -56,10 +57,7 @@ export function VehicleInfoCard({
     setDialogOpen(false);
   };
 
-  const waUrl = selectedVehicle
-    ? selectedVehicle.chatMetaLink ||
-      `https://wa.me/52${(selectedVehicle.ownerPhone ?? "").replace(/\D/g, "")}`
-    : "#";
+  const waUrl = toWaMe(selectedVehicle?.ownerPhone);
 
   return (
     <>
@@ -116,18 +114,20 @@ export function VehicleInfoCard({
                 <span className="text-sm text-muted-foreground shrink-0">
                   {selectedVehicle.ownerPhone}
                 </span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-7 shrink-0 text-green-600 border-green-600/30 hover:bg-green-50"
-                  asChild
-                  title="Enviar por WhatsApp"
-                >
-                  <a href={waUrl} target="_blank" rel="noopener noreferrer">
-                    <MessageSquare className="h-3.5 w-3.5 mr-1.5" />
-                    Enviar WA
-                  </a>
-                </Button>
+                {waUrl && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 shrink-0 text-green-600 border-green-600/30 hover:bg-green-50"
+                    asChild
+                    title="Enviar por WhatsApp"
+                  >
+                    <a href={waUrl} target="_blank" rel="noopener noreferrer">
+                      <MessageSquare className="h-3.5 w-3.5 mr-1.5" />
+                      Enviar WA
+                    </a>
+                  </Button>
+                )}
               </>
             )}
           </div>

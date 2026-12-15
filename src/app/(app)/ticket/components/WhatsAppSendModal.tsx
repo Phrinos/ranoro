@@ -16,33 +16,33 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Icon } from "@iconify/react";
 import { Phone, Send, User } from "lucide-react";
+import { formatPhoneDisplay, normalizePhone, toWaMe } from "@/lib/constants/business";
 
-// ─── Helpers ────────────────────────────────────────────────────────────────
+// ─── Mensaje ────────────────────────────────────────────────────────────────
 
-function normalizePhone(raw?: string | number | null): string | null {
-  if (!raw) return null;
-  const digits = String(raw).replace(/\D/g, "");
-  if (digits.length === 0) return null;
-  if (digits.length >= 12) return digits;
-  if (digits.length === 10) return `52${digits}`;
-  if (digits.length === 11 && digits.startsWith("1")) return `52${digits}`;
-  return digits;
+interface TicketMessageInput {
+  clientName: string;
+  vehicleName: string;
+  publicUrl: string;
+  stageLabel?: string | null;
+  promisedDateLabel?: string | null;
 }
 
-function formatPhoneDisplay(raw?: string | number | null): string {
-  if (!raw) return "";
-  const d = String(raw).replace(/\D/g, "");
-  const last10 = d.slice(-10);
-  if (last10.length === 10) {
-    return `(${last10.slice(0, 3)}) ${last10.slice(3, 6)}-${last10.slice(6)}`;
-  }
-  return String(raw);
-}
-
-function buildWhatsAppUrl(phone: string, message: string): string {
-  const normalized = normalizePhone(phone);
-  if (!normalized) return "";
-  return `https://api.whatsapp.com/send?phone=${normalized}&text=${encodeURIComponent(message)}`;
+function buildTicketMessage({ clientName, vehicleName, publicUrl, stageLabel, promisedDateLabel }: TicketMessageInput): string {
+  return [
+    `Hola ${clientName} 👋`,
+    ``,
+    `Aquí te envío el ticket de tu servicio para tu *${vehicleName}*.`,
+    `(La imagen del ticket está copiada, pégala en este chat)`,
+    stageLabel ? `Tu vehículo está en la etapa: *${stageLabel}*.` : null,
+    promisedDateLabel ? `Fecha compromiso de entrega: *${promisedDateLabel}*.` : null,
+    ``,
+    publicUrl ? `También puedes ver todos los detalles aquí:\n${publicUrl}` : null,
+    ``,
+    `¡Gracias por tu preferencia! 🚗`,
+  ]
+    .filter((line): line is string => line !== null)
+    .join("\n");
 }
 
 // ─── Props ───────────────────────────────────────────────────────────────────
@@ -55,6 +55,9 @@ export interface WhatsAppSendModalProps {
   clientName?: string;
   vehicleName?: string;
   publicUrl?: string;
+  /** Etapa de carrocería y fecha compromiso ya formateadas; se omiten si no hay. */
+  stageLabel?: string | null;
+  promisedDateLabel?: string | null;
   /** Called before opening WhatsApp so the parent can copy the ticket image */
   onBeforeSend?: () => Promise<void>;
 }
@@ -68,6 +71,8 @@ export function WhatsAppSendModal({
   clientName = "Cliente",
   vehicleName = "su vehículo",
   publicUrl = "",
+  stageLabel,
+  promisedDateLabel,
   onBeforeSend,
 }: WhatsAppSendModalProps) {
   const [manualPhone, setManualPhone] = useState("");
@@ -76,34 +81,19 @@ export function WhatsAppSendModal({
   const clientPhoneNormalized = normalizePhone(clientPhone);
 
   const buildMessage = useCallback(
-    () =>
-      [
-        `Hola ${clientName} 👋`,
-        ``,
-        `Aquí te envío el ticket de tu servicio para tu *${vehicleName}*.`,
-        `(La imagen del ticket está copiada, pégala en este chat)`,
-        ``,
-        publicUrl ? `También puedes ver todos los detalles aquí:\n${publicUrl}` : "",
-        ``,
-        `¡Gracias por tu preferencia! 🚗`,
-      ]
-        .filter((l) => l !== undefined)
-        .join("\n"),
-    [clientName, vehicleName, publicUrl]
+    () => buildTicketMessage({ clientName, vehicleName, publicUrl, stageLabel, promisedDateLabel }),
+    [clientName, vehicleName, publicUrl, stageLabel, promisedDateLabel]
   );
 
   const handleSend = useCallback(
     async (phoneToSend: string) => {
-      const normalized = normalizePhone(phoneToSend);
-      if (!normalized) return;
+      const url = toWaMe(phoneToSend, buildMessage());
+      if (!url) return;
 
       setIsSending(true);
       try {
         if (onBeforeSend) await onBeforeSend();
-        const url = buildWhatsAppUrl(phoneToSend, buildMessage());
-        if (url) {
-          setTimeout(() => window.open(url, "_blank", "noopener,noreferrer"), 300);
-        }
+        setTimeout(() => window.open(url, "_blank", "noopener,noreferrer"), 300);
         onOpenChange(false);
       } finally {
         setIsSending(false);

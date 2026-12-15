@@ -9,19 +9,18 @@ import React, { useMemo } from 'react';
 import { cn, formatCurrency, formatNumber, normalizeDataUrl } from "@/lib/utils";
 import { parseDate } from '@/lib/forms';
 import Image from 'next/image';
-import type { TicketSettings } from '@/lib/constants/app';
-import { defaultTicketSettings } from '@/lib/constants/app';
+import { IVA_RATE } from '@/lib/money';
+import { toTicketSettings, type TicketSettings } from '@/lib/workshop/config';
+import { useWorkshopConfig } from '@/lib/workshop/use-workshop-config';
 
 export interface TicketContentProps {
   sale?: SaleReceipt;
   service?: ServiceRecord;
   vehicle?: Vehicle;
   technician?: User;
-  /** Pass workshop branding overrides (logo, name, footer, etc.) */
+  /** Sustituye la configuración guardada (vista previa de Opciones › Ticket). */
   previewWorkshopInfo?: Partial<TicketSettings>;
 }
-
-const IVA_RATE = 0.16;
 
 /**
  * 80mm receipt-format ticket.
@@ -30,7 +29,8 @@ const IVA_RATE = 0.16;
  */
 export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps>(
   ({ sale, service, vehicle, technician, previewWorkshopInfo }, ref) => {
-    const settings: TicketSettings = { ...defaultTicketSettings, ...(previewWorkshopInfo || {}) };
+    const { config } = useWorkshopConfig();
+    const settings: TicketSettings = { ...toTicketSettings(config), ...previewWorkshopInfo };
 
     const {
       logoWidth, blankLinesTop, blankLinesBottom,
@@ -121,10 +121,10 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
           )}
           <div style={{ fontSize: `${headerFontSize}px` }}>
             <p className={cn({ "font-bold": !!nameBold })}>{name}</p>
-            <p className={cn({ "font-bold": !!addressLine1Bold })}>{addressLine1}</p>
+            {addressLine1 && <p className={cn({ "font-bold": !!addressLine1Bold })}>{addressLine1}</p>}
             {addressLine2 && <p className={cn({ "font-bold": !!addressLine2Bold })}>{addressLine2}</p>}
             {cityState && <p className={cn({ "font-bold": !!cityStateBold })}>{cityState}</p>}
-            <p className={cn({ "font-bold": !!phoneBold })}>Tel: {phone}</p>
+            {phone && <p className={cn({ "font-bold": !!phoneBold })}>Tel: {phone}</p>}
           </div>
         </div>
 
@@ -245,8 +245,8 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
 
         {/* Footer */}
         <div className="text-center mt-1 space-y-0" style={{ fontSize: `${footerFontSize}px` }}>
-          <div className={cn({ "font-bold": !!footerLine1Bold })}>{footerLine1}</div>
-          <div className={cn({ "font-bold": !!footerLine2Bold })}>{footerLine2}</div>
+          {footerLine1 && <div className={cn({ "font-bold": !!footerLine1Bold })}>{footerLine1}</div>}
+          {footerLine2 && <div className={cn({ "font-bold": !!footerLine2Bold })}>{footerLine2}</div>}
         </div>
 
         {fixedFooterText && (

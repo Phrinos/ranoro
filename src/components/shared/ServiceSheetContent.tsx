@@ -10,7 +10,7 @@ import type {
 } from "@/types";
 import { format, isValid, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useMemo, useState } from "react";
 import {
   cn,
   formatCurrency,
@@ -18,15 +18,6 @@ import {
   formatNumber,
   normalizeDataUrl,
 } from "@/lib/utils";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardFooter,
-} from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
 import {
   User,
   Car as CarIcon,
@@ -38,8 +29,6 @@ import {
   Receipt,
   FileJson,
   AlertTriangle,
-  UploadCloud,
-  X,
   CalendarDays,
 } from "lucide-react";
 import Link from "next/link";
@@ -61,7 +50,10 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs";
-import { defaultTicketSettings } from "@/lib/constants/app";
+import { toWaMe } from "@/lib/constants/business";
+import { IVA_RATE } from "@/lib/money";
+import { workshopMapsUrl, type WorkshopConfig } from "@/lib/workshop/config";
+import { useWorkshopConfig } from "@/lib/workshop/use-workshop-config";
 
 const pickFirstText = (...vals: any[]) => {
     for (const v of vals) {
@@ -98,7 +90,7 @@ const coerceDate = (v: unknown): Date | null => {
 };
 
 const SheetHeader = React.memo(
-  ({ service, workshopInfo }: { service: ServiceRecord; workshopInfo: any }) => {
+  ({ service, workshopInfo }: { service: ServiceRecord; workshopInfo: WorkshopConfig }) => {
     const creationDate = coerceDate(service.serviceDate) || new Date();
     const formattedCreationDate = isValid(creationDate)
       ? format(creationDate, "dd 'de' MMMM 'de' yyyy", { locale: es })
@@ -117,7 +109,7 @@ const SheetHeader = React.memo(
               priority
             />
           ) : (
-            <div className="text-2xl font-black text-slate-800 tracking-tighter">RANORO</div>
+            <div className="text-2xl font-black text-slate-800 tracking-tighter">{workshopInfo.name}</div>
           )}
         </div>
         <div className="text-left sm:text-right bg-white px-4 py-2 rounded-xl shadow-xs border border-slate-100 flex flex-col items-start sm:items-end">
@@ -439,109 +431,119 @@ const SheetFooter = React.memo(
     advisorName,
     advisorSignature,
   }: {
-    workshopInfo: any;
+    workshopInfo: WorkshopConfig;
     advisorName?: string | null;
     advisorSignature?: string | null;
-  }) => (
-    <div className="space-y-4">
-      <div className="bg-white rounded-3xl shadow-xs border border-slate-100">
-        <div className="p-6 md:p-8 grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
-          <div className="flex flex-col items-center text-center">
-            <div className="relative w-40 h-16 shrink-0">
-              {advisorSignature && (
-                <Image
-                  src={normalizeDataUrl(advisorSignature)}
-                  alt="Firma del asesor"
-                  fill
-                  style={{ objectFit: "contain" }}
-                  sizes="160px"
-                />
+  }) => {
+    const whatsappUrl = toWaMe(workshopInfo.whatsapp);
+    return (
+      <div className="space-y-4">
+        <div className="bg-white rounded-3xl shadow-xs border border-slate-100">
+          <div className="p-6 md:p-8 grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
+            <div className="flex flex-col items-center text-center">
+              <div className="relative w-40 h-16 shrink-0">
+                {advisorSignature && (
+                  <Image
+                    src={normalizeDataUrl(advisorSignature)}
+                    alt="Firma del asesor"
+                    fill
+                    style={{ objectFit: "contain" }}
+                    sizes="160px"
+                  />
+                )}
+              </div>
+              <div className="mt-2">
+                <p className="font-bold text-sm leading-tight">
+                  {capitalizeWords(advisorName || "Asesor de Servicio")}
+                </p>
+                <p className="text-xs text-muted-foreground">Asesor de Servicio</p>
+              </div>
+            </div>
+            <div className="text-center md:text-left">
+              {workshopInfo.footerLine1 && (
+                <p className="font-semibold text-lg">{workshopInfo.footerLine1}</p>
+              )}
+              {workshopInfo.footerLine2 && (
+                <p className="text-muted-foreground">{workshopInfo.footerLine2}</p>
+              )}
+              {whatsappUrl && (
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Button
+                    variant="outline"
+                    className="mt-3 bg-white text-slate-700 hover:bg-slate-50 border-slate-200 rounded-full shadow-xs"
+                  >
+                    <Icon icon="logos:whatsapp-icon" className="h-5 w-5 mr-2" />
+                    Contactar Asesor
+                  </Button>
+                </a>
               )}
             </div>
-            <div className="mt-2">
-              <p className="font-bold text-sm leading-tight">
-                {capitalizeWords(advisorName || "Asesor de Servicio")}
-              </p>
-              <p className="text-xs text-muted-foreground">Asesor de Servicio</p>
-            </div>
-          </div>
-          <div className="text-center md:text-left">
-            <p className="font-semibold text-lg">
-              {workshopInfo.footerLine1 || "¡Gracias por su preferencia!"}
-            </p>
-            <p className="text-muted-foreground">
-              {workshopInfo.footerLine2 ||
-                "Para dudas o aclaraciones, no dude en contactarnos."}
-            </p>
-            {workshopInfo?.phone && (
-              <a
-                href={`https://wa.me/${(workshopInfo.phone || "").replace(/\D/g, "")}`}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <Button
-                  variant="outline"
-                  className="mt-3 bg-white text-slate-700 hover:bg-slate-50 border-slate-200 rounded-full shadow-xs"
-                >
-                  <Icon icon="logos:whatsapp-icon" className="h-5 w-5 mr-2" />
-                  Contactar Asesor
-                </Button>
-              </a>
-            )}
           </div>
         </div>
-      </div>
-      <div className="bg-white rounded-3xl shadow-xs border border-slate-100">
-        <div className="p-6 flex flex-col sm:flex-row justify-between items-center gap-4">
-          <div className="flex items-center gap-2">
-            <a
-              href={workshopInfo.googleMapsUrl || "https://share.google/7ow83ayhfb2iIOKUX"}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="p-2 rounded-full hover:bg-muted"
-            >
-              <Icon icon="logos:google-maps" className="h-6 w-6" />
-            </a>
-            {workshopInfo?.phone && (
+        <div className="bg-white rounded-3xl shadow-xs border border-slate-100">
+          <div className="p-6 flex flex-col sm:flex-row justify-between items-center gap-4">
+            <div className="flex items-center gap-2">
               <a
-                href={`https://wa.me/${(workshopInfo.phone || "").replace(/\D/g, "")}`}
+                href={workshopMapsUrl(workshopInfo)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="p-2 rounded-full hover:bg-muted"
+                aria-label="Ubicación del taller en Google Maps"
               >
-                <Icon icon="logos:whatsapp-icon" className="h-6 w-6" />
+                <Icon icon="logos:google-maps" className="h-6 w-6" />
               </a>
-            )}
-            <a
-              href="https://www.facebook.com/ranoromx"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="p-2 rounded-full hover:bg-muted"
-            >
-              <Icon icon="logos:facebook" className="h-6 w-6" />
-            </a>
-            <a
-              href="https://www.instagram.com/ranoromx"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="p-2 rounded-full hover:bg-muted"
-            >
-              <Icon icon="skill-icons:instagram" className="h-6 w-6" />
-            </a>
-          </div>
-          <div className="flex items-center gap-3 text-xs">
-            <Link href="/legal/terminos" target="_blank" className="font-medium text-slate-500 hover:text-slate-800 transition-colors">
-              Términos
-            </Link>
-            <span className="text-slate-300">•</span>
-            <Link href="/legal/privacidad" target="_blank" className="font-medium text-slate-500 hover:text-slate-800 transition-colors">
-              Privacidad
-            </Link>
+              {whatsappUrl && (
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="p-2 rounded-full hover:bg-muted"
+                  aria-label="WhatsApp del taller"
+                >
+                  <Icon icon="logos:whatsapp-icon" className="h-6 w-6" />
+                </a>
+              )}
+              {workshopInfo.facebookUrl && (
+                <a
+                  href={workshopInfo.facebookUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="p-2 rounded-full hover:bg-muted"
+                  aria-label="Facebook del taller"
+                >
+                  <Icon icon="logos:facebook" className="h-6 w-6" />
+                </a>
+              )}
+              {workshopInfo.instagramUrl && (
+                <a
+                  href={workshopInfo.instagramUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="p-2 rounded-full hover:bg-muted"
+                  aria-label="Instagram del taller"
+                >
+                  <Icon icon="skill-icons:instagram" className="h-6 w-6" />
+                </a>
+              )}
+            </div>
+            <div className="flex items-center gap-3 text-xs">
+              <Link href="/legal/terminos" target="_blank" className="font-medium text-slate-500 hover:text-slate-800 transition-colors">
+                Términos
+              </Link>
+              <span className="text-slate-300">•</span>
+              <Link href="/legal/privacidad" target="_blank" className="font-medium text-slate-500 hover:text-slate-800 transition-colors">
+                Privacidad
+              </Link>
+            </div>
           </div>
         </div>
       </div>
-    </div>
-  )
+    );
+  }
 );
 SheetFooter.displayName = "SheetFooter";
 
@@ -554,7 +556,7 @@ const SignatureActionCard = ({ onSignClick }: { onSignClick: () => void }) => (
       <div>
          <h4 className="text-white font-black text-lg mb-1">Autorización Pendiente</h4>
          <p className="text-red-50 font-medium text-sm sm:text-base leading-snug max-w-md">
-           Tu vehículo ya está en taller. Por favor autoriza la orden de trabajo para que nuestros mecánicos puedan comenzar de inmediato.
+           Tu vehículo ya está en taller. Por favor autoriza la orden de trabajo para que nuestro equipo pueda comenzar de inmediato.
          </p>
       </div>
       <Button onClick={onSignClick} variant="secondary" size="lg" className="w-full sm:w-auto shrink-0 bg-white text-red-600 hover:bg-slate-50 rounded-xl font-bold shadow-xs">
@@ -598,16 +600,8 @@ export const ServiceSheetContent = React.forwardRef<
   ) => {
     const { toast } = useToast();
     const [currentActiveTab, setActiveTab] = useState("order");
-    const [branding, setBranding] = useState<any>(defaultTicketSettings);
+    const { config: branding } = useWorkshopConfig();
 
-    useEffect(() => {
-      const stored = typeof window !== 'undefined' ? localStorage.getItem('workshopTicketInfo') : null;
-      if (stored) {
-        try { setBranding((prev: any) => ({ ...prev, ...JSON.parse(stored) })); }
-        catch (e) { console.error("Could not parse workshop info from storage", e); }
-      }
-    }, []);
-    
     const status = (service.status || "").toLowerCase();
     const showSignatureAction =
       onSignClick &&
@@ -766,7 +760,7 @@ function ServiceOrderTab({
   );
   const { subTotal, taxAmount, totalCost } = useMemo(() => {
     const total = items.reduce((acc, it: any) => acc + (it.price || 0), 0);
-    const sub = total / (1 + 0.16);
+    const sub = total / (1 + IVA_RATE);
     const tax = total - sub;
     return { subTotal: sub, taxAmount: tax, totalCost: total };
   }, [items]);

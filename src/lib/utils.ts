@@ -136,7 +136,13 @@ export function formatNumber(
 }
 
 
-export const optimizeImage = (file: File | string, maxWidthOrHeight: number, quality = 0.9): Promise<string> => {
+/** `outputType` 'image/png' conserva la transparencia (logos); JPEG la rellena de negro. */
+export const optimizeImage = (
+  file: File | string,
+  maxWidthOrHeight: number,
+  quality = 0.9,
+  outputType: 'image/jpeg' | 'image/png' | 'image/webp' = 'image/jpeg'
+): Promise<string> => {
   return new Promise((resolve, reject) => {
     const processImage = (src: string) => {
       const img = new Image();
@@ -163,7 +169,7 @@ export const optimizeImage = (file: File | string, maxWidthOrHeight: number, qua
           return reject(new Error('Failed to get canvas context.'));
         }
         ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
+        resolve(canvas.toDataURL(outputType, quality));
       };
       img.onerror = (error) => reject(error);
       img.src = src;

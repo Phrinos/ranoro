@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Printer, FileSignature, FileText } from "lucide-react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
+import { BUSINESS } from "@/lib/constants/business";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -123,7 +124,7 @@ function PersonnelContract({ person }: { person?: PersonData }) {
         CONTRATO INDIVIDUAL DE TRABAJO
       </h1>
       <p className="text-justify leading-relaxed">
-        En la ciudad de Aguascalientes, Ags., a {today}, se celebra el presente Contrato Individual
+        En la ciudad de {BUSINESS.address.city}, {BUSINESS.address.stateAbbr}, a {today}, se celebra el presente Contrato Individual
         de Trabajo por tiempo indeterminado entre <strong>RANORO</strong> (EL PATRÓN) y el C.{" "}
         <strong>{person?.name ?? "________________________"}</strong> (EL TRABAJADOR), quien
         desempeñará el cargo de <strong>{person?.role ?? "_________________"}</strong>.

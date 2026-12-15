@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+/* docs/ no es interfaz: un nombre de clase citado en un acta o plan generaría CSS (print-format-* rompía el build). */
+@source not "../../docs";
 
 @custom-variant dark (&:is(.dark *));
 

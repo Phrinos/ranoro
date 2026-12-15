@@ -7,6 +7,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { addDays } from 'date-fns';
 import type { Vehicle, InventoryItem } from '../../src/types';
+import { WORKSHOP_DEFAULTS } from '../../src/lib/workshop/config.ts';
 
 const TZ = 'America/Mexico_City';
 const PASSWORD = 'ranoro-emu-123';
@@ -99,24 +100,11 @@ poner('appRoles', 'asesor_role', {
 poner('appRoles', 'tech_role', { name: 'Técnico', permissions: ['services:view', 'services:edit', 'inventory:view', 'vehicles:view', 'agenda:view'], ...meta });
 
 // ── Config del taller ─────────────────────────────────────────────────────────
-poner('workshopConfig', 'main', {
-  name: 'RANORO (EMULADOR)',
-  phone: '4490000000',
-  addressLine1: 'Calle Ficticia 123',
-  addressLine2: 'Colonia Demo, C.P. 20000',
-  cityState: 'Aguascalientes, Ags.',
-  logoUrl: '/ranoro-logo.png',
-  logoWidth: 120,
-  headerFontSize: 10,
-  bodyFontSize: 10,
-  itemsFontSize: 10,
-  totalsFontSize: 10,
-  footerFontSize: 10,
-  blankLinesTop: 0,
-  blankLinesBottom: 0,
-  footerLine1: '¡Gracias por su preferencia!',
-  footerLine2: 'Datos sintéticos de desarrollo.',
-  fixedFooterText: 'Ranoro — entorno de emulador.',
+poner('workshopConfig', 'main', { ...WORKSHOP_DEFAULTS, name: 'RANORO (EMULADOR)', ...meta });
+poner('settings', 'workshopContact', {
+  contactPersonName: 'Contacto Sintético (EMU)',
+  contactPersonPhone: '6180000000',
+  contactPersonRole: 'Jefe de taller',
   ...meta,
 });
 

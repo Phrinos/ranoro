@@ -55,3 +55,6 @@ serviceAccount*.json
 # Emuladores locales y carriles (scripts/dev/carril.sh genera .env.development.local, ya ignorado arriba)
 firebase.carril.json
 ui-debug.log*
+
+# Informes y respaldos de scripts de datos (pueden traer datos personales)
+/informes/

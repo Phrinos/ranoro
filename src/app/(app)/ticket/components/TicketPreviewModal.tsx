@@ -32,35 +32,8 @@ import html2canvas from "html2canvas-pro";
 import type { SaleReceipt, ServiceRecord, Vehicle } from "@/types";
 import { TicketContent } from "./TicketContent";
 import { WhatsAppSendModal } from "./WhatsAppSendModal";
-import type { TicketSettings } from "@/lib/constants/app";
-import { defaultTicketSettings } from "@/lib/constants/app";
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function normalizePhone(raw?: string | number | null): string | null {
-  if (!raw) return null;
-  const digits = String(raw).replace(/\D/g, "");
-  if (!digits.length) return null;
-  if (digits.length >= 12) return digits;
-  if (digits.length === 10) return `52${digits}`;
-  if (digits.length === 11 && digits.startsWith("1")) return `52${digits}`;
-  return digits;
-}
-
-function formatPhoneDisplay(raw?: string | number | null): string {
-  if (!raw) return "Sin teléfono";
-  const d = String(raw).replace(/\D/g, "");
-  const last10 = d.slice(-10);
-  if (last10.length === 10) {
-    return `(${last10.slice(0, 3)}) ${last10.slice(3, 6)}-${last10.slice(6)}`;
-  }
-  return String(raw);
-}
-
-function getPublicUrl(service: ServiceRecord): string {
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  return `${origin}/s/${service.publicId || service.id}`;
-}
+import { formatPhoneDisplay, normalizePhone } from "@/lib/constants/business";
+import { publicServiceUrl } from "@/lib/workshop/public-url";
 
 // ─── Props ───────────────────────────────────────────────────────────────────
 
@@ -71,8 +44,6 @@ export interface TicketPreviewModalProps {
   service?: ServiceRecord | null;
   sale?: SaleReceipt | null;
   vehicle?: Vehicle | null;
-  /** Override workshop branding */
-  workshopInfo?: Partial<TicketSettings>;
   /** Hide admin-specific tools when viewed from the public portal */
   isPublicView?: boolean;
 }
@@ -85,7 +56,6 @@ export function TicketPreviewModal({
   service,
   sale,
   vehicle,
-  workshopInfo,
   isPublicView = false,
 }: TicketPreviewModalProps) {
   const { toast } = useToast();
@@ -100,18 +70,6 @@ export function TicketPreviewModal({
       setIsMobile(/iPhone|iPad|Android/i.test(navigator.userAgent));
     }
   }, []);
-
-  // Branding from localStorage (same key used by ticket config page)
-  const [branding, setBranding] = useState<Partial<TicketSettings>>(defaultTicketSettings);
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      const stored = localStorage.getItem("workshopTicketInfo");
-      if (stored) setBranding(JSON.parse(stored));
-    } catch {}
-  }, []);
-
-  const mergedWorkshopInfo = workshopInfo ?? branding;
 
   // ── Derived info ──
   const customerPhone = useMemo(() => {
@@ -128,7 +86,7 @@ export function TicketPreviewModal({
   }, [service, sale, vehicle]);
 
   const normalizedPhone = useMemo(() => normalizePhone(customerPhone), [customerPhone]);
-  const displayPhone = useMemo(() => formatPhoneDisplay(customerPhone), [customerPhone]);
+  const displayPhone = useMemo(() => formatPhoneDisplay(customerPhone) || "Sin teléfono", [customerPhone]);
 
   const customerName = useMemo(() => {
     return (service?.customerName || (sale as any)?.customerName || "Cliente").trim();
@@ -140,7 +98,7 @@ export function TicketPreviewModal({
   }, [vehicle, service]);
 
   const publicUrl = useMemo(
-    () => (service ? getPublicUrl(service) : ""),
+    () => (service ? publicServiceUrl(service.publicId || service.id) : ""),
     [service]
   );
 
@@ -353,7 +311,6 @@ export function TicketPreviewModal({
                       service={service ?? undefined}
                       sale={sale ?? undefined}
                       vehicle={vehicle ?? undefined}
-                      previewWorkshopInfo={mergedWorkshopInfo}
                     />
                   </div>
                 </div>
@@ -378,7 +335,6 @@ export function TicketPreviewModal({
                  service={service ?? undefined}
                  sale={sale ?? undefined}
                  vehicle={vehicle ?? undefined}
-                 previewWorkshopInfo={mergedWorkshopInfo}
                />
              </div>
           </div>

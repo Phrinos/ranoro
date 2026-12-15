@@ -19,6 +19,7 @@ import Link from "next/link";
 import type { SaleReceipt } from "@/types";
 import { UnifiedPreviewDialog } from "@/components/shared/unified-preview-dialog";
 import { TicketContent } from "@/app/(app)/ticket/components";
+import { waShareUrl } from "@/lib/constants/business";
 import {
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
 } from "@/components/ui/tooltip";
@@ -54,10 +55,6 @@ export function SalesTab({ sales }: Props) {
   });
   const [page, setPage] = useState(1);
   const [ticketSale, setTicketSale] = useState<SaleReceipt | null>(null);
-  const [workshopInfo] = useState<any>(() => {
-    if (typeof window === "undefined") return null;
-    try { return JSON.parse(localStorage.getItem("workshopTicketInfo") ?? "null"); } catch { return null; }
-  });
 
   const filtered = useMemo(() => {
     return sales.filter((s) => {
@@ -117,7 +114,7 @@ export function SalesTab({ sales }: Props) {
         const name = (ticketSale as any).customerName || "Cliente";
         const total = formatCurrency(ticketSale.totalAmount);
         const text = `Hola ${name}, aquí tu ticket de compra.\nFolio: ${ticketSale.id.slice(-6)}\nTotal: ${total}\n¡Gracias!`;
-        window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
+        window.open(waShareUrl(text), "_blank");
       }
     } catch (e) {
       if (!String(e).includes("AbortError")) toast({ title: "Error al compartir", variant: "destructive" });
@@ -292,7 +289,7 @@ export function SalesTab({ sales }: Props) {
             </div>
           }
         >
-          <TicketContent ref={ticketRef} sale={ticketSale} previewWorkshopInfo={workshopInfo || undefined} />
+          <TicketContent ref={ticketRef} sale={ticketSale} />
         </UnifiedPreviewDialog>
       )}
     </>

@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { format, isValid } from "date-fns";
 import { es } from "date-fns/locale";
 import { parseDate } from "@/lib/forms";
+import { toWaMe } from "@/lib/constants/business";
 import { formatNumber, formatCurrency, getStatusInfo, cn } from "@/lib/utils";
 
 import { usePermissions } from "@/hooks/usePermissions";
@@ -138,13 +139,9 @@ export default function VehicleDetailPage() {
     return recentServices.slice(startIndex, startIndex + itemsPerPage);
   }, [recentServices, currentPage]);
 
+  const ownerWhatsAppUrl = toWaMe(vehicle?.ownerPhone);
   const handleWhatsApp = () => {
-    if (vehicle?.ownerPhone) {
-        let phone = vehicle.ownerPhone.replace(/\D/g, '');
-        // Default to MX code if none provided and 10 digits
-        if (phone.length === 10) phone = '52' + phone; 
-        window.open(`https://wa.me/${phone}`, '_blank');
-    }
+    if (ownerWhatsAppUrl) window.open(ownerWhatsAppUrl, '_blank', 'noopener,noreferrer');
   };
 
   const nextServiceData = useMemo(() => {
@@ -263,7 +260,7 @@ export default function VehicleDetailPage() {
                              {vehicle.ownerPhone || 'S/N'}
                           </span>
                           
-                          {vehicle.ownerPhone && (
+                          {ownerWhatsAppUrl && (
                              <Button 
                                onClick={handleWhatsApp} 
                                className="bg-[#25D366] hover:bg-[#1ebe5d] text-white rounded-xl transition-all h-[42px] px-3.5 shadow-xs font-bold flex gap-2 items-center"

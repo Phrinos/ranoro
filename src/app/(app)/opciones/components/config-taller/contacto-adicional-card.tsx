@@ -4,9 +4,10 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { UserCircle, Briefcase, PhoneCall } from 'lucide-react';
+import type { WorkshopProfileFormValues } from '@/lib/workshop/forms';
 
 export const ContactoAdicionalCard: React.FC = () => {
-  const { control } = useFormContext();
+  const { control } = useFormContext<WorkshopProfileFormValues>();
 
   return (
     <Card className="overflow-hidden border-border/50 shadow-xs transition-all hover:shadow-md h-full">
@@ -16,7 +17,7 @@ export const ContactoAdicionalCard: React.FC = () => {
           Contacto Adicional
         </CardTitle>
         <CardDescription>
-          Persona de contacto para notificaciones secundarias o referencias.
+          Uso interno: no se publica en tickets ni en el portal.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5 pt-6">
@@ -45,7 +46,7 @@ export const ContactoAdicionalCard: React.FC = () => {
               <FormControl>
                 <div className="relative">
                   <PhoneCall className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground/60" />
-                  <Input className="pl-9 h-10" placeholder="(555) 000-0000" {...field} value={field.value ?? ''} />
+                  <Input className="pl-9 h-10" placeholder="618 123 4567" {...field} value={field.value ?? ''} />
                 </div>
               </FormControl>
               <FormMessage />
