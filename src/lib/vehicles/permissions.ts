@@ -1,4 +1,4 @@
-import { isSuperAdminRole } from '@/lib/roles';
+import { isSuperAdminRole } from '../roles.ts';
 
 export interface VehicleAccess {
   canView: boolean;
