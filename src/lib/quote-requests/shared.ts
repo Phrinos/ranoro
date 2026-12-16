@@ -169,19 +169,8 @@ export function sniffImageType(bytes: Uint8Array): QuotePhoto['contentType'] | n
 
 export const photoExtension = (contentType: QuotePhoto['contentType']): string => (contentType === 'image/webp' ? 'webp' : 'jpg');
 
-/**
- * IP del cliente detrás del balanceador de Google (App Hosting): el balanceador agrega `IP_CLIENTE, IP_BALANCEADOR`
- * al final de X-Forwarded-For, y lo que viene antes lo puede escribir cualquiera. Por eso se toma la penúltima; con una
- * sola entrada (desarrollo local), esa. El Corte 14 revisa la fuente confiable de la IP para todo el sitio.
- */
-export function clientIpFromForwardedFor(header: string | null | undefined): string | null {
-  const parts = String(header ?? '')
-    .split(',')
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.length === 0) return null;
-  return parts.length >= 2 ? parts[parts.length - 2] : parts[0];
-}
+/** La IP del cliente sale de una sola fuente para todo el sitio (Corte 14): src/lib/client-ip.ts. */
+export { clientIpFromForwardedFor } from '@/lib/client-ip';
 
 export interface QuoteQuotaState {
   dayKey: string;

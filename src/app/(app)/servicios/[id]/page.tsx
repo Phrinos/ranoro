@@ -405,7 +405,8 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
 
       if (!service.publicId) {
         try {
-          const newPublicId = Math.random().toString(36).slice(2, 18);
+          // El enlace es la credencial del portal y de /facturar (D35): aleatorio criptográfico, como al crear.
+          const newPublicId = nanoid(10);
           await serviceService.updateService(service.id, { publicId: newPublicId });
           setRecordForPreview((prev) =>
             prev && prev.id === service.id ? { ...prev, publicId: newPublicId } : prev

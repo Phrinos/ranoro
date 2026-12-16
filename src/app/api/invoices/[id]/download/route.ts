@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getAdminDb } from '@/lib/firebaseAdmin';
 import { authGuard } from '@/lib/server-auth';
 import { getFacturapiClient } from '@/lib/server/facturapi';
-
-const SAFE_INVOICE_ID = /^[a-zA-Z0-9_-]{3,80}$/;
+import { SAFE_INVOICE_ID } from '@/lib/server/invoice-admin';
+import { roleHasPermission } from '@/lib/server/service-orders';
 
 async function streamToBytes(stream: unknown): Promise<Uint8Array> {
   if (stream instanceof Uint8Array) return stream;
@@ -27,6 +28,10 @@ export async function GET(
   try {
     const guard = await authGuard(req, { minRole: 'staff' });
     if ('response' in guard) return guard.response;
+    // BILL-07: descargar PDF/XML (datos fiscales del cliente) pide el permiso de facturación, no solo ser staff.
+    if (!(await roleHasPermission(getAdminDb(), guard.actor.role, 'billing:manage'))) {
+      return new NextResponse('No tienes permiso para descargar facturas', { status: 403 });
+    }
 
     const { id } = await params;
     if (!SAFE_INVOICE_ID.test(id)) {
@@ -35,22 +40,12 @@ export async function GET(
 
     const type = req.nextUrl.searchParams.get('type') || 'pdf'; // 'pdf' | 'xml' | 'zip'
 
-    if (id.startsWith('mock_inv_')) {
-      if (type === 'pdf') {
-        return NextResponse.redirect('https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf');
-      }
-      return new NextResponse('<xml>Mock Factura</xml>', {
-        headers: {
-          'Content-Type': 'application/xml',
-          'Content-Disposition': `attachment; filename="factura_${id}.xml"`,
-        },
-      });
+    // Sin modo simulado (SEC-01): sin llave válida no hay descarga.
+    const facturapiClient = await getFacturapiClient();
+    if (!facturapiClient.ok) {
+      return new NextResponse('Facturapi no está configurado', { status: 503 });
     }
-
-    const facturapi = await getFacturapiClient();
-    if (facturapi === 'mock') {
-      return new NextResponse('Facturapi no configurado', { status: 400 });
-    }
+    const facturapi = facturapiClient.client;
 
     let rawStream: unknown;
     let contentType = '';

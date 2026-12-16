@@ -49,17 +49,11 @@ export const PUBLIC_ORDER_FIELDS = [
 /** Solo en órdenes de mecánica (D13): kilometraje, próximo servicio y revisión de seguridad. */
 export const PUBLIC_MECHANICAL_FIELDS = ['mileage', 'nextServiceInfo', 'safetyInspection'] as const;
 
-/** Del propio documento, o los escribe otro proceso sobre la copia (el estado del CFDI lo pone /facturar). */
-export const PUBLIC_SYSTEM_FIELDS = [
-  'serviceId',
-  'isPublic',
-  'createdAt',
-  'updatedAt',
-  'invoiceId',
-  'invoiceUrl',
-  'invoiceStatus',
-  'invoicedAt',
-] as const;
+/**
+ * Del propio documento. Los campos del CFDI ya no van a la copia (BILL-05): el enlace de verificación del SAT lleva los
+ * RFC y el monto, y la copia es de lectura pública. Los que quedaron de antes se borran como cualquier campo sobrante.
+ */
+export const PUBLIC_SYSTEM_FIELDS = ['serviceId', 'isPublic', 'createdAt', 'updatedAt'] as const;
 
 const ALLOWED: ReadonlySet<string> = new Set<string>([...PUBLIC_ORDER_FIELDS, ...PUBLIC_MECHANICAL_FIELDS, ...PUBLIC_SYSTEM_FIELDS]);
 
@@ -353,7 +347,7 @@ export interface PublicServiceView {
 
 /**
  * ¿El enlace `/s/{linkId}` es el vigente de la orden? Una orden con `publicId` solo se atiende por ese id: la copia vieja
- * guardada con el id de la orden no da acceso (ese id lo conoce quien tenga el folio y el total en /facturar). Las
+ * guardada con el id de la orden no da acceso (ese id interno lo ve el personal y viajó en enlaces viejos). Las
  * órdenes viejas sin `publicId` siguen entrando por su propio id.
  */
 export function isCurrentPublicLink(linkId: string, order: { publicId?: unknown } | null | undefined): boolean {

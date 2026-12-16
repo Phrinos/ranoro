@@ -30,7 +30,7 @@ const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v
 /**
  * Asigna el folio RNR consecutivo (D27, SRV-16), en una transacción con el contador. Idempotente: si la orden ya tiene
  * folio lo devuelve, y un folio existente nunca se cambia. Numera las órdenes nuevas (marca `folioPending`, la pone
- * saveService al crear) y las abiertas que nunca tuvieron folio: su ticket tiene que poder buscarse en /facturar. Una
+ * saveService al crear) y las abiertas que nunca tuvieron folio: su ticket y su portal lo muestran. Una
  * orden entregada o cancelada sin folio devuelve null y no se toca.
  */
 export async function assignServiceFolio(db: Firestore, serviceId: string): Promise<string | null> {

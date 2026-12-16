@@ -1,161 +1,189 @@
-// src/app/(public)/facturar/components/billing-form.tsx
+'use client';
 
-"use client";
-
-import React, { useMemo, useEffect } from 'react';
-import { useFormContext } from 'react-hook-form';
-import { FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/components/ui/form';
+import { useEffect, useMemo } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { type BillingFormValues } from './billing-schema';
-import { taxRegimeLabels, regimesFisica, regimesMoral } from '@/lib/sat-catalogs';
+import {
+  billingCustomerSchema,
+  normalizeRfc,
+  type BillingCustomer,
+  type BillingCustomerInput,
+} from '@/lib/billing/customer-schema';
+import { TAX_REGIMES, cfdiUsesForRegime, detectarTipoPersona } from '@/lib/sat-catalogs';
 
-const cfdiUseOptions = [
-    { value: 'G01', label: 'G01 - Adquisición de mercancías' },
-    { value: 'G03', label: 'G03 - Gastos en general' },
-    { value: 'I01', label: 'I01 - Construcciones' },
-    { value: 'I02', label: 'I02 - Mobiliario y equipo de oficina' },
-    { value: 'I03', label: 'I03 - Equipo de transporte' },
-    { value: 'I04', label: 'I04 - Equipo de cómputo y accesorios' },
-    { value: 'I08', label: 'I08 - Otra maquinaria y equipo' },
-    { value: 'S01', label: 'S01 - Sin efectos fiscales' },
-];
+const EMPTY_VALUES: BillingCustomerInput = { rfc: '', name: '', email: '', address: { zip: '' }, taxSystem: '', cfdiUse: '' };
 
-const normalizeText = (text: string) => {
-    return text
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .toUpperCase();
-};
+interface BillingFormProps {
+  onSubmit: (values: BillingCustomer) => void;
+  /** Lo capturado antes, para volver del diálogo de confirmación sin perderlo. */
+  initialValues?: BillingCustomerInput;
+  /** Errores por campo que devolvió el servidor (claves con punto, p. ej. `address.zip`). */
+  serverErrors?: Record<string, string>;
+  submitting?: boolean;
+}
 
-export function BillingForm() {
-  const { control, watch, setValue } = useFormContext<BillingFormValues>();
-  const rfcValue = watch('rfc');
+export function BillingForm({ onSubmit, initialValues, serverErrors, submitting = false }: BillingFormProps) {
+  const form = useForm<BillingCustomerInput, unknown, BillingCustomer>({
+    resolver: zodResolver(billingCustomerSchema),
+    defaultValues: initialValues ?? EMPTY_VALUES,
+  });
+  const { control, watch, setValue, getValues, setError } = form;
 
-  const availableRegimes = useMemo(() => {
-    if (!rfcValue || (rfcValue.length !== 12 && rfcValue.length !== 13)) {
-        return [];
-    }
-    const rfcType = rfcValue.length === 12 ? 'moral' : 'fisica';
-    
-    const regimeCodes = rfcType === 'moral' 
-      ? regimesMoral
-      : regimesFisica;
-      
-    return regimeCodes
-      .map(code => ({ value: code, label: taxRegimeLabels[code] || code }))
-      .sort((a,b) => a.label.localeCompare(b.label));
+  const rfc = watch('rfc');
+  const taxSystem = watch('taxSystem');
+  const persona = detectarTipoPersona(normalizeRfc(rfc));
 
-  }, [rfcValue]);
-  
+  const regimes = useMemo(
+    () => TAX_REGIMES.filter((r) => (persona === 'fisica' ? r.fisica : persona === 'moral' ? r.moral : true)),
+    [persona],
+  );
+  const cfdiUses = useMemo(() => cfdiUsesForRegime(taxSystem), [taxSystem]);
+
   useEffect(() => {
-    setValue('taxSystem', '');
-  }, [rfcValue, setValue]);
+    if (taxSystem && !regimes.some((r) => r.code === taxSystem)) {
+      setValue('taxSystem', '');
+      setValue('cfdiUse', '');
+    }
+  }, [regimes, taxSystem, setValue]);
+
+  useEffect(() => {
+    const current = getValues('cfdiUse');
+    if (current && !cfdiUses.some((u) => u.code === current)) setValue('cfdiUse', '');
+  }, [cfdiUses, getValues, setValue]);
+
+  useEffect(() => {
+    if (!serverErrors) return;
+    for (const [path, message] of Object.entries(serverErrors)) {
+      if (path === 'rfc' || path === 'name' || path === 'email' || path === 'address.zip' || path === 'taxSystem' || path === 'cfdiUse') {
+        setError(path, { type: 'server', message });
+      }
+    }
+  }, [serverErrors, setError]);
 
   return (
-    <div className="space-y-4">
-      <FormField
-        control={control}
-        name="rfc"
-        render={({ field }) => (
-          <FormItem>
-            <FormLabel>RFC</FormLabel>
-            <FormControl>
-              <Input
-                placeholder="XAXX010101000"
-                {...field}
-                value={field.value ?? ''}
-                onChange={(e) => field.onChange(normalizeText(e.target.value))}
-              />
-            </FormControl>
-            <FormMessage />
-          </FormItem>
-        )}
-      />
-      <FormField
-        control={control}
-        name="name"
-        render={({ field }) => (
-          <FormItem>
-            <FormLabel>Nombre o Razón Social</FormLabel>
-            <FormControl>
-              <Input
-                placeholder="Nombre completo o razón social"
-                {...field}
-                value={field.value ?? ''}
-                onChange={(e) => field.onChange(normalizeText(e.target.value))}
-              />
-            </FormControl>
-            <FormMessage />
-          </FormItem>
-        )}
-      />
-      <FormField
-        control={control}
-        name="email"
-        render={({ field }) => (
-          <FormItem>
-            <FormLabel>Correo Electrónico</FormLabel>
-            <FormControl>
-              <Input type="email" placeholder="correo@ejemplo.com" {...field} value={field.value ?? ''} />
-            </FormControl>
-            <FormMessage />
-          </FormItem>
-        )}
-      />
-       <FormField
-        control={control}
-        name="address.zip"
-        render={({ field }) => (
-          <FormItem>
-            <FormLabel>Código Postal</FormLabel>
-            <FormControl>
-              <Input placeholder="20000" {...field} value={field.value ?? ''} />
-            </FormControl>
-            <FormMessage />
-          </FormItem>
-        )}
-      />
-      <FormField
-        control={control}
-        name="taxSystem"
-        render={({ field }) => (
-          <FormItem>
-            <FormLabel>Régimen Fiscal</FormLabel>
-            <Select onValueChange={field.onChange} value={field.value || ''} disabled={availableRegimes.length === 0}>
+    <Form {...form}>
+      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+        <FormField
+          control={control}
+          name="rfc"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>RFC</FormLabel>
+              <FormControl>
+                <Input {...field} className="uppercase" maxLength={13} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="XAXX010101000" />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <FormField
+          control={control}
+          name="name"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Nombre o razón social</FormLabel>
+              <FormControl>
+                <Input {...field} className="uppercase" maxLength={254} autoComplete="organization" autoCapitalize="characters" />
+              </FormControl>
+              <FormDescription>
+                Tal como aparece en tu Constancia de Situación Fiscal, sin el régimen societario (por ejemplo, sin &quot;S.A. de C.V.&quot;).
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <FormField
+          control={control}
+          name="address.zip"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Código postal fiscal</FormLabel>
+              <FormControl>
+                <Input {...field} inputMode="numeric" maxLength={5} autoComplete="postal-code" placeholder="34000" />
+              </FormControl>
+              <FormDescription>El del domicilio fiscal.</FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <FormField
+          control={control}
+          name="taxSystem"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Régimen fiscal</FormLabel>
+              <Select value={field.value} onValueChange={field.onChange}>
                 <FormControl>
-                    <SelectTrigger>
-                    <SelectValue placeholder="Seleccione su régimen fiscal..." />
-                    </SelectTrigger>
+                  <SelectTrigger ref={field.ref} onBlur={field.onBlur}>
+                    <SelectValue placeholder="Elige tu régimen" />
+                  </SelectTrigger>
                 </FormControl>
                 <SelectContent>
-                    {availableRegimes.map(opt => <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>)}
+                  {regimes.map((r) => (
+                    <SelectItem key={r.code} value={r.code}>
+                      {r.code} - {r.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
-            </Select>
-            <FormMessage />
-          </FormItem>
-        )}
-      />
-      <FormField
-        control={control}
-        name="cfdiUse"
-        render={({ field }) => (
-          <FormItem>
-            <FormLabel>Uso de CFDI</FormLabel>
-             <Select onValueChange={field.onChange} value={field.value || ''}>
+              </Select>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <FormField
+          control={control}
+          name="cfdiUse"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Uso del CFDI</FormLabel>
+              <Select value={field.value} onValueChange={field.onChange} disabled={!taxSystem}>
                 <FormControl>
-                    <SelectTrigger>
-                    <SelectValue placeholder="Seleccione un uso de CFDI..." />
-                    </SelectTrigger>
+                  <SelectTrigger ref={field.ref} onBlur={field.onBlur}>
+                    <SelectValue placeholder={taxSystem ? 'Elige el uso' : 'Primero elige tu régimen'} />
+                  </SelectTrigger>
                 </FormControl>
                 <SelectContent>
-                    {cfdiUseOptions.map(opt => <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>)}
+                  {cfdiUses.map((u) => (
+                    <SelectItem key={u.code} value={u.code}>
+                      {u.code} - {u.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
-            </Select>
-            <FormMessage />
-          </FormItem>
-        )}
-      />
-    </div>
+              </Select>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <FormField
+          control={control}
+          name="email"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Correo electrónico</FormLabel>
+              <FormControl>
+                <Input {...field} type="email" autoComplete="email" inputMode="email" />
+              </FormControl>
+              <FormDescription>Ahí te enviamos el PDF y el XML de tu factura.</FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <Button type="submit" size="lg" className="w-full" disabled={submitting}>
+          {submitting ? <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" /> : null}
+          Revisar y facturar
+        </Button>
+      </form>
+    </Form>
   );
 }

@@ -54,7 +54,7 @@ export const creditFeeCashId = (saleId: string, index: number) => `${saleId}__ab
 /** Llave de un intento de abono: el diálogo la genera una vez y la reusa en cada reintento (no hay lectura). */
 const newPaymentRequestId = (): string => doc(collection(db, 'cashDrawerTransactions')).id;
 
-// El portal pone `invoicingLockAt` (hora del servidor) mientras Facturapi timbra; con margen sobre su TTL de 60 s por si
+// El portal pone `invoicingLockAt` (hora del servidor) mientras Facturapi timbra; con margen sobre su TTL de 90 s por si
 // el reloj de la caja va adelantado.
 const INVOICING_LOCK_MS = 5 * 60_000;
 const isBeingInvoiced = (data: Loose, now: Date): boolean => {
@@ -315,7 +315,7 @@ const cancelSale = async (saleId: string, input: CancelSaleInput): Promise<Cance
         data,
       };
     }
-    if (hasActiveInvoice(data)) throw new PosError('INVOICED', 'La venta tiene un CFDI vigente: cancélalo primero en Facturación.');
+    if (hasActiveInvoice(data)) throw new PosError('INVOICED', 'La venta tiene un CFDI vigente o en proceso: cancélalo o concílialo primero en Facturación.');
     if (isBeingInvoiced(data, now)) throw new PosError('INVOICED', 'El cliente está facturando esta venta en este momento. Espera unos minutos y vuelve a intentarlo.');
     if (!input.allowPastDays && !isSameMxDay(data.saleDate, now)) {
       throw new PosError('NOT_ALLOWED', 'Solo las ventas de hoy se cancelan desde el punto de venta. Una de otro día la cancela quien puede revertir movimientos de caja.');

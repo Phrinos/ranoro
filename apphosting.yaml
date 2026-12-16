@@ -1,9 +1,13 @@
 # Settings to manage and configure a Firebase App Hosting backend.
 # https://firebase.google.com/docs/app-hosting/configure
 
+# Runtime: el backend `studio` corre nodejs24 (se fija en el backend, no aquí; medido el 15-dic-2026, acta 014).
 runConfig:
   minInstances: 0
+  # Tope de costo del taller: dos instancias bastan para su tráfico (acta 014).
   maxInstances: 2
-  concurrency: 80
+  # Las Server Actions aceptan cuerpos de hasta 6 MB (fotos de /cotiza, next.config.mjs) y se cargan en memoria antes
+  # de autenticar: con 80 peticiones a la vez no caben en 512 MiB. 20 × 6 MB sí, con holgura (B1 del acta 011).
+  concurrency: 20
   cpu: 1
   memoryMiB: 512

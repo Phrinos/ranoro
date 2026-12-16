@@ -2,6 +2,7 @@
 import type { Metadata, Viewport } from "next";
 import { BUSINESS } from "@/lib/constants/business";
 import { APP_THEME_COLOR } from "@/lib/design/tokens";
+import { Toaster } from "@/components/ui/toaster";
 import { archivo, archivoCondensed, archivoWide } from "./fonts";
 import "./globals.css";
 
@@ -47,7 +48,11 @@ export default function RootLayout({
       className={`${archivo.variable} ${archivoCondensed.variable} ${archivoWide.variable}`}
       suppressHydrationWarning
     >
-      <body className="font-sans">{children}</body>
+      <body className="font-sans">
+        {children}
+        {/* El único Toaster de la app: el sitio, /facturar, /s/[id], /login y el panel avisan por aquí (SHARED-01, WEB-03). */}
+        <Toaster />
+      </body>
     </html>
   );
 }

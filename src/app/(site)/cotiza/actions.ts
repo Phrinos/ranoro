@@ -14,7 +14,8 @@ import {
   reserveQuoteQuota,
 } from "@/lib/server/quote-requests";
 import { quoteFieldErrors, quoteFieldsFromFormData, quoteFieldsSchema } from "@/lib/quote-requests/schema";
-import { QUOTE_FORM_FIELDS, QUOTE_LIMITS, clientIpFromForwardedFor, type SubmitQuoteResult } from "@/lib/quote-requests/shared";
+import { clientIpFromForwardedFor } from "@/lib/client-ip";
+import { QUOTE_FORM_FIELDS, QUOTE_LIMITS, type SubmitQuoteResult } from "@/lib/quote-requests/shared";
 
 // Antes de leer las fotos o tocar Firestore: corta a quien martilla el formulario (también con envíos inválidos).
 const allowAttempt = createRateLimiter({ windowMs: 10 * 60_000, max: 8, maxKeys: 2_000 });

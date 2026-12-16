@@ -470,9 +470,13 @@ export function aggregateServiceSupplies(serviceItems: unknown): Record<string, 
   return out;
 }
 
-/** CFDI timbrado y no cancelado (BILL-04): la orden no se cancela hasta cancelar el CFDI. */
+/**
+ * CFDI timbrado y no cancelado (BILL-04), o un intento de timbrado sin confirmar (`invoicingAttemptKey`, acta 014): la
+ * orden o venta no se cancela hasta cancelar el CFDI o conciliar el intento en Facturación. Un CFDI `failed` no cuenta.
+ */
 export const hasActiveInvoice = (record: Record<string, unknown>): boolean =>
-  isNonEmptyString(record.invoiceId) && record.invoiceStatus !== 'canceled' && record.invoiceStatus !== 'cancelled';
+  isNonEmptyString(record.invoicingAttemptKey) ||
+  (isNonEmptyString(record.invoiceId) && !['canceled', 'cancelled', 'failed'].includes(String(record.invoiceStatus)));
 
 export interface CompleteServiceInput {
   serviceId: string;
@@ -697,7 +701,7 @@ const cancelService = async (serviceId: string, input: CancelServiceInput): Prom
       return { alreadyCancelled: true, wasDelivered: false, reversals: 0, depositReversals: 0, deposit: depositCancellation(null), data };
     }
     if (hasActiveInvoice(data)) {
-      throw new ServiceOrderError('INVOICED', 'La orden tiene un CFDI vigente: cancélalo primero en Facturación.');
+      throw new ServiceOrderError('INVOICED', 'La orden tiene un CFDI vigente o en proceso: cancélalo o concílialo primero en Facturación.');
     }
     const wasDelivered = data.status === 'Entregado';
     if (wasDelivered && !input.allowDelivered) {

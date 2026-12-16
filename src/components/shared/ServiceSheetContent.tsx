@@ -63,6 +63,7 @@ import {
 } from "@/lib/bodywork-flow";
 import { formatMx, isDayKey, parseAnyDate } from "@/lib/date-mx";
 import { round2, splitIva } from "@/lib/money";
+import { INVOICE_POLICY_TEXT } from "@/lib/billing/policy";
 import type {
   PublicPhotoReport,
   PublicWorkshop,
@@ -1021,18 +1022,15 @@ function ServiceOrderTab({
                   <AlertTriangle className="h-5 w-5 shrink-0 text-warning" aria-hidden />
                   <div className="text-sm leading-relaxed text-foreground">
                     <p className="mb-1 text-xs font-bold uppercase tracking-wide text-warning">Políticas de facturación</p>
-                    <p className="mb-2">
-                      Tienes <strong>48 horas</strong> posteriores a la emisión de este ticket para facturar. Si es el último día del mes, debe generarse antes de las <strong>20:00 hrs</strong>.
-                    </p>
-                    <p>
-                      Toda cancelación o re-emisión por errores en los datos conlleva un costo administrativo de <strong>$250.00 MXN</strong>.
-                    </p>
+                    <p className="mb-2">{INVOICE_POLICY_TEXT.window}</p>
+                    <p>{INVOICE_POLICY_TEXT.reissue}</p>
                   </div>
                 </div>
 
+                {/* D35: la orden se factura con el id de este enlace (en la vista pública `service.id` es el enlace). */}
                 <div className="mt-4 flex justify-end">
                   <Button asChild size="lg" className="w-full sm:w-auto">
-                    <Link href={`/facturar?folio=${encodeURIComponent(service.folio || service.id)}&total=${totalCost}`} target="_blank">
+                    <Link href={`/facturar?orden=${encodeURIComponent(service.id)}`} target="_blank">
                       Ir al portal de facturación
                     </Link>
                   </Button>

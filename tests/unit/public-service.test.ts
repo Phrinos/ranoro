@@ -200,7 +200,7 @@ describe('toPublicServiceData: lista blanca de la copia pública (Corte 12)', ()
 });
 
 describe('stalePublicFields: lo que se borra de una copia vieja al reescribirla', () => {
-  it('borra lo que no está en la lista blanca y deja lo del sistema y las firmas', () => {
+  it('borra lo que no está en la lista blanca (también el CFDI, BILL-05) y deja lo del sistema y las firmas', () => {
     const existing = {
       serviceId: 'svc-1',
       isPublic: true,
@@ -215,9 +215,9 @@ describe('stalePublicFields: lo que se borra de una copia vieja al reescribirla'
       mileage: 1000,
     };
     expect(stalePublicFields(existing, { serviceLine: 'bodywork' }).sort()).toEqual(
-      ['customerPhone', 'mileage', 'originalQuoteItems', 'payments', 'workshopInfo'],
+      ['customerPhone', 'invoiceId', 'mileage', 'originalQuoteItems', 'payments', 'workshopInfo'],
     );
-    expect(stalePublicFields(existing, {}).sort()).toEqual(['customerPhone', 'originalQuoteItems', 'payments', 'workshopInfo']);
+    expect(stalePublicFields(existing, {}).sort()).toEqual(['customerPhone', 'invoiceId', 'originalQuoteItems', 'payments', 'workshopInfo']);
     expect(stalePublicFields(null, {})).toEqual([]);
   });
 
