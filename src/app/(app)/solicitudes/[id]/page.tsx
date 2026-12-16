@@ -170,7 +170,7 @@ function SolicitudDetail({ id }: { id: string }) {
       <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-bold tracking-tight md:text-3xl">{request.customerName || "Sin nombre"}</h1>
+            <h1 className="type-display text-3xl text-foreground">{request.customerName || "Sin nombre"}</h1>
             <QuoteStatusBadge status={request.status} />
           </div>
           <p className="text-sm text-muted-foreground">Recibida el {quoteDateLabel(request.createdAt) || "—"} desde el sitio.</p>

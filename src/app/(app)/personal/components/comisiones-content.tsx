@@ -35,7 +35,7 @@ export default function ComisionesContent({ allUsers, hrById }: ComisionesConten
         <CardHeader>
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div>
-              <CardTitle>Comisiones y Rendimiento</CardTitle>
+              <CardTitle>Comisiones y rendimiento</CardTitle>
               <CardDescription>
                 Resumen de tareas atendidas, ingresos generados, comisiones y sueldos mensuales.
               </CardDescription>
@@ -81,7 +81,7 @@ export default function ComisionesContent({ allUsers, hrById }: ComisionesConten
                   <span className="font-semibold text-foreground">{person.servicesCount}</span>
                 </div>
                 <div className="flex justify-between items-center text-muted-foreground">
-                  <span className="flex items-center gap-2"><DollarSign className="h-4 w-4" /> Ingreso Generado</span>
+                  <span className="flex items-center gap-2"><DollarSign className="h-4 w-4" /> Ingreso generado</span>
                   <span className="font-semibold text-foreground">{formatCurrency(person.generatedRevenue)}</span>
                 </div>
                 <div className="border-t border-border pt-3 mt-2 space-y-2">
@@ -95,7 +95,7 @@ export default function ComisionesContent({ allUsers, hrById }: ComisionesConten
                   </div>
                 </div>
                 <div className="flex justify-between items-center border-t border-border pt-3 mt-2 font-bold bg-muted p-2 rounded-lg">
-                  <span className="text-foreground flex items-center gap-2"><Wallet className="h-4 w-4" /> Total a Pagar</span>
+                  <span className="text-foreground flex items-center gap-2"><Wallet className="h-4 w-4" /> Total a pagar</span>
                   <span className="text-lg text-primary">{moneyOrDash(person.totalSalary)}</span>
                 </div>
               </CardContent>

@@ -70,7 +70,7 @@ function PageInner() {
   return (
     <RequirePermission permission="admin:settings">
       <TabbedPageLayout
-        title="Opciones y Configuración"
+        title="Opciones y configuración"
         description="Administra la información del taller y el formato de los tickets."
         activeTab={activeTab}
         onTabChange={(val) => router.replace(`${pathname}?tab=${val}`, { scroll: false })}

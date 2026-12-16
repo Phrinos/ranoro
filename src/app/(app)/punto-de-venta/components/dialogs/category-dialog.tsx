@@ -55,9 +55,9 @@ export function CategoryDialog({ open, onOpenChange, category, usedCount = 0, on
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-sm p-0 overflow-hidden">
         {/* Colored header */}
-        <div className="bg-red-700 text-white px-6 py-4">
-          <DialogTitle className="text-base font-bold text-white">{isEditing ? "Editar" : "Nueva"} Categoría</DialogTitle>
-          <DialogDescription className="text-red-200 text-xs mt-0.5">Define el tipo y nombre de esta categoría.</DialogDescription>
+        <div className="border-b px-6 py-4 pr-14">
+          <DialogTitle className="text-base font-bold">{isEditing ? "Editar" : "Nueva"} categoría</DialogTitle>
+          <DialogDescription className="text-xs mt-0.5">Define el tipo y nombre de esta categoría.</DialogDescription>
         </div>
         <div className="p-6">
           <Form {...form}>
@@ -66,7 +66,7 @@ export function CategoryDialog({ open, onOpenChange, category, usedCount = 0, on
               <FormField control={form.control} name="type" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Tipo</FormLabel>
-                  <div className="flex gap-2 p-1 bg-white border border-slate-200 rounded-xl">
+                  <div className="flex gap-2 p-1 bg-card border border-border rounded-xl">
                     {([["product", "Producto", Package], ["service", "Servicio", Wrench]] as const).map(([val, label, Icon]) => (
                       <button
                         key={val}
@@ -75,8 +75,8 @@ export function CategoryDialog({ open, onOpenChange, category, usedCount = 0, on
                         className={cn(
                           "flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold transition-all",
                           type === val
-                            ? "bg-red-600 text-white shadow-sm"
-                            : "text-muted-foreground hover:text-foreground hover:bg-slate-50"
+                            ? "bg-primary text-primary-foreground shadow-sm"
+                            : "text-muted-foreground hover:text-foreground hover:bg-muted"
                         )}
                       >
                         <Icon className="h-4 w-4" /> {label}
@@ -106,7 +106,7 @@ export function CategoryDialog({ open, onOpenChange, category, usedCount = 0, on
 
               <DialogFooter>
                 <Button type="button" variant="outline" disabled={form.formState.isSubmitting} onClick={() => onOpenChange(false)}>Cancelar</Button>
-                <Button type="submit" className="bg-red-700 hover:bg-red-800 text-white" disabled={form.formState.isSubmitting}>
+                <Button type="submit" disabled={form.formState.isSubmitting}>
                   {form.formState.isSubmitting ? "Guardando…" : isEditing ? "Actualizar" : "Crear"}
                 </Button>
               </DialogFooter>

@@ -164,13 +164,13 @@ export function InventorySearchDialog({
 
         <div className="px-6 pt-4">
           <div className="relative">
-            <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
               ref={inputRef}
               placeholder="Buscar por nombre, SKU, categoría, marca..."
+              aria-label="Buscar artículo del inventario"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              containerClassName="pl-10 h-11"
+              leftIcon={<SearchIcon className="h-4 w-4 text-subtle-foreground" aria-hidden />}
               autoFocus
             />
           </div>

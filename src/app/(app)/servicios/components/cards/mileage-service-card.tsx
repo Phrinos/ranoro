@@ -63,7 +63,7 @@ export function MileageServiceCard({
             type="number"
             placeholder="0"
             value={currentMileage ?? ""}
-            containerClassName="h-touch text-right text-lg font-bold tabular-nums"
+            className="h-touch text-right text-lg font-bold tabular-nums"
             onChange={(e) => {
               const val = e.target.value;
               onUpdateCurrentMileage?.(val === "" ? null : Number(val));
@@ -133,7 +133,7 @@ export function MileageServiceCard({
               placeholder="0 km"
               value={nextMileage}
               aria-label="Kilometraje del próximo servicio"
-              containerClassName="h-8 min-w-0 flex-1 px-2 text-right text-xs tabular-nums"
+              containerClassName="min-w-0 flex-1" className="h-8 px-2 text-right text-xs tabular-nums"
               onChange={(e) => {
                 const v = e.target.value;
                 if (v === "") {

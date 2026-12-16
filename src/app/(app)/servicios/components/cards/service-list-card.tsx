@@ -98,7 +98,20 @@ export function ServiceListCard({
     [personnel, service.technicianId]
   );
 
+  // La fecha que corresponde a la fase: una orden entregada o en taller no muestra una cita que quedó atrás o que nunca
+  // ocurrió (la cita propuesta puede ser posterior al ingreso real).
+  const phaseDate =
+    service.status === "Entregado"
+      ? service.deliveryDateTime
+      : service.status === "En Taller"
+        ? service.receptionDateTime
+        : service.status === "Agendado" || service.status === "Autorizado"
+          ? service.appointmentDateTime
+          : String(service.status) === "Cotizacion"
+            ? service.serviceDate
+            : null;
   const displayDate =
+    phaseDate ||
     service.appointmentDateTime ||
     service.receptionDateTime ||
     service.deliveryDateTime ||

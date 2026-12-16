@@ -94,7 +94,7 @@ export function VehicleDialog({
   };
 
   const isEdit = Boolean(vehicle?.id);
-  const dialogTitle = isEdit ? "Editar Vehículo" : "Nuevo Vehículo";
+  const dialogTitle = isEdit ? "Editar vehículo" : "Nuevo vehículo";
   const dialogDescription = isEdit
     ? "Actualiza los detalles del vehículo."
     : "Completa la información para un nuevo vehículo.";

@@ -123,13 +123,12 @@ export function SuppliersTab({ suppliers }: Props) {
     <>
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input aria-label="Buscar proveedor" placeholder="Buscar nombre, contacto, RFC…" value={search} onChange={(e) => setSearch(e.target.value)} containerClassName="pl-8" />
+          <div className="relative w-full flex-1 sm:w-auto sm:min-w-[200px]">
+            <Input aria-label="Buscar proveedor" placeholder="Buscar nombre, contacto, RFC…" value={search} onChange={(e) => setSearch(e.target.value)} leftIcon={<Search className="h-4 w-4 text-subtle-foreground" aria-hidden />} />
           </div>
           {canManage && (
             <Button onClick={openNew} className="w-full sm:w-auto">
-              <PlusCircle className="mr-2 h-4 w-4" /> Nuevo Proveedor
+              <PlusCircle className="mr-2 h-4 w-4" /> Nuevo proveedor
             </Button>
           )}
         </div>
@@ -162,7 +161,7 @@ export function SuppliersTab({ suppliers }: Props) {
                       </TableCell>
                       <TableCell className="text-sm">{s.contactPerson || "—"}</TableCell>
                       <TableCell className="text-sm">{s.phone ? formatPhoneDisplay(s.phone) : "—"}</TableCell>
-                      <TableCell className="text-sm font-mono">{s.rfc || "—"}</TableCell>
+                      <TableCell className="text-sm tabular-nums">{s.rfc || "—"}</TableCell>
                       <TableCell className={cn("text-right font-bold", debt(s) > 0 && "text-red-600")}>{formatCurrency(debt(s))}</TableCell>
                       {canSeePurchases && <TableCell className="text-right">{bought(s)}</TableCell>}
                       <TableCell>
@@ -205,7 +204,7 @@ export function SuppliersTab({ suppliers }: Props) {
                     <p className="font-semibold text-sm truncate">{s.name}</p>
                     {s.contactPerson && <p className="text-xs text-muted-foreground">{s.contactPerson}</p>}
                     {s.phone && <p className="text-[11px] text-muted-foreground flex items-center gap-1"><Phone className="h-3 w-3" />{formatPhoneDisplay(s.phone)}</p>}
-                    {s.rfc && <p className="text-[11px] text-muted-foreground font-mono">{s.rfc}</p>}
+                    {s.rfc && <p className="text-[11px] text-muted-foreground tabular-nums">{s.rfc}</p>}
                   </div>
                 </div>
                 <div className="text-right shrink-0">

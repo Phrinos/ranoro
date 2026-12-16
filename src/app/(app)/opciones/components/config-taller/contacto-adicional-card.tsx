@@ -14,7 +14,7 @@ export const ContactoAdicionalCard: React.FC = () => {
       <CardHeader className="bg-linear-to-r from-muted/50 to-muted/10 border-b border-border/50 pb-6">
         <CardTitle className="text-xl flex items-center gap-2">
           <UserCircle className="h-5 w-5 text-primary" />
-          Contacto Adicional
+          Contacto adicional
         </CardTitle>
         <CardDescription>
           Uso interno: no se publica en tickets ni en el portal.
@@ -29,8 +29,7 @@ export const ContactoAdicionalCard: React.FC = () => {
               <FormLabel className="text-xs uppercase tracking-wider text-muted-foreground font-bold">Nombre Completo</FormLabel>
               <FormControl>
                 <div className="relative">
-                  <UserCircle className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground/60" />
-                  <Input containerClassName="pl-9 h-10" placeholder="Ej. Juan Pérez" {...field} value={field.value ?? ''} />
+                  <Input leftIcon={<UserCircle className="h-4 w-4 text-subtle-foreground" aria-hidden />} placeholder="Ej. Juan Pérez" {...field} value={field.value ?? ''} />
                 </div>
               </FormControl>
               <FormMessage />
@@ -45,8 +44,7 @@ export const ContactoAdicionalCard: React.FC = () => {
               <FormLabel className="text-xs uppercase tracking-wider text-muted-foreground font-bold">WhatsApp / Teléfono</FormLabel>
               <FormControl>
                 <div className="relative">
-                  <PhoneCall className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground/60" />
-                  <Input containerClassName="pl-9 h-10" placeholder="618 123 4567" {...field} value={field.value ?? ''} />
+                  <Input leftIcon={<PhoneCall className="h-4 w-4 text-subtle-foreground" aria-hidden />} placeholder="618 123 4567" {...field} value={field.value ?? ''} />
                 </div>
               </FormControl>
               <FormMessage />
@@ -61,8 +59,7 @@ export const ContactoAdicionalCard: React.FC = () => {
               <FormLabel className="text-xs uppercase tracking-wider text-muted-foreground font-bold">Puesto o Cargo</FormLabel>
               <FormControl>
                 <div className="relative">
-                  <Briefcase className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground/60" />
-                  <Input containerClassName="pl-9 h-10" placeholder="Gerente de Servicio, Jefe de Taller..." {...field} value={field.value ?? ''} />
+                  <Input leftIcon={<Briefcase className="h-4 w-4 text-subtle-foreground" aria-hidden />} placeholder="Gerente de Servicio, Jefe de Taller..." {...field} value={field.value ?? ''} />
                 </div>
               </FormControl>
               <FormMessage />

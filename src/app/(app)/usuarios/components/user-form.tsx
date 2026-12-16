@@ -45,7 +45,7 @@ export function UserForm({ id, initialData, initialHr, lockRole = false, disable
 
   return (
     <Form {...form}>
-      <form id={id} onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+      <form id={id} onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-6">
         <fieldset disabled={disabled} className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField

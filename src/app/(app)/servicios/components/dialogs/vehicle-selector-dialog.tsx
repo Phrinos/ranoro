@@ -80,7 +80,7 @@ export function VehicleSelectorDialog({
         }}
       >
         <DialogHeader className="p-6 pb-3">
-          <DialogTitle>Seleccionar Vehículo</DialogTitle>
+          <DialogTitle>Seleccionar vehículo</DialogTitle>
           <DialogDescription>Busca un vehículo existente o crea uno nuevo.</DialogDescription>
         </DialogHeader>
 
@@ -120,7 +120,7 @@ export function VehicleSelectorDialog({
                     className="mt-2"
                   >
                     <PlusCircle className="mr-2 h-4 w-4" aria-hidden />
-                    Registrar "{searchTerm || "Nuevo Vehículo"}"
+                    Registrar "{searchTerm || "Nuevo vehículo"}"
                   </Button>
                 </div>
               </CommandEmpty>

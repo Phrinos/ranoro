@@ -44,10 +44,9 @@ function ProfileTextField({
           <FormLabel className={labelClass}>{label}</FormLabel>
           <FormControl>
             <div className="relative">
-              {IconComponent && <IconComponent className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground/60" />}
               <Input
                 type={type}
-                containerClassName={IconComponent ? 'pl-9 h-10' : 'h-10'}
+                leftIcon={IconComponent ? <IconComponent className="h-4 w-4 text-subtle-foreground" aria-hidden /> : undefined}
                 placeholder={placeholder}
                 {...field}
                 value={field.value ?? ''}
@@ -73,7 +72,7 @@ export const InfoGeneralCard: React.FC<InfoGeneralCardProps> = ({
       <CardHeader className="bg-linear-to-r from-muted/50 to-muted/10 border-b border-border/50 pb-6">
         <CardTitle className="text-xl flex items-center gap-2">
           <Building2 className="h-5 w-5 text-primary" />
-          Perfil del Taller
+          Perfil del taller
         </CardTitle>
         <CardDescription>
           Datos públicos: salen en los tickets, en la hoja de servicio y en el portal del cliente. Lo que dejes vacío no se muestra.
@@ -94,7 +93,7 @@ export const InfoGeneralCard: React.FC<InfoGeneralCardProps> = ({
           </div>
 
           <div className="flex-1 w-full text-center sm:text-left pt-2">
-            <h3 className="font-semibold text-base mb-1">Identidad Visual</h3>
+            <h3 className="font-semibold text-base mb-1">Identidad visual</h3>
             <p className="text-xs text-muted-foreground mb-4">
               Sube un logo (recomendado formato apaisado .png transparente).
             </p>
@@ -111,7 +110,7 @@ export const InfoGeneralCard: React.FC<InfoGeneralCardProps> = ({
               ) : (
                 <UploadCloud className="mr-2 h-4 w-4" />
               )}
-              {isUploading ? 'Subiendo...' : 'Actualizar Logo'}
+              {isUploading ? 'Subiendo...' : 'Actualizar logo'}
             </Button>
             <input
               type="file"

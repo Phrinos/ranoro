@@ -2,29 +2,39 @@
 "use client";
 
 import React, { useState, useMemo, useEffect, useCallback } from "react";
+import Link from "next/link";
 import { useFormContext } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Car, User as UserIcon, MessageSquare, Edit, ChevronDown } from "lucide-react";
 import type { Vehicle } from "@/types";
 import { VehicleSelectorDialog } from "../dialogs/vehicle-selector-dialog";
-import { toWaMe } from "@/lib/constants/business";
+import { formatPhoneDisplay, toWaMe } from "@/lib/constants/business";
 import { serviceLineOf } from "@/lib/bodywork";
 
 interface VehicleInfoCardProps {
   vehicles: Vehicle[];
   onEditVehicle?: (vehicle: Vehicle) => void;
   initialVehicleId?: string;
+  /** Sin «Cambiar vehículo» ni alta: el rol no puede cambiar el vehículo de la orden. */
+  readOnly?: boolean;
 }
 
 export function VehicleInfoCard({
   vehicles,
   onEditVehicle,
   initialVehicleId,
+  readOnly = false,
 }: VehicleInfoCardProps) {
   const { watch, setValue, getValues } = useFormContext();
   const [dialogOpen, setDialogOpen] = useState(false);
 
   const selectedVehicleId = watch("vehicleId") as string | undefined;
+  // Una cotización creada desde /solicitudes trae cliente, teléfono y vehículo escritos, aún sin vehículo ligado.
+  const pendingCustomer = String(watch("customerName") ?? "").trim();
+  const pendingPhone = formatPhoneDisplay(String(watch("customerPhone") ?? "").trim()) || "";
+  const pendingVehicle = String(watch("vehicleIdentifier") ?? "").trim();
+  const quoteRequestId = String(watch("quoteRequestId") ?? "").trim();
+  const pendingSummary = [pendingVehicle, pendingCustomer, pendingPhone].filter(Boolean).join(" · ");
 
   // D13: el kilometraje es de mecánica; una orden de carrocería no lo hereda del vehículo.
   const copyMileageFrom = useCallback(
@@ -58,7 +68,8 @@ export function VehicleInfoCard({
     const v = safeVehicles.find((veh) => veh.id === vehicleId);
     if (!v) return;
     setValue("vehicleId", v.id, { shouldValidate: true, shouldDirty: true });
-    setValue("customerName", v.ownerName ?? "", { shouldValidate: true, shouldDirty: true });
+    // Sin dueño registrado en el vehículo se conserva el cliente que ya traía la orden (p. ej. de una solicitud).
+    setValue("customerName", v.ownerName || getValues("customerName") || "", { shouldValidate: true, shouldDirty: true });
     copyMileageFrom(v);
     setDialogOpen(false);
   };
@@ -86,17 +97,19 @@ export function VehicleInfoCard({
                   <Edit className="h-4 w-4" aria-hidden />
                 </Button>
               )}
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-touch text-muted-foreground md:size-8"
-                onClick={() => setDialogOpen(true)}
-                title="Cambiar vehículo"
-                aria-label="Cambiar vehículo"
-              >
-                <ChevronDown className="h-4 w-4" aria-hidden />
-              </Button>
+              {!readOnly && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-touch text-muted-foreground md:size-8"
+                  onClick={() => setDialogOpen(true)}
+                  title="Cambiar vehículo"
+                  aria-label="Cambiar vehículo"
+                >
+                  <ChevronDown className="h-4 w-4" aria-hidden />
+                </Button>
+              )}
             </div>
           </div>
 
@@ -137,15 +150,35 @@ export function VehicleInfoCard({
             )}
           </div>
         </div>
+      ) : readOnly ? (
+        <div className="flex h-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-strong p-4">
+          <Car className="h-8 w-8 text-subtle-foreground" aria-hidden />
+          <p className="text-sm text-muted-foreground">La orden aún no tiene vehículo.</p>
+        </div>
       ) : (
         <div className="flex h-full cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-strong p-4 transition-colors hover:border-input hover:bg-muted/40"
           onClick={() => setDialogOpen(true)}
         >
           <Car className="h-8 w-8 text-subtle-foreground" aria-hidden />
           <Button type="button" variant="default">
-            <Car className="mr-2 h-4 w-4" aria-hidden /> Seleccionar Vehículo
+            <Car className="mr-2 h-4 w-4" aria-hidden /> Seleccionar vehículo
           </Button>
           <p className="text-xs text-muted-foreground">Haz clic para buscar un vehículo</p>
+          {pendingSummary && (
+            <p className="max-w-full text-center text-sm">
+              <span className="text-muted-foreground">De la solicitud: </span>
+              <span className="font-semibold">{pendingSummary}</span>
+            </p>
+          )}
+          {quoteRequestId && (
+            <Link
+              href={`/solicitudes/${quoteRequestId}`}
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex min-h-touch items-center text-sm font-semibold underline underline-offset-4 md:min-h-control"
+            >
+              Ver solicitud
+            </Link>
+          )}
         </div>
       )}
 

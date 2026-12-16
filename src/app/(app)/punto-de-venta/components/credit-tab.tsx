@@ -51,7 +51,7 @@ function CustomerSales({
               <div className="grid grid-cols-2 sm:grid-cols-6 gap-x-4 gap-y-1 text-sm flex-1 min-w-0">
                 <div>
                   <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Folio</p>
-                  <p className="font-mono text-xs">{saleFolio(sale.id)}</p>
+                  <p className="tabular-nums text-xs">{saleFolio(sale.id)}</p>
                 </div>
                 <div>
                   <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Fecha</p>
@@ -71,11 +71,11 @@ function CustomerSales({
                 </div>
                 <div>
                   <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Pendiente</p>
-                  <p className="tabular-nums font-bold text-amber-700">{formatCurrency(credit.pending)}</p>
+                  <p className="tabular-nums font-bold text-warning">{formatCurrency(credit.pending)}</p>
                 </div>
               </div>
               {canCollect && (
-                <Button size="sm" className="gap-1.5 shrink-0" onClick={() => onCollect(sale)}>
+                <Button size="sm" className="h-control w-full gap-1.5 shrink-0 sm:w-auto md:h-9" onClick={() => onCollect(sale)}>
                   <HandCoins className="h-4 w-4" /> Registrar abono
                 </Button>
               )}
@@ -142,7 +142,7 @@ export function CreditTab() {
   }
 
   const kpiCards = [
-    { label: "Crédito pendiente", value: formatCurrency(kpis.pending), icon: Wallet, color: "text-amber-700" },
+    { label: "Crédito pendiente", value: formatCurrency(kpis.pending), icon: Wallet, color: "text-warning" },
     { label: "Clientes con saldo", value: String(kpis.customers), icon: Users },
     { label: "Ventas abiertas", value: String(kpis.openSales), icon: Receipt },
   ];
@@ -153,10 +153,10 @@ export function CreditTab() {
         {kpiCards.map(({ label, value, icon: Icon, color }) => (
           <Card key={label} className="shadow-xs">
             <CardContent className="p-4 flex items-center gap-3">
-              <Icon className="h-5 w-5 text-muted-foreground shrink-0" />
+              <Icon className="h-5 w-5 text-muted-foreground shrink-0" aria-hidden />
               <div>
-                {loaded ? <p className={cn("text-xl font-black", color)}>{value}</p> : <Skeleton className="h-7 w-24" />}
-                <p className="text-[11px] text-muted-foreground uppercase tracking-wide mt-0.5">{label}</p>
+                <p className="type-eyebrow">{label}</p>
+                {loaded ? <p className={cn("type-figure mt-1 text-2xl text-foreground", color)}>{value}</p> : <Skeleton className="mt-1 h-7 w-24" />}
               </div>
             </CardContent>
           </Card>
@@ -170,14 +170,60 @@ export function CreditTab() {
         </p>
       )}
       {loaded && sales.length >= OPEN_CREDIT_LIMIT && (
-        <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        <p role="status" className="rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm text-warning">
           Se muestran las primeras {OPEN_CREDIT_LIMIT} ventas con saldo; puede haber más.
         </p>
       )}
 
       <Card>
         <CardContent className="p-0">
-          <div className="overflow-x-auto">
+          {/* Móvil: tarjetas; la tabla de 8 columnas dejaba «Registrar abono» fuera de la pantalla. */}
+          <div className="divide-y sm:hidden">
+            {!loaded ? (
+              Array.from({ length: 3 }, (_, i) => (
+                <div key={`m-skeleton-${i}`} className="p-4"><Skeleton className="h-12 w-full" /></div>
+              ))
+            ) : summaries.length === 0 ? (
+              <div className="p-8 text-center text-sm text-muted-foreground">
+                <HandCoins className="mx-auto h-8 w-8 mb-2 opacity-20" />
+                {error ? "No se pudo cargar la lista." : "Nadie tiene saldo pendiente."}
+              </div>
+            ) : (
+              summaries.map((summary) => {
+                const isOpen = expanded.has(summary.key);
+                const panelId = `credit-m-${summary.key.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+                return (
+                  <div key={summary.key}>
+                    <button
+                      type="button"
+                      className="flex min-h-touch w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted/40"
+                      onClick={() => toggle(summary.key)}
+                      aria-expanded={isOpen}
+                      aria-controls={panelId}
+                    >
+                      {isOpen ? <ChevronDown className="h-4 w-4 shrink-0" aria-hidden /> : <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-semibold">{summary.name}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {formatPhoneDisplay(summary.phone) || "Sin teléfono"} · {summary.sales.length} venta{summary.sales.length === 1 ? "" : "s"}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-right">
+                        <span className="block text-[10px] uppercase tracking-wide text-muted-foreground">Pendiente</span>
+                        <span className="block tabular-nums font-bold text-warning">{formatCurrency(summary.pending)}</span>
+                      </span>
+                    </button>
+                    {isOpen && (
+                      <div id={panelId}>
+                        <CustomerSales summary={summary} canCollect={canCollect} onCollect={(sale) => openPayment(summary, sale)} />
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+          <div className="hidden overflow-x-auto sm:block">
             <Table>
               <TableHeader className="bg-muted/50">
                 <TableRow>
@@ -216,7 +262,7 @@ export function CreditTab() {
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8"
+                              className="size-control md:size-8"
                               onClick={() => toggle(summary.key)}
                               aria-expanded={isOpen}
                               aria-controls={panelId}
@@ -230,7 +276,7 @@ export function CreditTab() {
                           <TableCell className="text-center">{summary.sales.length}</TableCell>
                           <TableCell className="text-right tabular-nums">{formatCurrency(summary.credit)}</TableCell>
                           <TableCell className="text-right tabular-nums">{formatCurrency(summary.paid)}</TableCell>
-                          <TableCell className="text-right tabular-nums font-bold text-amber-700">{formatCurrency(summary.pending)}</TableCell>
+                          <TableCell className="text-right tabular-nums font-bold text-warning">{formatCurrency(summary.pending)}</TableCell>
                           <TableCell className="text-sm whitespace-nowrap">{dateLabel(summary.sales[0]?.saleDate)}</TableCell>
                         </TableRow>
                         {isOpen && (

@@ -58,6 +58,10 @@ describe('permisos de las órdenes por rol (SRV-17, SHARED-02)', () => {
   it('el Técnico guarda por el servidor y nunca cobra, cancela ni crea', () => {
     const tec = serviceAbilities(perms('services:view', 'services:edit', 'services:create', 'services:delete'), 'Técnico');
     expect(tec).toMatchObject({ edit: true, technicianSave: true, create: false, charge: false, cancel: false, cancelDelivered: false, deleteQuote: false });
+    // QA c19A H21: el Técnico no ve lo cobrado del día, aunque alguien le dé finances:view.
+    expect(serviceAbilities(perms('services:view', 'finances:view'), 'Técnico').viewRevenue).toBe(false);
+    expect(serviceAbilities(perms('services:view', 'finances:view'), 'Asesor').viewRevenue).toBe(true);
+    expect(serviceAbilities(perms('services:view'), 'Asesor').viewRevenue).toBe(false);
     expect(serviceAbilities(perms('services:edit'), 'Tecnico').technicianSave).toBe(true);
   });
 

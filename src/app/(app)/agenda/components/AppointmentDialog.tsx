@@ -48,11 +48,11 @@ function QuoteOption({ quote }: { quote: ServiceRecord }) {
   const total = typeof quote.totalCost === "number" ? quote.totalCost : null;
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="font-bold text-slate-800">
+      <span className="font-bold text-foreground">
         Folio: {displayServiceFolio(quote)}
-        {total !== null && <span className="text-amber-600 ml-1">{formatMXN(total)}</span>}
+        {total !== null && <span className="text-warning ml-1">{formatMXN(total)}</span>}
       </span>
-      <span className="text-[10px] text-slate-500 uppercase tracking-wider font-semibold">
+      <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">
         {created ? formatMx(created, "dd/MM/yyyy") : "Sin fecha"} • {asText(quote.description) || asText(quote.serviceTypeLabel) || "Servicio general"}
       </span>
     </div>
@@ -336,7 +336,7 @@ export function AppointmentDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="max-w-5xl w-[95vw] max-h-[90vh] overflow-hidden p-0 border-0 shadow-2xl rounded-2xl flex flex-col bg-slate-50"
+        className="max-w-5xl w-[95vw] max-h-[90vh] overflow-hidden p-0 border-0 shadow-2xl rounded-2xl flex flex-col bg-muted"
         onCloseAutoFocus={(e) => {
           const el = returnFocusRef?.current;
           if (el && el.isConnected) {
@@ -345,25 +345,25 @@ export function AppointmentDialog({
           }
         }}
       >
-        <div className="bg-white px-6 py-4 border-b border-slate-100 flex items-center justify-between z-10 shrink-0">
+        <div className="bg-card px-6 py-4 border-b border-border flex items-center justify-between z-10 shrink-0">
           <div>
-            <DialogTitle className="text-xl font-black flex items-center gap-2.5 text-slate-800">
+            <DialogTitle className="text-xl font-black flex items-center gap-2.5 text-foreground">
               <div className="bg-primary/10 p-2 rounded-xl">
                  <CalendarIcon className="h-5 w-5 text-primary" />
               </div>
               {isEdit ? "Editar cita" : "Nueva cita"}
             </DialogTitle>
-            <DialogDescription className="text-xs font-semibold text-slate-500 mt-1 ml-12">
+            <DialogDescription className="text-xs font-semibold text-muted-foreground mt-1 ml-12">
               Horario de recepción en hora del taller (CDMX), una ronda por hora.
             </DialogDescription>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto bg-slate-50/50 p-4 md:p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto bg-muted/50 p-4 md:p-6 space-y-6">
 
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs grid grid-cols-1 md:grid-cols-4 gap-5">
+          <div className="bg-card p-5 rounded-2xl border border-border shadow-xs grid grid-cols-1 md:grid-cols-4 gap-5">
              <div className="space-y-2">
-               <Label htmlFor="appt-date" className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
+               <Label htmlFor="appt-date" className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
                  <CalendarIcon className="h-3.5 w-3.5 text-primary" /> Fecha
                </Label>
                <Input
@@ -372,21 +372,21 @@ export function AppointmentDialog({
                  value={dateStr}
                  onChange={(e) => setDateStr(e.target.value)}
                  aria-describedby={dayClosed ? "appt-date-closed" : undefined}
-                 containerClassName="h-12 rounded-xl bg-slate-50 border-slate-200 cursor-pointer font-bold text-slate-700"
+                 className="h-12 cursor-pointer font-bold"
                />
                {dayClosed && (
-                 <p id="appt-date-closed" className="text-[11px] font-semibold text-amber-700">
+                 <p id="appt-date-closed" className="text-[11px] font-semibold text-warning">
                    El taller no recibe citas ese día (domingo, festivo o cierre).
                  </p>
                )}
              </div>
 
              <div className="space-y-2">
-               <Label htmlFor="appt-time" className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
+               <Label htmlFor="appt-time" className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
                  <Clock className="h-3.5 w-3.5 text-primary" /> Ronda
                </Label>
                <Select value={timeStr} onValueChange={setTimeStr}>
-                 <SelectTrigger id="appt-time" className="h-12 bg-slate-50 border-slate-200 rounded-xl font-bold text-slate-700">
+                 <SelectTrigger id="appt-time" className="h-12 bg-muted border-border rounded-xl font-bold text-foreground">
                    <SelectValue />
                  </SelectTrigger>
                  <SelectContent>
@@ -400,9 +400,9 @@ export function AppointmentDialog({
              </div>
 
              <div className="space-y-2">
-               <Label htmlFor="appt-kind" className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Tipo de cita</Label>
+               <Label htmlFor="appt-kind" className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Tipo de cita</Label>
                <Select value={appointmentKind} onValueChange={(v) => setAppointmentKind(v as AppointmentKind)}>
-                 <SelectTrigger id="appt-kind" className="h-12 bg-slate-50 border-slate-200 rounded-xl font-bold text-slate-700">
+                 <SelectTrigger id="appt-kind" className="h-12 bg-muted border-border rounded-xl font-bold text-foreground">
                    <SelectValue />
                  </SelectTrigger>
                  <SelectContent>
@@ -414,9 +414,9 @@ export function AppointmentDialog({
              </div>
 
              <div className="space-y-2">
-               <Label htmlFor="appt-status" className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Estado</Label>
+               <Label htmlFor="appt-status" className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Estado</Label>
                <Select value={status} onValueChange={(v) => setStatus(v as Appointment["status"])}>
-                 <SelectTrigger id="appt-status" className="h-12 bg-slate-50 border-slate-200 rounded-xl font-bold text-slate-700">
+                 <SelectTrigger id="appt-status" className="h-12 bg-muted border-border rounded-xl font-bold text-foreground">
                    <SelectValue />
                  </SelectTrigger>
                  <SelectContent>
@@ -432,20 +432,20 @@ export function AppointmentDialog({
 
              <div className="space-y-4">
                {loadingVehicle && (
-                 <div className="flex items-center gap-2 text-sm text-slate-500 font-medium h-14">
+                 <div className="flex items-center gap-2 text-sm text-muted-foreground font-medium h-14">
                    <Loader2 className="h-4 w-4 animate-spin" /> Cargando vehículo...
                  </div>
                )}
 
                {vehicleLoadFailed && !selectedVehicle && (
-                 <p role="alert" className="text-sm font-semibold text-red-700">
+                 <p role="alert" className="text-sm font-semibold text-destructive">
                    No se pudo cargar el vehículo de la cita. Búscalo por placa o vuelve a abrir la cita.
                  </p>
                )}
 
                {!selectedVehicle && !loadingVehicle && (
                 <div className="space-y-3">
-                  <Label htmlFor="appt-plate" className="text-xs font-bold uppercase tracking-widest text-slate-400 flex items-center gap-2">
+                  <Label htmlFor="appt-plate" className="text-xs font-bold uppercase tracking-widest text-muted-foreground flex items-center gap-2">
                     <Search className="h-4 w-4 text-primary" /> Buscar vehículo por placa
                   </Label>
                   <div className="flex gap-2">
@@ -465,34 +465,34 @@ export function AppointmentDialog({
                             void handleSearch(true);
                           }
                         }}
-                        containerClassName="font-mono font-bold text-lg uppercase pl-12 h-14 rounded-xl bg-slate-50 border-slate-200 focus-visible:ring-primary/20"
+                        leftIcon={<Car className="h-5 w-5 text-muted-foreground" aria-hidden />}
+                        className="h-14 text-lg font-bold uppercase tabular-nums"
                         maxLength={12}
                         autoComplete="off"
                       />
-                      <Car className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400" aria-hidden />
                     </div>
-                    <Button type="button" onClick={() => void handleSearch(true)} disabled={isSearching || normalizePlate(plateQuery).length < 3} className="h-14 px-6 rounded-xl font-bold bg-slate-800 hover:bg-slate-700 text-white shadow-md">
+                    <Button type="button" onClick={() => void handleSearch(true)} disabled={isSearching || normalizePlate(plateQuery).length < 3} className="h-14 px-6 rounded-xl font-bold">
                       {isSearching ? <Loader2 className="h-5 w-5 animate-spin" /> : "Buscar"}
                     </Button>
                   </div>
-                  <p className="text-[11px] text-slate-400 font-medium">Busca las placas que empiezan con lo que escribes.</p>
+                  <p className="text-[11px] text-muted-foreground font-medium">Busca las placas que empiezan con lo que escribes.</p>
 
                   {searchResults.length > 0 && (
-                    <div className="border border-slate-200 rounded-xl bg-white shadow-lg shadow-slate-200/50 divide-y divide-slate-100 max-h-48 overflow-y-auto mt-2">
+                    <div className="border border-border rounded-xl bg-card shadow-lg divide-y divide-border max-h-48 overflow-y-auto mt-2">
                       {searchResults.map((v) => (
                         <button
                           key={v.id}
                           type="button"
                           onClick={() => handleSelectVehicle(v)}
-                          className="w-full text-left px-5 py-3 hover:bg-slate-50 focus-visible:bg-slate-50 transition-colors flex items-center justify-between group"
+                          className="w-full text-left px-5 py-3 hover:bg-muted focus-visible:bg-muted transition-colors flex items-center justify-between group"
                         >
                           <div className="flex items-center gap-4">
                             <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
                               <Car className="h-5 w-5 text-primary" aria-hidden />
                             </div>
                             <div>
-                              <p className="font-mono font-black text-slate-800 text-base leading-none">{v.licensePlate}</p>
-                              <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-1">{v.make} {v.model} {v.year}</p>
+                              <p className="type-figure text-foreground text-base leading-none">{v.licensePlate}</p>
+                              <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider mt-1">{v.make} {v.model} {v.year}</p>
                             </div>
                           </div>
                           <Check className="h-5 w-5 text-primary opacity-0 group-hover:opacity-100 transition-opacity" aria-hidden />
@@ -504,29 +504,29 @@ export function AppointmentDialog({
                )}
 
                {selectedVehicle && (
-                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 flex items-center gap-4 shadow-sm animate-in fade-in zoom-in-95">
-                  <div className="bg-white p-2.5 rounded-xl border border-emerald-100 shadow-xs shrink-0">
-                    <Car className="h-6 w-6 text-emerald-600" aria-hidden />
+                <div className="rounded-2xl border border-success/30 bg-success-soft/50 p-4 flex items-center gap-4 shadow-sm animate-in fade-in zoom-in-95">
+                  <div className="bg-card p-2.5 rounded-xl border border-success/30 shadow-xs shrink-0">
+                    <Car className="h-6 w-6 text-success" aria-hidden />
                   </div>
                   <div className="flex-1">
-                    <p className="text-[10px] font-bold text-emerald-600/70 uppercase tracking-widest mb-1">Vehículo seleccionado</p>
+                    <p className="text-[10px] font-bold text-success/70 uppercase tracking-widest mb-1">Vehículo seleccionado</p>
                     <div className="flex items-end gap-2">
-                      <p className="font-mono font-black text-xl text-emerald-900 leading-none">{selectedVehicle.licensePlate}</p>
-                      <p className="text-xs font-bold text-emerald-700 pb-0.5">{selectedVehicle.make} {selectedVehicle.model} {selectedVehicle.year}</p>
+                      <p className="type-figure text-xl text-success leading-none">{selectedVehicle.licensePlate}</p>
+                      <p className="text-xs font-bold text-success pb-0.5">{selectedVehicle.make} {selectedVehicle.model} {selectedVehicle.year}</p>
                     </div>
                   </div>
                   {selectedVehicle.ownerName && (
-                     <div className="border-l border-emerald-200 pl-4 ml-2 mr-2 hidden sm:block">
-                        <p className="text-[10px] font-bold text-emerald-600/70 uppercase tracking-widest mb-1">Propietario</p>
-                        <p className="font-bold text-sm text-emerald-900 truncate max-w-[120px]">{selectedVehicle.ownerName}</p>
+                     <div className="border-l border-success/30 pl-4 ml-2 mr-2 hidden sm:block">
+                        <p className="text-[10px] font-bold text-success/70 uppercase tracking-widest mb-1">Propietario</p>
+                        <p className="font-bold text-sm text-success truncate max-w-[120px]">{selectedVehicle.ownerName}</p>
                      </div>
                   )}
-                  <div className="border-l border-emerald-200 pl-3">
+                  <div className="border-l border-success/30 pl-3">
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="h-9 w-9 text-emerald-700 hover:bg-emerald-100/50 hover:text-emerald-900 transition-colors"
+                      className="h-9 w-9 text-success hover:bg-success-soft/50 hover:text-success transition-colors"
                       onClick={clearVehicle}
                       title="Cambiar vehículo"
                       aria-label="Cambiar vehículo"
@@ -538,37 +538,37 @@ export function AppointmentDialog({
                )}
 
                {showTemporalForm && (
-                <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-5 space-y-4 animate-in fade-in zoom-in-95">
-                  <div className="flex items-center gap-2 border-b border-amber-200/50 pb-3">
-                    <AlertCircle className="h-5 w-5 text-amber-600" aria-hidden />
-                    <p className="text-sm font-bold text-amber-900">
+                <div className="rounded-2xl border border-warning/30 bg-warning-soft/50 p-5 space-y-4 animate-in fade-in zoom-in-95">
+                  <div className="flex items-center gap-2 border-b border-warning/30 pb-3">
+                    <AlertCircle className="h-5 w-5 text-warning" aria-hidden />
+                    <p className="text-sm font-bold text-warning">
                       {isEdit ? "Vehículo sin registrar: datos capturados en la cita." : "Vehículo no encontrado. Ingresa los datos iniciales."}
                     </p>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div className="space-y-1.5">
-                      <Label htmlFor="appt-temp-make" className="text-[10px] font-bold text-amber-800/70 uppercase tracking-widest">Marca</Label>
-                      <Input id="appt-temp-make" containerClassName="h-10 bg-white border-amber-200/50" placeholder="Ej. Nissan" value={tempMake} onChange={e => setTempMake(e.target.value)} />
+                      <Label htmlFor="appt-temp-make" className="text-[10px] font-bold text-warning/70 uppercase tracking-widest">Marca</Label>
+                      <Input id="appt-temp-make" className="h-10" placeholder="Ej. Nissan" value={tempMake} onChange={e => setTempMake(e.target.value)} />
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="appt-temp-model" className="text-[10px] font-bold text-amber-800/70 uppercase tracking-widest">Modelo</Label>
-                      <Input id="appt-temp-model" containerClassName="h-10 bg-white border-amber-200/50" placeholder="Ej. Sentra" value={tempModel} onChange={e => setTempModel(e.target.value)} />
+                      <Label htmlFor="appt-temp-model" className="text-[10px] font-bold text-warning/70 uppercase tracking-widest">Modelo</Label>
+                      <Input id="appt-temp-model" className="h-10" placeholder="Ej. Sentra" value={tempModel} onChange={e => setTempModel(e.target.value)} />
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="appt-temp-year" className="text-[10px] font-bold text-amber-800/70 uppercase tracking-widest">Año</Label>
-                      <Input id="appt-temp-year" containerClassName="h-10 bg-white border-amber-200/50" placeholder="Ej. 2018" value={tempYear} onChange={e => setTempYear(e.target.value)} maxLength={4} inputMode="numeric" />
+                      <Label htmlFor="appt-temp-year" className="text-[10px] font-bold text-warning/70 uppercase tracking-widest">Año</Label>
+                      <Input id="appt-temp-year" className="h-10" placeholder="Ej. 2018" value={tempYear} onChange={e => setTempYear(e.target.value)} maxLength={4} inputMode="numeric" />
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <Label htmlFor="appt-temp-name" className="text-[10px] font-bold text-amber-800/70 uppercase tracking-widest flex items-center gap-1.5"><UserIcon className="h-3 w-3" /> Nombre del cliente</Label>
-                      <Input id="appt-temp-name" containerClassName="h-10 bg-white border-amber-200/50" placeholder="Nombre completo" value={tempName} onChange={e => setTempName(e.target.value)} />
+                      <Label htmlFor="appt-temp-name" className="text-[10px] font-bold text-warning/70 uppercase tracking-widest flex items-center gap-1.5"><UserIcon className="h-3 w-3" /> Nombre del cliente</Label>
+                      <Input id="appt-temp-name" className="h-10" placeholder="Nombre completo" value={tempName} onChange={e => setTempName(e.target.value)} />
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="appt-temp-phone" className="text-[10px] font-bold text-amber-800/70 uppercase tracking-widest flex items-center gap-1.5"><Phone className="h-3 w-3" /> Teléfono</Label>
-                      <Input id="appt-temp-phone" containerClassName="h-10 bg-white border-amber-200/50" placeholder="10 dígitos" value={tempPhone} onChange={e => setTempPhone(e.target.value)} inputMode="tel" />
+                      <Label htmlFor="appt-temp-phone" className="text-[10px] font-bold text-warning/70 uppercase tracking-widest flex items-center gap-1.5"><Phone className="h-3 w-3" /> Teléfono</Label>
+                      <Input id="appt-temp-phone" className="h-10" placeholder="10 dígitos" value={tempPhone} onChange={e => setTempPhone(e.target.value)} inputMode="tel" />
                     </div>
                   </div>
                  </div>
@@ -576,24 +576,24 @@ export function AppointmentDialog({
              </div>
 
              <div className="space-y-4">
-               <div className="bg-white rounded-2xl border border-amber-200/60 p-5 shadow-xs">
-                 <Label htmlFor="appt-quote" className="text-[10px] font-bold text-amber-600 uppercase tracking-widest flex items-center gap-2 mb-3">
+               <div className="bg-card rounded-2xl border border-warning/30 p-5 shadow-xs">
+                 <Label htmlFor="appt-quote" className="text-[10px] font-bold text-warning uppercase tracking-widest flex items-center gap-2 mb-3">
                    <FileText className="h-3.5 w-3.5" /> Cotización vinculada
                  </Label>
                  {loadingQuotes ? (
-                    <div className="flex items-center gap-2 text-sm text-slate-500 font-medium h-12">
+                    <div className="flex items-center gap-2 text-sm text-muted-foreground font-medium h-12">
                        <Loader2 className="h-4 w-4 animate-spin" /> Cargando cotizaciones...
                     </div>
                  ) : prevQuotes.length > 0 || quoteNotListed ? (
                     <Select value={selectedQuoteId} onValueChange={setSelectedQuoteId}>
-                       <SelectTrigger id="appt-quote" className="h-[3.25rem] bg-white border-amber-200 rounded-xl text-left">
+                       <SelectTrigger id="appt-quote" className="h-[3.25rem] bg-card border-warning/30 rounded-xl text-left">
                           <SelectValue />
                        </SelectTrigger>
                        <SelectContent>
-                          <SelectItem value={NO_QUOTE} className="italic font-medium text-slate-500">Ninguna cotización vinculada</SelectItem>
+                          <SelectItem value={NO_QUOTE} className="italic font-medium text-muted-foreground">Ninguna cotización vinculada</SelectItem>
                           {quoteNotListed && (
                             <SelectItem value={selectedQuoteId} className="py-2">
-                              <span className="font-bold text-slate-800">Vinculada: {displayServiceFolio({ id: selectedQuoteId })}</span>
+                              <span className="font-bold text-foreground">Vinculada: {displayServiceFolio({ id: selectedQuoteId })}</span>
                             </SelectItem>
                           )}
                           {prevQuotes.map((q) => (
@@ -604,19 +604,19 @@ export function AppointmentDialog({
                        </SelectContent>
                     </Select>
                  ) : (
-                    <p className="text-xs font-semibold text-slate-400 italic">
+                    <p className="text-xs font-semibold text-muted-foreground italic">
                       {selectedVehicle ? "No hay cotizaciones para este vehículo." : "Elige un vehículo registrado para ver sus cotizaciones."}
                     </p>
                  )}
                </div>
 
-               <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
-                  <Label htmlFor="appt-category" className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
+               <div className="bg-card rounded-2xl border border-border p-5 shadow-xs space-y-3">
+                  <Label htmlFor="appt-category" className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
                      <Tag className="h-3.5 w-3.5 text-primary" /> Categoría de servicio
                   </Label>
                   <div className="flex gap-2">
                     <Select value={singleServiceType} onValueChange={setSingleServiceType}>
-                       <SelectTrigger id="appt-category" className="h-12 bg-slate-50 border-slate-200 rounded-xl font-semibold text-slate-700">
+                       <SelectTrigger id="appt-category" className="h-12 bg-muted border-border rounded-xl font-semibold text-foreground">
                           <SelectValue placeholder="Seleccionar..." />
                        </SelectTrigger>
                        <SelectContent>
@@ -629,7 +629,7 @@ export function AppointmentDialog({
                        </SelectContent>
                     </Select>
                     {singleServiceType && (
-                      <Button type="button" variant="ghost" size="icon" className="h-12 w-12 shrink-0 text-slate-400 hover:text-slate-700" onClick={() => setSingleServiceType("")} title="Quitar categoría" aria-label="Quitar categoría">
+                      <Button type="button" variant="ghost" size="icon" className="h-12 w-12 shrink-0 text-muted-foreground hover:text-foreground" onClick={() => setSingleServiceType("")} title="Quitar categoría" aria-label="Quitar categoría">
                         <XCircle className="h-5 w-5" />
                       </Button>
                     )}
@@ -639,13 +639,13 @@ export function AppointmentDialog({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="md:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
-               <Label htmlFor="appt-notes" className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
+            <div className="md:col-span-2 bg-card rounded-2xl border border-border p-5 shadow-xs space-y-3">
+               <Label htmlFor="appt-notes" className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
                   <Edit3 className="h-3.5 w-3.5 text-primary" /> ¿Qué se le hará? (Notas)
                </Label>
                <textarea
                   id="appt-notes"
-                  className="w-full h-24 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm font-medium text-slate-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/20 resize-none transition-all"
+                  className="w-full h-24 rounded-xl border border-border bg-muted p-4 text-sm font-medium text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/20 resize-none transition-all"
                   placeholder="Describe brevemente el daño reportado o el trabajo solicitado..."
                   value={notes}
                   onChange={e => setNotes(e.target.value)}
@@ -653,11 +653,11 @@ export function AppointmentDialog({
             </div>
 
             <div className="flex flex-col justify-end gap-3 pb-2">
-              <Button onClick={handleSave} disabled={isSaving || loadingVehicle || !canManage} className="h-14 rounded-xl font-black text-white shadow-lg bg-linear-to-b from-primary to-primary/80 hover:from-primary/90 hover:to-primary/70 transition-all active:scale-[0.98] text-base">
+              <Button onClick={handleSave} disabled={isSaving || loadingVehicle || !canManage} className="h-14 rounded-xl font-black shadow-xs transition-all active:scale-[0.98] text-base">
                 {isSaving ? <Loader2 className="h-5 w-5 animate-spin mr-2" /> : <Check className="h-5 w-5 mr-2" />}
                 {isEdit ? "Guardar cambios" : "Agendar cita"}
               </Button>
-              <Button variant="ghost" onClick={() => onOpenChange(false)} className="h-12 rounded-xl font-bold text-slate-500 hover:text-slate-700 hover:bg-slate-200/50">
+              <Button variant="ghost" onClick={() => onOpenChange(false)} className="h-12 rounded-xl font-bold text-muted-foreground hover:text-foreground hover:bg-secondary/50">
                 Cancelar
               </Button>
             </div>

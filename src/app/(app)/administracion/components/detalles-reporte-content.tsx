@@ -481,8 +481,7 @@ export function DetallesReporteContent({ rows, meta, dateRange, onDateRangeChang
               </SelectContent>
             </Select>
             <div className="relative flex-1 min-w-[160px]">
-              <Search className="absolute left-2.5 top-3 h-4 w-4 text-subtle-foreground" aria-hidden />
-              <Input placeholder="Buscar por concepto, notas o método…" aria-label="Buscar movimientos" containerClassName="pl-8" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <Input placeholder="Buscar por concepto, notas o método…" aria-label="Buscar movimientos" leftIcon={<Search className="h-4 w-4 text-subtle-foreground" aria-hidden />} value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
             <div className="flex items-center gap-2">
               <Checkbox id="show-linked" checked={showLinked} onCheckedChange={(v) => setShowLinked(v === true)} />
@@ -496,11 +495,11 @@ export function DetallesReporteContent({ rows, meta, dateRange, onDateRangeChang
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-[100px]">Fecha</TableHead>
-                  <TableHead className="w-[90px]">Tipo</TableHead>
+                  <TableHead className="hidden w-[100px] sm:table-cell">Fecha</TableHead>
+                  <TableHead className="hidden w-[90px] sm:table-cell">Tipo</TableHead>
                   <TableHead>Descripción</TableHead>
-                  <TableHead className="text-right w-[110px]">Costo</TableHead>
-                  <TableHead className="text-right w-[130px]">Utilidad (sin IVA)</TableHead>
+                  <TableHead className="hidden text-right w-[110px] md:table-cell">Costo</TableHead>
+                  <TableHead className="hidden text-right w-[130px] md:table-cell">Utilidad (sin IVA)</TableHead>
                   <TableHead className="text-right w-[120px]">Monto</TableHead>
                   <TableHead className="w-[44px]"><span className="sr-only">Acciones</span></TableHead>
                 </TableRow>
@@ -523,12 +522,12 @@ export function DetallesReporteContent({ rows, meta, dateRange, onDateRangeChang
                         onClick={() => setSelectedRow(row)}
                         className={cn("group cursor-pointer", !row.counts && "text-muted-foreground")}
                       >
-                        <TableCell className="text-xs text-muted-foreground whitespace-nowrap tabular-nums py-3">
+                        <TableCell className="hidden text-xs text-muted-foreground whitespace-nowrap tabular-nums py-3 sm:table-cell">
                           {formatMx(row.date, "dd MMM")}
                           <br />
                           <span className="text-[10px]">{formatMx(row.date, "HH:mm")}</span>
                         </TableCell>
-                        <TableCell className="py-3">
+                        <TableCell className="hidden py-3 sm:table-cell">
                           <div className="flex flex-col items-start gap-1">
                             <Badge variant={TYPE_BADGE[row.kind]} className="whitespace-nowrap px-2 text-[11px]">{row.kind}</Badge>
                             {row.retainedDeposit && <Badge variant="waiting" className="whitespace-nowrap px-2 text-[11px]">Anticipo retenido</Badge>}
@@ -540,16 +539,24 @@ export function DetallesReporteContent({ rows, meta, dateRange, onDateRangeChang
                         </TableCell>
                         <TableCell className="py-3">
                           <p className="text-sm font-medium leading-snug text-foreground group-hover:underline">{row.description}</p>
+                          <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums sm:hidden">
+                            {formatMx(row.date, "dd MMM HH:mm")} · {row.kind}
+                            {row.retainedDeposit ? " · Anticipo retenido" : ""}
+                            {depositLabel(row) ? ` · ${depositLabel(row)}` : ""}
+                            {row.isReversal && !depositLabel(row) ? " · Reversa" : ""}
+                            {reversedIds.has(row.id) ? " · Revertido" : ""}
+                            {!row.counts ? " · No suma" : ""}
+                          </p>
                           {row.notes && <p className="text-xs text-muted-foreground mt-0.5 leading-snug line-clamp-1">{row.notes}</p>}
                         </TableCell>
-                        <TableCell className="text-right py-3">
+                        <TableCell className="hidden text-right py-3 md:table-cell">
                           {row.profit !== null && row.cost > 0 ? (
                             <span className="text-sm tabular-nums text-muted-foreground">{formatCurrency(row.cost)}</span>
                           ) : (
                             <span className="text-xs text-muted-foreground">—</span>
                           )}
                         </TableCell>
-                        <TableCell className="text-right py-3">
+                        <TableCell className="hidden text-right py-3 md:table-cell">
                           {row.profit !== null ? (
                             <span className={cn("text-sm font-semibold tabular-nums", row.profit >= 0 ? "text-foreground" : "text-destructive")}>
                               {formatCurrency(row.profit)}
@@ -558,7 +565,7 @@ export function DetallesReporteContent({ rows, meta, dateRange, onDateRangeChang
                             <span className="text-xs text-muted-foreground">—</span>
                           )}
                         </TableCell>
-                        <TableCell className={cn("text-right font-semibold text-sm py-3 tabular-nums", row.isIncome ? "text-success" : "text-destructive")}>
+                        <TableCell className={cn("text-right font-semibold text-sm py-3 tabular-nums whitespace-nowrap", row.isIncome ? "text-success" : "text-destructive")}>
                           {row.isIncome ? "+" : "-"}
                           {formatCurrency(row.amount)}
                         </TableCell>

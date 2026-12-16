@@ -15,11 +15,16 @@ import { inventoryService } from '@/lib/services';
 import { capitalizeWords } from '@/lib/utils';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 
+const isPermissionDenied = (error: unknown): boolean =>
+    typeof error === 'object' && error !== null && 'code' in error && String(error.code).endsWith('permission-denied');
+
 interface TiposDeServicioProps {
     serviceTypes: ServiceTypeRecord[];
+    /** Las reglas solo dejan escribir `serviceTypes` al Superadministrador; los demás ven la lista en solo lectura. */
+    canEdit: boolean;
 }
 
-export function TiposDeServicioPageContent({ serviceTypes }: TiposDeServicioProps) {
+export function TiposDeServicioPageContent({ serviceTypes, canEdit }: TiposDeServicioProps) {
     const { toast } = useToast();
     const [isDialogOpen, setIsDialogOpen] = useState(false);
     const [editingType, setEditingType] = useState<ServiceTypeRecord | null>(null);
@@ -33,6 +38,7 @@ export function TiposDeServicioPageContent({ serviceTypes }: TiposDeServicioProp
 
     const handleSaveType = useCallback(async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!canEdit) return;
         const trimmedName = currentTypeName.trim();
         if (!trimmedName) {
             toast({ title: "Nombre vacío", variant: "destructive", description: "El nombre del tipo de servicio no puede estar vacío." });
@@ -51,19 +57,20 @@ export function TiposDeServicioPageContent({ serviceTypes }: TiposDeServicioProp
             setIsDialogOpen(false);
         } catch (error) {
             console.error("Error saving service type:", error);
-            toast({ title: "Error al guardar", variant: "destructive", description: "No se pudo guardar el tipo de servicio. Inténtalo de nuevo." });
+            toast({ title: "Error al guardar", variant: "destructive", description: isPermissionDenied(error) ? "No tienes permiso para este cambio." : "No se pudo guardar el tipo de servicio. Inténtalo de nuevo." });
         }
-    }, [currentTypeName, editingType, serviceTypes, toast]);
+    }, [canEdit, currentTypeName, editingType, serviceTypes, toast]);
 
     const handleDeleteType = useCallback(async (type: ServiceTypeRecord) => {
+        if (!canEdit) return;
         try {
             await inventoryService.deleteServiceType(type.id);
             toast({ title: "Tipo de servicio eliminado.", description: `El tipo de servicio "${type.name}" ha sido eliminado.`, variant: "destructive" });
         } catch (error) {
             console.error("Error deleting service type:", error);
-            toast({ title: "Error al eliminar", variant: "destructive", description: "No se pudo eliminar el tipo de servicio. Inténtalo de nuevo." });
+            toast({ title: "Error al eliminar", variant: "destructive", description: isPermissionDenied(error) ? "No tienes permiso para este cambio." : "No se pudo eliminar el tipo de servicio. Inténtalo de nuevo." });
         }
-    }, [toast]);
+    }, [canEdit, toast]);
     
     return (
         <div className="max-w-3xl mx-auto">
@@ -71,11 +78,15 @@ export function TiposDeServicioPageContent({ serviceTypes }: TiposDeServicioProp
                 <CardHeader className="flex flex-col gap-3 space-y-0 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
                     <div className="space-y-1.5">
                         <CardTitle>Tipos de servicio</CardTitle>
-                        <CardDescription>Gestiona las categorías de los servicios que ofreces.</CardDescription>
+                        <CardDescription>
+                            {canEdit ? "Gestiona las categorías de los servicios que ofreces." : "Solo el Superadministrador edita los tipos de servicio."}
+                        </CardDescription>
                     </div>
-                    <Button onClick={() => handleOpenDialog()} className="h-touch w-full sm:w-auto md:h-control">
-                        <PlusCircle className="mr-2 h-4 w-4" aria-hidden />Nuevo tipo
-                    </Button>
+                    {canEdit && (
+                        <Button onClick={() => handleOpenDialog()} className="h-touch w-full sm:w-auto md:h-control">
+                            <PlusCircle className="mr-2 h-4 w-4" aria-hidden />Nuevo tipo
+                        </Button>
+                    )}
                 </CardHeader>
                 <CardContent className="p-4 pt-0 sm:p-5 sm:pt-0">
                      <div className="rounded-md border">
@@ -83,7 +94,7 @@ export function TiposDeServicioPageContent({ serviceTypes }: TiposDeServicioProp
                         <TableHeader>
                             <TableRow>
                                 <TableHead>Nombre</TableHead>
-                                <TableHead className="text-right w-[100px]">Acciones</TableHead>
+                                {canEdit && <TableHead className="text-right w-[100px]">Acciones</TableHead>}
                             </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -91,6 +102,7 @@ export function TiposDeServicioPageContent({ serviceTypes }: TiposDeServicioProp
                                 serviceTypes.map(type => (
                                     <TableRow key={type.id}>
                                         <TableCell className="font-medium">{type.name}</TableCell>
+                                        {canEdit && (
                                         <TableCell className="text-right">
                                             <div className="flex items-center justify-end gap-1">
                                                 <Button variant="ghost" size="icon" className="size-touch md:size-control" onClick={() => handleOpenDialog(type)} aria-label={`Editar ${type.name}`}>
@@ -108,11 +120,12 @@ export function TiposDeServicioPageContent({ serviceTypes }: TiposDeServicioProp
                                                 />
                                             </div>
                                         </TableCell>
+                                        )}
                                     </TableRow>
                                 ))
                             ) : (
                                 <TableRow>
-                                    <TableCell colSpan={2} className="h-24 text-center text-muted-foreground">
+                                    <TableCell colSpan={canEdit ? 2 : 1} className="h-24 text-center text-muted-foreground">
                                         No hay tipos de servicio definidos.
                                     </TableCell>
                                 </TableRow>

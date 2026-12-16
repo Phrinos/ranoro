@@ -138,7 +138,7 @@ export const WORKSHOP_DEFAULTS: WorkshopConfig = {
   footerLine2: 'Para dudas o aclaraciones, no dude en contactarnos.',
   footerLine2Bold: false,
   // D28: el pie del desarrollador se conserva y es editable.
-  fixedFooterText: '© 2026 Ranoro® Sistema de Administracion de Talleres. Todos los derechos reservados.',
+  fixedFooterText: '© 2026 Ranoro® Sistema de Administración de Talleres. Todos los derechos reservados.',
   fixedFooterTextBold: false,
   features: { mecanica: false, facturacion: false },
   serviceLine: 'bodywork',

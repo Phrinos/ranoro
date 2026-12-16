@@ -42,14 +42,13 @@ export function UsersListTab({ users, currentUser }: Props) {
   return (
     <div className="space-y-4">
       <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
-        <div className="relative min-w-[200px] flex-1">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+        <div className="relative w-full flex-1 sm:w-auto sm:min-w-[200px]">
           <Input
             aria-label="Buscar usuarios"
             placeholder="Buscar por nombre, rol o correo…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            containerClassName="pl-8"
+            leftIcon={<Search className="h-4 w-4 text-subtle-foreground" aria-hidden />}
           />
         </div>
         <div className="flex w-full gap-2 sm:w-auto">
@@ -124,17 +123,17 @@ export function UsersListTab({ users, currentUser }: Props) {
           <Card key={user.id}>
             <CardContent className="p-4">
               <Link href={`/usuarios/${user.id}`} className="flex items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
                   <div className="shrink-0 rounded-full bg-muted p-2">
-                    <Shield className="h-5 w-5 text-muted-foreground" />
+                    <Shield className="h-5 w-5 text-muted-foreground" aria-hidden />
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold">{user.name}</p>
-                    <RoleBadge role={user.role} className="mt-0.5 text-[10px]" />
+                    <p className="truncate text-xs text-muted-foreground">{user.email || "Sin correo"}</p>
+                    <RoleBadge role={user.role} className="mt-1 text-[10px]" />
                   </div>
                 </div>
-                <div className="shrink-0 space-y-1 text-right">
-                  <p className="text-xs text-muted-foreground">{user.email || "Sin correo"}</p>
+                <div className="shrink-0">
                   <StatusBadge archived={user.isArchived} />
                 </div>
               </Link>

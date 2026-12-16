@@ -20,44 +20,44 @@ const STATUS_CONFIG: Record<
   Pendiente: {
     label: "Pendiente",
     icon: AlertCircle,
-    badge: "bg-amber-100 text-amber-700 border-amber-300",
-    card: "bg-amber-50/80 border-amber-200 hover:border-amber-300",
+    badge: "bg-warning-soft text-warning border-warning/30",
+    card: "bg-warning-soft/80 border-warning/30 hover:border-warning/50",
   },
   Confirmada: {
     label: "Confirmada",
     icon: CheckCircle,
-    badge: "bg-emerald-100 text-emerald-700 border-emerald-300",
-    card: "bg-emerald-50/80 border-emerald-200 hover:border-emerald-300",
+    badge: "bg-success-soft text-success border-success/30",
+    card: "bg-success-soft/80 border-success/30 hover:border-success/50",
   },
   Cancelada: {
     label: "Cancelada",
     icon: XCircle,
-    badge: "bg-red-100 text-red-700 border-red-300",
-    card: "bg-slate-50 border-slate-200",
+    badge: "bg-destructive-soft text-destructive border-destructive/30",
+    card: "bg-muted border-border",
   },
   Completada: {
     label: "Completada",
     icon: CheckCircle,
-    badge: "bg-blue-100 text-blue-700 border-blue-300",
-    card: "bg-blue-50/80 border-blue-200 hover:border-blue-300",
+    badge: "bg-info-soft text-info border-info/30",
+    card: "bg-info-soft/80 border-info/30 hover:border-info/50",
   },
   "No se presentó": {
     label: "No se presentó",
     icon: XCircle,
-    badge: "bg-gray-100 text-gray-600 border-gray-300",
-    card: "bg-slate-50 border-slate-200",
+    badge: "bg-muted text-muted-foreground border-border-strong",
+    card: "bg-muted border-border",
   },
 };
 
 const SERVICE_STATUS_BADGE: Record<string, string> = {
-  "Sin Confirmar": "bg-amber-100 text-amber-700 border-amber-300",
-  Confirmada: "bg-emerald-100 text-emerald-700 border-emerald-300",
-  Cancelada: "bg-red-100 text-red-700 border-red-300",
+  "Sin Confirmar": "bg-warning-soft text-warning border-warning/30",
+  Confirmada: "bg-success-soft text-success border-success/30",
+  Cancelada: "bg-destructive-soft text-destructive border-destructive/30",
 };
 
 const KIND_CLASSES: Record<AppointmentKind, string> = {
-  valuation: "bg-violet-50 text-violet-700 border-violet-200",
-  intake: "bg-sky-50 text-sky-700 border-sky-200",
+  valuation: "bg-violet-soft text-violet border-violet/30",
+  intake: "bg-info-soft text-info border-info/30",
 };
 
 /** «Valoración» o «Ingreso» (Corte 21): confirmar cuenta igual para las dos. */
@@ -108,14 +108,14 @@ function VehicleHeader({
   return (
     <div className="flex justify-between items-start gap-2">
       <div className="flex flex-col min-w-0">
-        <span className="font-mono font-black text-[17px] text-slate-800 leading-none">{plate || "Sin placa"}</span>
-        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-1 truncate">
+        <span className="type-figure text-[17px] text-foreground leading-none">{plate || "Sin placa"}</span>
+        <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mt-1 truncate">
           {vehicleLabel || "Vehículo"}
         </span>
       </div>
       <div className="flex flex-col items-end gap-1 shrink-0">
         {badge}
-        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500">
+        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-muted-foreground">
           <Clock className="h-3 w-3" aria-hidden />
           {time} hrs
         </span>
@@ -127,12 +127,12 @@ function VehicleHeader({
 function OwnerRow({ name, phone }: { name: string; phone: string }) {
   if (!name) return null;
   return (
-    <div className="flex items-center gap-2 text-[11px] text-slate-600 font-semibold bg-slate-50/50 p-1.5 rounded-md border border-slate-100">
-      <User className="h-3.5 w-3.5 text-slate-400 shrink-0" aria-hidden />
+    <div className="flex items-center gap-2 text-[11px] text-muted-foreground font-semibold bg-muted/50 p-1.5 rounded-md border border-border">
+      <User className="h-3.5 w-3.5 text-muted-foreground shrink-0" aria-hidden />
       <span className="truncate">{name}</span>
       {phone && (
         <>
-          <span className="text-slate-300">•</span>
+          <span className="text-border-strong">•</span>
           <span>{phone}</span>
         </>
       )}
@@ -182,7 +182,7 @@ export function AppointmentCard({ entry, canManage, canDelete, busy, onEdit, onC
       />
       <OwnerRow name={entry.ownerName} phone={entry.phone} />
 
-      <div className="mt-1 flex items-end justify-between border-t border-slate-100 pt-2.5 gap-2">
+      <div className="mt-1 flex items-end justify-between border-t border-border pt-2.5 gap-2">
         <div className="flex-1 min-w-0">
           <div className="mb-1">
             <KindTag kind={entry.appointmentKind} />
@@ -192,26 +192,26 @@ export function AppointmentCard({ entry, canManage, canDelete, busy, onEdit, onC
               {appointment.serviceTypeLabels[0]}
             </p>
           )}
-          <p className="text-[11px] text-slate-500 leading-tight line-clamp-1 italic font-medium">
+          <p className="text-[11px] text-muted-foreground leading-tight line-clamp-1 italic font-medium">
             {entry.notes || "Sin detalles"}
           </p>
         </div>
 
         <div className={ACTIONS_CLASS}>
           {isOpen && (
-            <Button asChild variant="default" size="sm" className="h-7 px-2.5 text-[10px] uppercase font-bold tracking-wider mr-1 shadow-md bg-slate-800 hover:bg-slate-700 text-white">
+            <Button asChild variant="default" size="sm" className="h-control px-2.5 md:h-7 text-[10px] uppercase font-bold tracking-wider mr-1">
               <Link href={startHref}>{startLabel}</Link>
             </Button>
           )}
           {canManage && appointment.status === "Pendiente" && (
-            <Button variant="ghost" size="icon" className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50" onClick={onConfirm} disabled={busy} title="Confirmar" aria-label="Confirmar cita">
+            <Button variant="ghost" size="icon" className="size-control md:size-7 text-success hover:bg-success-soft" onClick={onConfirm} disabled={busy} title="Confirmar" aria-label="Confirmar cita">
               <CheckCircle className="h-4 w-4" />
             </Button>
           )}
           {canManage && appointment.status !== "Cancelada" && (
             <ConfirmDialog
               triggerButton={
-                <Button variant="ghost" size="icon" className="h-7 w-7 text-red-500 hover:text-red-600 hover:bg-red-50" disabled={busy} title="Cancelar" aria-label="Cancelar cita">
+                <Button variant="ghost" size="icon" className="size-control md:size-7 text-destructive hover:bg-destructive-soft" disabled={busy} title="Cancelar" aria-label="Cancelar cita">
                   <XCircle className="h-4 w-4" />
                 </Button>
               }
@@ -223,14 +223,14 @@ export function AppointmentCard({ entry, canManage, canDelete, busy, onEdit, onC
             />
           )}
           {canManage && (
-            <Button variant="ghost" size="icon" className="h-7 w-7 text-slate-500 hover:text-primary hover:bg-primary/10" onClick={onEdit} disabled={busy} title="Editar" aria-label="Editar cita">
+            <Button variant="ghost" size="icon" className="size-control md:size-7 text-muted-foreground hover:text-primary hover:bg-primary/10" onClick={onEdit} disabled={busy} title="Editar" aria-label="Editar cita">
               <Edit className="h-4 w-4" />
             </Button>
           )}
           {canDelete && (
             <ConfirmDialog
               triggerButton={
-                <Button variant="ghost" size="icon" className="h-7 w-7 text-slate-400 hover:text-destructive hover:bg-destructive/10" disabled={busy} title="Eliminar" aria-label="Eliminar cita">
+                <Button variant="ghost" size="icon" className="size-control md:size-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10" disabled={busy} title="Eliminar" aria-label="Eliminar cita">
                   <Trash2 className="h-4 w-4" />
                 </Button>
               }
@@ -258,34 +258,34 @@ interface ScheduledServiceCardProps {
 export function ScheduledServiceCard({ entry, canManage, busy, onConfirm }: ScheduledServiceCardProps) {
   const status = entry.appointmentStatus || "Agendada";
   return (
-    <CardShell dimmed={!entry.occupies} className="bg-white border-sky-200 hover:border-sky-300">
+    <CardShell dimmed={!entry.occupies} className="bg-card border-info/30 hover:border-info/50">
       <VehicleHeader
         plate={entry.plate}
         vehicleLabel={entry.vehicleLabel}
         time={entry.time}
         badge={
-          <span className={cn("inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border", SERVICE_STATUS_BADGE[status] ?? "bg-slate-100 text-slate-600 border-slate-300")}>
+          <span className={cn("inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border", SERVICE_STATUS_BADGE[status] ?? "bg-muted text-muted-foreground border-border-strong")}>
             {status}
           </span>
         }
       />
       <OwnerRow name={entry.ownerName} phone={entry.phone} />
 
-      <div className="mt-1 flex items-center justify-between border-t border-slate-100 pt-2.5 gap-2">
+      <div className="mt-1 flex items-center justify-between border-t border-border pt-2.5 gap-2">
         <div className="flex flex-col gap-1 min-w-0">
           <KindTag kind={entry.appointmentKind} />
-          <p className="inline-flex items-center gap-1.5 text-[10px] font-bold text-sky-700 uppercase tracking-wider min-w-0">
+          <p className="inline-flex items-center gap-1.5 text-[10px] font-bold text-info uppercase tracking-wider min-w-0">
             <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />
             <span className="truncate">Orden {entry.folio}</span>
           </p>
         </div>
         <div className="flex items-center gap-1 shrink-0">
           {canManage && entry.unconfirmed && entry.occupies && (
-            <Button variant="ghost" size="icon" className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50" onClick={onConfirm} disabled={busy} title="Confirmar" aria-label={`Confirmar la cita de la orden ${entry.folio}`}>
+            <Button variant="ghost" size="icon" className="size-control md:size-7 text-success hover:bg-success-soft" onClick={onConfirm} disabled={busy} title="Confirmar" aria-label={`Confirmar la cita de la orden ${entry.folio}`}>
               <CheckCircle className="h-4 w-4" />
             </Button>
           )}
-          <Button asChild variant="default" size="sm" className="h-7 px-2.5 text-[10px] uppercase font-bold tracking-wider shadow-md bg-slate-800 hover:bg-slate-700 text-white">
+          <Button asChild variant="default" size="sm" className="h-control px-2.5 md:h-7 text-[10px] uppercase font-bold tracking-wider">
             <Link href={`/servicios/${encodeURIComponent(entry.service.id)}`}>Ver orden</Link>
           </Button>
         </div>

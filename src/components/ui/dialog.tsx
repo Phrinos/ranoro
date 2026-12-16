@@ -58,7 +58,7 @@ export const DialogContent = React.forwardRef<
       {!hideClose && (
         <DialogPrimitive.Close
           className={cn(
-            "absolute right-4 top-4 rounded-sm text-muted-foreground transition-colors",
+            "absolute right-2 top-2 inline-flex size-touch items-center justify-center rounded-md text-muted-foreground transition-colors sm:size-control",
             "hover:text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
           )}
         >

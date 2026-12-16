@@ -189,7 +189,7 @@ export function ConfigTallerPageContent() {
     <>
       <FormProvider {...methods}>
         <Form {...methods}>
-          <form onSubmit={methods.handleSubmit(onSubmit)} className="space-y-6 max-w-5xl">
+          <form onSubmit={methods.handleSubmit(onSubmit)} noValidate className="space-y-6 max-w-5xl">
             {!canSave && (
               <p className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
                 Solo el Superadministrador puede cambiar estos datos.
@@ -220,7 +220,7 @@ export function ConfigTallerPageContent() {
                 disabled={!canSave || !isDirty || isSubmitting || isUploading}
               >
                 <Save className="h-4 w-4" />
-                {isSubmitting ? 'Guardando...' : 'Guardar Cambios'}
+                {isSubmitting ? 'Guardando...' : 'Guardar cambios'}
               </Button>
             </div>
           </form>

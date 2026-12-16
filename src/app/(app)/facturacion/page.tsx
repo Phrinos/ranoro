@@ -40,8 +40,8 @@ function FacturacionPageInner() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 pb-12">
-      <div className="border-l-[3px] border-primary pl-4">
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Facturación</h1>
+      <div className="space-y-2">
+        <h1 className="type-display text-3xl text-foreground md:text-4xl">Facturación</h1>
         <p className="mt-1 max-w-xl text-sm text-muted-foreground">
           Consulta, descarga y cancela las facturas (CFDI) emitidas por el taller.
         </p>

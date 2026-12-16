@@ -54,7 +54,7 @@ const NextServiceDisplay = ({ nextServiceInfo }: { nextServiceInfo?: NextService
   const isOverdue = date && isValid(date) ? new Date() > date : false;
 
   return (
-    <div className={cn("flex flex-wrap items-center gap-2", isOverdue ? "text-red-600 font-bold" : "text-amber-700")}>
+    <div className={cn("flex flex-wrap items-center gap-2", isOverdue ? "text-destructive font-bold" : "text-warning")}>
       <span className="font-semibold text-sm">
         {date && isValid(date) ? format(date, "dd MMM yyyy", { locale: es }) : ""}
         {(date && nextServiceInfo.mileage) && " o a los "}
@@ -72,7 +72,7 @@ const ColorDot = ({ color }: { color: string }) => {
   return (
     <span
       aria-hidden
-      className={cn("w-4 h-4 rounded-full border shadow-inner", hex ? "border-slate-200" : "border-dashed border-slate-300 bg-slate-100")}
+      className={cn("w-4 h-4 rounded-full border shadow-inner", hex ? "border-border" : "border-dashed border-border-strong bg-muted")}
       style={hex ? { backgroundColor: hex } : undefined}
     />
   );
@@ -231,27 +231,27 @@ function VehicleDetail() {
         <div className="mb-2">
           <Button asChild variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground pl-0 -ml-2">
             <Link href="/vehiculos">
-              <ArrowLeft className="mr-2 h-4 w-4" /> Directorio de Vehículos
+              <ArrowLeft className="mr-2 h-4 w-4" /> Directorio de vehículos
             </Link>
           </Button>
         </div>
 
         {/* TOP ROW: UNIFIED VEHICLE & CONTACT CARD */}
-        <Card className="border-border/60 shadow-lg overflow-hidden bg-white relative rounded-2xl">
+        <Card className="border-border/60 shadow-lg overflow-hidden bg-card relative rounded-2xl">
             {/* AMBIENT BACKGROUND ICON */}
-            <Car className="w-[500px] h-[500px] absolute -right-24 -top-32 opacity-[0.03] pointer-events-none text-red-600" />
+            <Car className="w-[500px] h-[500px] absolute -right-24 -top-32 opacity-[0.03] pointer-events-none text-foreground" />
 
             {/* FLOATING ACTIONS TOP RIGHT */}
             <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-20 flex items-center gap-2">
                {canManage && (
-                 <Button variant="outline" size="icon" aria-label="Editar vehículo" className="text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-full w-10 h-10 transition-all bg-white shadow-xs border-slate-200" onClick={() => setIsEditDialogOpen(true)}>
+                 <Button variant="outline" size="icon" aria-label="Editar vehículo" className="text-muted-foreground hover:text-foreground hover:bg-muted rounded-full w-10 h-10 transition-colors bg-card shadow-xs" onClick={() => setIsEditDialogOpen(true)}>
                    <Edit className="w-4 h-4" />
                  </Button>
                )}
                {canDelete && (
                   <ConfirmDialog
                     triggerButton={
-                      <Button variant="outline" size="icon" aria-label="Eliminar vehículo" className="text-red-400 hover:text-red-600 hover:bg-red-50 hover:border-red-200 rounded-full w-10 h-10 transition-all bg-white shadow-xs border-slate-200">
+                      <Button variant="outline" size="icon" aria-label="Eliminar vehículo" className="text-destructive hover:bg-destructive-soft rounded-full w-10 h-10 transition-colors bg-card shadow-xs">
                         <Trash2 className="w-4 h-4" />
                       </Button>
                     }
@@ -266,16 +266,16 @@ function VehicleDetail() {
             <div className="flex flex-col md:flex-row gap-8 p-6 sm:p-10 relative z-10 w-full">
 
                {/* 1. VEHICLE DETAILS */}
-               <div className="flex-1 space-y-6 md:border-r md:border-slate-100 md:pr-10">
-                  <h1 className="text-5xl sm:text-6xl md:text-[5rem] font-black tracking-tighter text-red-600 leading-none pt-2">
+               <div className="flex-1 space-y-6 md:border-r md:border-border md:pr-10">
+                  <h1 className="type-display break-words pr-24 pt-2 text-3xl leading-none text-foreground sm:pr-28 sm:text-4xl md:pr-0 md:text-5xl">
                      {vehicle.licensePlate || 'SIN PLACA'}
                   </h1>
 
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-lg font-medium text-slate-600">
-                    <span className="text-slate-900 font-extrabold tracking-tight text-xl sm:text-2xl">{vehicle.make}</span>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-lg font-medium text-muted-foreground">
+                    <span className="text-foreground font-extrabold tracking-tight text-xl sm:text-2xl">{vehicle.make}</span>
                     <span className="text-xl sm:text-2xl">{vehicle.model}</span>
                     {vehicle.year ? (
-                      <span className="bg-slate-100 px-3.5 py-1 rounded-full border border-slate-200 text-slate-700 text-sm font-bold shadow-xs">{vehicle.year}</span>
+                      <span className="bg-muted px-3.5 py-1 rounded-full border border-border text-foreground text-sm font-bold shadow-xs">{vehicle.year}</span>
                     ) : null}
                     {vehicle.color && (
                       <span className="flex items-center gap-1.5 ml-1">
@@ -286,51 +286,48 @@ function VehicleDetail() {
                   </div>
 
                   {/* TECHNICAL BADGES */}
-                  <div className="flex flex-wrap gap-x-10 gap-y-6 items-center text-sm font-mono text-slate-500 pt-6">
+                  <div className="flex flex-wrap gap-x-10 gap-y-6 items-center text-sm tabular-nums text-muted-foreground pt-6">
                       <div className="flex flex-col gap-1">
-                        <span className="text-[10px] text-slate-400 uppercase tracking-widest font-sans font-bold">Tipo de Motor</span>
-                        <span className="text-base font-bold text-slate-800 bg-slate-50 px-3.5 py-1.5 rounded-lg border border-slate-100 shadow-xs">{vehicle.engine || '—'}</span>
+                        <span className="text-[10px] text-muted-foreground uppercase tracking-widest font-sans font-bold">Tipo de Motor</span>
+                        <span className="text-base font-bold text-foreground bg-muted px-3.5 py-1.5 rounded-lg border border-border shadow-xs">{vehicle.engine || '—'}</span>
                       </div>
                       <div className="flex flex-col gap-1">
-                        <span className="text-[10px] text-slate-400 uppercase tracking-widest font-sans font-bold">Núm. de Motor</span>
-                        <span className="text-base text-slate-700 font-medium px-1">{vehicle.engineSerialNumber || '—'}</span>
+                        <span className="text-[10px] text-muted-foreground uppercase tracking-widest font-sans font-bold">Núm. de Motor</span>
+                        <span className="text-base text-foreground font-medium px-1">{vehicle.engineSerialNumber || '—'}</span>
                       </div>
                       <div className="flex flex-col gap-1">
-                        <span className="text-[10px] text-slate-400 uppercase tracking-widest font-sans font-bold">Número VIN</span>
-                        <span className="text-base text-slate-700 font-medium bg-slate-50 px-3.5 py-1.5 rounded-lg border border-slate-100 shadow-xs tracking-wider">{vehicle.vin || '—'}</span>
+                        <span className="text-[10px] text-muted-foreground uppercase tracking-widest font-sans font-bold">Número VIN</span>
+                        <span className="text-base text-foreground font-medium bg-muted px-3.5 py-1.5 rounded-lg border border-border shadow-xs tracking-wider">{vehicle.vin || '—'}</span>
                       </div>
                   </div>
                </div>
 
                {/* 2. CONTACT DETAILS */}
-               <div className="w-full md:w-[320px] lg:w-[380px] shrink-0 flex flex-col justify-center pt-6 border-t border-slate-100 md:border-0 md:pt-0">
-                  <div className="bg-slate-50 p-6 rounded-2xl border border-slate-100 shadow-xs relative overflow-hidden">
-                      <div className="absolute top-0 right-0 w-24 h-24 bg-linear-to-bl from-slate-200/50 to-transparent rounded-bl-full pointer-events-none" />
+               <div className="w-full md:w-[320px] lg:w-[380px] shrink-0 flex flex-col justify-center pt-6 border-t border-border md:border-0 md:pt-0">
+                  <div className="bg-muted p-6 rounded-2xl border border-border shadow-xs relative overflow-hidden">
+                      <div className="absolute top-0 right-0 w-24 h-24 bg-linear-to-bl from-secondary/50 to-transparent rounded-bl-full pointer-events-none" />
 
                       <div className="flex items-center gap-3 mb-5">
-                        <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center shrink-0 shadow-xs border border-slate-200">
-                          <Phone className="w-3.5 h-3.5 text-slate-600" />
+                        <div className="w-8 h-8 rounded-full bg-card flex items-center justify-center shrink-0 shadow-xs border border-border">
+                          <Phone className="w-3.5 h-3.5 text-muted-foreground" />
                         </div>
-                        <h3 className="font-bold text-xs text-slate-500 uppercase tracking-widest">Contacto Directo</h3>
+                        <h3 className="font-bold text-xs text-muted-foreground uppercase tracking-widest">Contacto Directo</h3>
                       </div>
 
                       <div className="relative z-10">
-                        <p className="text-2xl font-black text-slate-900 mb-3 leading-tight line-clamp-2">
+                        <p className="text-2xl font-black text-foreground mb-3 leading-tight line-clamp-2">
                            {vehicle.ownerName || <span className="italic font-normal text-lg opacity-50">Dueño no asignado</span>}
                         </p>
 
                         <div className="flex items-center gap-3 flex-wrap">
-                          <span className="text-lg font-mono text-slate-700 font-bold bg-white px-3.5 py-1.5 rounded-xl border border-slate-200 shadow-xs">
+                          <span className="text-lg tabular-nums text-foreground font-bold bg-card px-3.5 py-1.5 rounded-xl border border-border shadow-xs">
                              {vehicle.ownerPhone || 'S/N'}
                           </span>
 
                           {ownerWhatsAppUrl && (
-                             <Button
-                               asChild
-                               className="bg-[#25D366] hover:bg-[#1ebe5d] text-white rounded-xl transition-all h-[42px] px-3.5 shadow-xs font-bold flex gap-2 items-center"
-                             >
+                             <Button asChild variant="outline" className="gap-2">
                                <a href={ownerWhatsAppUrl} target="_blank" rel="noopener noreferrer" title="Contactar vía WhatsApp">
-                                 <MessageCircle className="w-5 h-5 shrink-0" />
+                                 <MessageCircle className="h-4 w-4 shrink-0 text-success" aria-hidden />
                                  <span className="inline">Chat</span>
                                </a>
                              </Button>
@@ -345,21 +342,21 @@ function VehicleDetail() {
         {/* MIDDLE ROW: KM AND NEXT SERVICE (mecánica, D13) */}
         {showMechanical && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-           <Card className="border-border/60 shadow-xs flex items-center p-6 bg-white gap-6 hover:shadow-md transition-shadow">
+           <Card className="border-border/60 shadow-xs flex items-center p-6 bg-card gap-6 hover:shadow-md transition-shadow">
               <div className="bg-primary/10 p-4 rounded-2xl shrink-0"><Gauge className="w-8 h-8 text-primary" /></div>
               <div>
                 <h3 className="font-bold text-xs text-muted-foreground uppercase tracking-widest mb-1.5">Kilometraje Actual</h3>
-                <p className="font-black font-mono text-3xl sm:text-4xl text-slate-900">{formatNumber(currentMileage)} <span className="text-lg font-bold text-slate-400 font-sans">km</span></p>
+                <p className="type-figure text-3xl sm:text-4xl text-foreground">{formatNumber(currentMileage)} <span className="text-lg font-bold text-muted-foreground font-sans">km</span></p>
                 <p className="text-xs text-muted-foreground mt-1">
                   Último servicio: {lastServiceDate ? format(lastServiceDate, "dd MMM yyyy", { locale: es }) : "sin registro"}
                 </p>
               </div>
            </Card>
 
-           <Card className="border-amber-200/60 shadow-xs flex items-center p-6 bg-amber-50 gap-6 hover:shadow-md transition-shadow">
-              <div className="bg-amber-500/20 p-4 rounded-2xl shrink-0"><Calendar className="w-8 h-8 text-amber-700" /></div>
+           <Card className="border-warning/30 shadow-xs flex items-center p-6 bg-warning-soft gap-6 hover:shadow-md transition-shadow">
+              <div className="bg-warning/20 p-4 rounded-2xl shrink-0"><Calendar className="w-8 h-8 text-warning" /></div>
               <div>
-                <h3 className="font-bold text-xs text-amber-800 uppercase tracking-widest mb-2">Aviso de Próximo Servicio</h3>
+                <h3 className="font-bold text-xs text-warning uppercase tracking-widest mb-2">Aviso de Próximo Servicio</h3>
                 <div className="scale-110 origin-left">
                   <NextServiceDisplay nextServiceInfo={nextServiceData} />
                 </div>
@@ -370,23 +367,23 @@ function VehicleDetail() {
 
         {/* BOTTOM SECTION: PAGINATED SERVICES */}
         <Card className="border-border/60 shadow-md">
-           <div className="px-6 py-5 bg-slate-50/50 border-b border-border flex flex-wrap items-center justify-between gap-4">
+           <div className="px-6 py-5 bg-muted/50 border-b border-border flex flex-wrap items-center justify-between gap-4">
              <div className="flex items-center gap-3">
-               <div className="bg-white p-2 rounded-lg border shadow-xs"><ClipboardList className="w-4 h-4 text-primary" /></div>
-               <h2 className="font-bold text-lg text-slate-800">Historial de Intervenciones</h2>
+               <div className="bg-card p-2 rounded-lg border shadow-xs"><ClipboardList className="w-4 h-4 text-primary" /></div>
+               <h2 className="font-bold text-lg text-foreground">Historial de Intervenciones</h2>
              </div>
-             <Badge variant="secondary" className="font-mono text-sm px-3 py-1">{recentServices.length} Registros</Badge>
+             <Badge variant="secondary" className="tabular-nums text-sm px-3 py-1">{recentServices.length} Registros</Badge>
            </div>
 
            {recentServices.length === 0 ? (
-             <div className="p-12 text-center text-muted-foreground bg-white flex flex-col items-center">
-                <div className="bg-slate-50 p-4 rounded-full shadow-xs mb-4 border border-slate-100">
-                  <ClipboardList className="h-8 w-8 text-slate-400" />
+             <div className="p-12 text-center text-muted-foreground bg-card flex flex-col items-center">
+                <div className="bg-muted p-4 rounded-full shadow-xs mb-4 border border-border">
+                  <ClipboardList className="h-8 w-8 text-muted-foreground" />
                 </div>
-                <p className="font-medium text-slate-600">Este vehículo no tiene servicios realizados en el taller aún.</p>
+                <p className="font-medium text-muted-foreground">Este vehículo no tiene servicios realizados en el taller aún.</p>
              </div>
            ) : (
-             <div className="bg-white">
+             <div className="bg-card">
                 <div className="divide-y divide-border/60">
                 {paginatedServices.map((service) => {
                     const statusInfo = getStatusInfo(
@@ -399,25 +396,25 @@ function VehicleDetail() {
                       <Link
                          key={service.id}
                          href={`/servicios/${service.id}`}
-                         className="group flex flex-col sm:flex-row sm:items-center justify-between p-4 px-6 sm:px-8 hover:bg-slate-50 transition-colors"
+                         className="group flex flex-col sm:flex-row sm:items-center justify-between p-4 px-6 sm:px-8 hover:bg-muted transition-colors"
                       >
                          <div className="flex flex-col sm:flex-row gap-2 sm:gap-6 sm:items-center">
                             <div className="flex items-center gap-3 w-[140px] shrink-0">
                                {service.status === "Entregado" ? (
-                                 <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                                 <CheckCircle2 className="w-4 h-4 text-success" />
                                ) : service.status === "Cancelado" ? (
-                                 <X className="w-4 h-4 text-red-500" />
+                                 <X className="w-4 h-4 text-destructive" />
                                ) : (
-                                 <Loader2 className="w-4 h-4 text-blue-500 animate-spin" />
+                                 <Loader2 className="w-4 h-4 text-info animate-spin" />
                                )}
                                <div className="flex flex-col">
-                                  <span className="font-semibold text-sm text-slate-700">{formatRelevantDate(service)}</span>
-                                  <span className="font-mono text-[10px] text-muted-foreground uppercase">{service.folio || service.id.slice(-6)}</span>
+                                  <span className="font-semibold text-sm text-foreground">{formatRelevantDate(service)}</span>
+                                  <span className="tabular-nums text-[10px] text-muted-foreground uppercase">{service.folio || service.id.slice(-6)}</span>
                                </div>
                             </div>
 
                             <div className="flex flex-col justify-center max-w-[400px]">
-                               <span className="text-sm font-medium text-slate-800 line-clamp-1">{getServiceDescriptionText(service)}</span>
+                               <span className="text-sm font-medium text-foreground line-clamp-1">{getServiceDescriptionText(service)}</span>
                                <Badge variant={statusInfo.color} className="w-fit mt-1 px-1.5 py-0 text-[10px] uppercase font-bold">{statusInfo.label}</Badge>
                             </div>
                          </div>
@@ -426,15 +423,15 @@ function VehicleDetail() {
                            {showMechanical && mileage !== null && (
                              <div className="text-right hidden md:block">
                                 <span className="text-xs text-muted-foreground uppercase tracking-wider block">KM</span>
-                                <span className="font-mono font-medium text-sm text-slate-700">{formatNumber(mileage)}</span>
+                                <span className="tabular-nums font-medium text-sm text-foreground">{formatNumber(mileage)}</span>
                              </div>
                            )}
                            <div className="text-right">
                               <span className="text-xs text-muted-foreground uppercase tracking-wider block">Total</span>
-                              <span className="font-bold text-slate-900">{formatCurrency(service.totalCost || 0)}</span>
+                              <span className="font-bold text-foreground">{formatCurrency(service.totalCost || 0)}</span>
                            </div>
-                           <div className="bg-white group-hover:bg-primary shadow-xs border border-slate-200 group-hover:border-primary rounded-full p-1.5 transition-colors">
-                             <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-white" />
+                           <div className="bg-card group-hover:bg-primary shadow-xs border border-border group-hover:border-primary rounded-full p-1.5 transition-colors">
+                             <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:text-primary-foreground" />
                            </div>
                          </div>
                       </Link>
@@ -444,7 +441,7 @@ function VehicleDetail() {
 
                 {/* PAGINATION CONTROLS */}
                 {totalPages > 1 && (
-                  <div className="p-4 border-t flex items-center justify-between bg-slate-50">
+                  <div className="p-4 border-t flex items-center justify-between bg-muted">
                     <Button
                       variant="outline"
                       size="sm"

@@ -91,7 +91,7 @@ export function ActiveServicesList({
   onViewChange,
 }: ActiveServicesListProps) {
   const router = useRouter();
-  const showProfit = serviceAbilities(usePermissions(), currentUser?.role).viewProfits;
+  const { viewProfits: showProfit, viewRevenue: showRevenue } = serviceAbilities(usePermissions(), currentUser?.role);
   const [dayKey, setDayKey] = useState(() => mxDayKey());
   const [activeData, setActiveData] = useState<ServiceRecord[]>([]);
   const [todayDelivered, setTodayDelivered] = useState<ServiceRecord[]>([]);
@@ -191,7 +191,7 @@ export function ActiveServicesList({
 
   return (
     <div className="space-y-6">
-      <DailyEarnings services={allServices} showProfit={showProfit} />
+      <DailyEarnings services={allServices} showProfit={showProfit} showRevenue={showRevenue} />
       <section aria-labelledby="active-orders-title" className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0 space-y-1">

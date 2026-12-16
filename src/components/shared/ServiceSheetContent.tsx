@@ -143,7 +143,9 @@ const skipOptimizer = (src: string): boolean => {
 const extractPlate = (s?: string | null) => {
   const t = (s ?? "").trim();
   if (!t) return null;
-  const m = t.toUpperCase().match(/([A-Z0-9-]{5,10})$/);
+  // Una placa mexicana mezcla letras y dígitos: sin esa condición, el modelo o el color al final («Nissan Versa»,
+  // «… · Blanco») se leería como placa.
+  const m = t.toUpperCase().match(/(?=[A-Z0-9-]*\d)(?=[A-Z0-9-]*[A-Z])([A-Z0-9-]{5,10})$/);
   return m?.[1] ?? null;
 };
 
@@ -974,7 +976,7 @@ function ServiceOrderTab({
                 <dd className="whitespace-nowrap tabular-nums">{formatCurrency(deposit)}</dd>
               </div>
               <div className="flex items-baseline justify-between gap-4 font-bold">
-                <dt>{isDelivered ? "Saldo" : "Saldo al entregar"}</dt>
+                <dt>Saldo al entregar</dt>
                 <dd className="whitespace-nowrap tabular-nums">{formatCurrency(round2(totalCost - deposit))}</dd>
               </div>
             </dl>

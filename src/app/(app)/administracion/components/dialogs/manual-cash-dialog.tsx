@@ -178,11 +178,11 @@ export function ManualCashDialog({ open, defaultType = "Entrada", onOpenChange }
                 </FormLabel>
                 <FormControl>
                   <div className="relative">
-                    <span className="absolute left-3 top-2.5 text-muted-foreground text-sm">$</span>
                     <Input
                       type="number" min="0.01" step="0.01"
                       placeholder="0.00"
-                      containerClassName="pl-7"
+                      leftIcon={<span className="text-sm text-muted-foreground">$</span>}
+                      className="text-right tabular-nums"
                       {...field}
                     />
                   </div>

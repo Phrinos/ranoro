@@ -76,7 +76,7 @@ function getServiceLabel(v: Vehicle): string {
 }
 
 function getServiceColor(days: number | null): string {
-  if (days === null) return 'text-slate-400';
+  if (days === null) return 'text-muted-foreground';
   if (days <= 60) return 'text-emerald-700 font-semibold';
   if (days <= 180) return 'text-amber-600';
   return 'text-red-600 font-bold';
@@ -210,28 +210,25 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
       {/* ── KPI Cards ────────────────────────────────────── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
-          { label: 'Total Vehículos', value: kpis.total,       icon: Car,          cls: 'text-slate-700  bg-slate-50  border-slate-200',  filter: 'all' as const },
-          { label: 'Activos 60 días',  value: kpis.recientes,  icon: CheckCircle2, cls: 'text-emerald-700 bg-emerald-50 border-emerald-200', filter: 'recientes' as const },
-          { label: 'Sin visita +6m',   value: kpis.vencidos,   icon: Clock,        cls: 'text-red-700    bg-red-50    border-red-200',      filter: 'vencidos' as const },
-          { label: 'Sin contacto',     value: kpis.sinContacto,icon: Phone,        cls: 'text-amber-700  bg-amber-50  border-amber-200',    filter: 'sin-contacto' as const },
-        ].map(({ label, value, icon: Icon, cls, filter }) => (
+          { label: 'Total de vehículos', value: kpis.total,    icon: Car,          tone: undefined,                                       filter: 'all' as const },
+          { label: 'Activos 60 días',  value: kpis.recientes,  icon: CheckCircle2, tone: undefined,                                       filter: 'recientes' as const },
+          { label: 'Sin visita +6m',   value: kpis.vencidos,   icon: Clock,        tone: kpis.vencidos > 0 ? 'text-destructive' : undefined,  filter: 'vencidos' as const },
+          { label: 'Sin contacto',     value: kpis.sinContacto,icon: Phone,        tone: kpis.sinContacto > 0 ? 'text-warning' : undefined,   filter: 'sin-contacto' as const },
+        ].map(({ label, value, icon: Icon, tone, filter }) => (
           <Card
             key={label}
             role="button"
             tabIndex={0}
             aria-pressed={quickFilter === filter}
-            className={cn("cursor-pointer transition-all hover:scale-[1.02] shadow-xs border", cls)}
+            className={cn("cursor-pointer transition-colors hover:border-border-strong focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring", quickFilter === filter && "border-foreground")}
             onClick={() => setQuickFilter(filter)}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setQuickFilter(filter); } }}
           >
-            <CardContent className="p-4 flex items-center gap-3">
-              <div className="shrink-0 rounded-xl bg-white/60 p-2 shadow-xs">
-                <Icon className="h-5 w-5 opacity-80" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-2xl font-black leading-none">{value}</p>
-                <p className="text-[10px] font-semibold opacity-70 uppercase tracking-wider mt-1">{label}</p>
-              </div>
+            <CardContent className="space-y-2 p-4">
+              <p className="type-eyebrow flex items-center gap-1.5">
+                <Icon className="h-3.5 w-3.5 text-muted-foreground" aria-hidden /> {label}
+              </p>
+              <p className={cn("type-figure text-2xl text-foreground", tone)}>{value}</p>
             </CardContent>
           </Card>
         ))}
@@ -245,10 +242,10 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
           {/* Make selector */}
           <Select value={filterMake} onValueChange={v => { setFilterMake(v); setFilterModel('all'); }}>
             <SelectTrigger aria-label="Filtrar por marca" className="h-10 w-full sm:w-44 bg-white shadow-xs border-slate-200 rounded-xl text-sm shrink-0">
-              <SelectValue placeholder="Todas las Marcas" />
+              <SelectValue placeholder="Todas las marcas" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Todas las Marcas</SelectItem>
+              <SelectItem value="all">Todas las marcas</SelectItem>
               {makes.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
             </SelectContent>
           </Select>
@@ -256,26 +253,25 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
           {/* Model selector */}
           <Select value={filterModel} onValueChange={setFilterModel} disabled={filterMake === 'all'}>
             <SelectTrigger aria-label="Filtrar por modelo" className="h-10 w-full sm:w-44 bg-white shadow-xs border-slate-200 rounded-xl text-sm shrink-0">
-              <SelectValue placeholder="Todos los Modelos" />
+              <SelectValue placeholder="Todos los modelos" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Todos los Modelos</SelectItem>
+              <SelectItem value="all">Todos los modelos</SelectItem>
               {models.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
             </SelectContent>
           </Select>
 
           {/* Search bar */}
           <div className="relative flex-1 min-w-[250px]">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
             <Input
               aria-label="Buscar vehículo"
               placeholder="Buscar por placa, propietario, teléfono o modelo…"
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
-              containerClassName="h-10 pl-10 pr-9 bg-white shadow-xs border-slate-200 rounded-xl focus-visible:ring-primary/20"
+              leftIcon={<Search className="h-4 w-4 text-subtle-foreground" aria-hidden />} className="pr-9"
             />
             {searchTerm && (
-              <button type="button" aria-label="Limpiar búsqueda" onClick={() => setSearchTerm('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 transition-colors">
+              <button type="button" aria-label="Limpiar búsqueda" onClick={() => setSearchTerm('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-slate-700 transition-colors">
                 <X className="h-4 w-4" />
               </button>
             )}
@@ -284,14 +280,14 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
           {/* New Vehicle button */}
           {canManage && (
             <Button onClick={onAdd} className="h-10 rounded-xl bg-primary hover:bg-primary/90 text-white shadow-xs gap-2 font-bold shrink-0">
-              <PlusCircle className="h-4 w-4" /> Nuevo Vehículo
+              <PlusCircle className="h-4 w-4" /> Nuevo vehículo
             </Button>
           )}
         </div>
 
         {/* Line 2: Quick filter pills */}
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-[11px] font-bold uppercase tracking-widest text-slate-400 mr-2">Filtros:</span>
+          <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mr-2">Filtros:</span>
           {QUICK_FILTERS.map(({ id, label }) => (
             <button
               type="button"
@@ -299,9 +295,9 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
               aria-pressed={quickFilter === id}
               onClick={() => setQuickFilter(id)}
               className={cn(
-                "h-7 px-3.5 rounded-full text-[11px] font-bold transition-all whitespace-nowrap border uppercase tracking-wider",
+                "h-control px-3.5 rounded-full text-[11px] font-bold md:h-7 transition-all whitespace-nowrap border uppercase tracking-wider",
                 quickFilter === id
-                  ? "bg-red-700 text-white border-red-700 shadow-xs"
+                  ? "bg-primary text-primary-foreground border-primary shadow-xs"
                   : "bg-white text-slate-500 border-slate-200 hover:bg-slate-100 hover:text-slate-800"
               )}
             >
@@ -312,7 +308,7 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
             <button
               type="button"
               onClick={() => { setQuickFilter('all'); setFilterMake('all'); setFilterModel('all'); setSearchTerm(''); }}
-              className="h-7 px-3.5 rounded-full border border-red-200 text-[10px] font-black text-red-600 bg-red-50 hover:bg-red-100 transition-all uppercase tracking-widest ml-1"
+              className="h-control px-3.5 rounded-full border border-red-200 md:h-7 text-[10px] font-black text-red-600 bg-red-50 hover:bg-red-100 transition-all uppercase tracking-widest ml-1"
             >
               × Limpiar
             </button>
@@ -354,13 +350,13 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
                       <TableCell className="pl-5">
                         {v.licensePlate ? (
                           <span className={cn(
-                            "font-mono font-black tracking-widest text-base",
+                            "type-figure tracking-widest text-base",
                             isDup ? "text-purple-700" : "text-slate-800"
                           )}>
                             {v.licensePlate}
                           </span>
                         ) : (
-                          <span className="text-sm text-slate-400 italic">Sin placa</span>
+                          <span className="text-sm text-muted-foreground italic">Sin placa</span>
                         )}
                       </TableCell>
 
@@ -368,7 +364,7 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
                         <div className="flex flex-col gap-0.5">
                           <span className="font-bold text-slate-900 text-base leading-tight">
                             {[v.make, v.model, v.year && !isNaN(Number(v.year)) ? String(v.year) : null]
-                              .filter(Boolean).join(' · ') || <span className="text-slate-400 italic font-normal text-sm">Sin datos</span>}
+                              .filter(Boolean).join(' · ') || <span className="text-muted-foreground italic font-normal text-sm">Sin datos</span>}
                           </span>
                           {isIncomplete && (
                             <span className="text-[10px] text-orange-600 font-bold uppercase flex items-center gap-1">
@@ -381,10 +377,10 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
                       <TableCell>
                         <div className="flex flex-col gap-0.5">
                           <span className="font-semibold text-slate-900 text-sm leading-tight">
-                            {v.ownerName || <span className="text-slate-400 italic font-normal">Sin nombre</span>}
+                            {v.ownerName || <span className="text-muted-foreground italic font-normal">Sin nombre</span>}
                           </span>
                           {v.ownerPhone ? (
-                            <span className="text-slate-500 text-xs flex items-center gap-1 font-mono">
+                            <span className="text-slate-500 text-xs flex items-center gap-1 tabular-nums">
                               <Phone className="h-2.5 w-2.5 shrink-0" /> {v.ownerPhone}
                             </span>
                           ) : (
@@ -450,7 +446,7 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
               ) : (
                 <TableRow>
                   <TableCell colSpan={5} className="h-64 text-center">
-                    <div className="flex flex-col items-center justify-center gap-3 text-slate-400">
+                    <div className="flex flex-col items-center justify-center gap-3 text-muted-foreground">
                       <div className="bg-slate-100 p-5 rounded-full">
                          <Car className="h-10 w-10 text-slate-300" />
                       </div>
@@ -481,12 +477,12 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex flex-col min-w-0">
-                      <span className={cn("font-mono font-black text-lg tracking-widest", isDup ? "text-purple-700" : "text-slate-800")}>
-                         {v.licensePlate || <span className="text-sm text-slate-400 italic">Sin placa</span>}
+                      <span className={cn("type-figure text-lg tracking-widest", isDup ? "text-purple-700" : "text-slate-800")}>
+                         {v.licensePlate || <span className="text-sm text-muted-foreground italic">Sin placa</span>}
                       </span>
                       <span className="font-bold text-slate-900 text-[15px] leading-tight truncate">
                          {[v.make, v.model, v.year && !isNaN(Number(v.year)) ? String(v.year) : null]
-                             .filter(Boolean).join(' · ') || <span className="text-slate-400 italic font-normal text-sm">Sin datos</span>}
+                             .filter(Boolean).join(' · ') || <span className="text-muted-foreground italic font-normal text-sm">Sin datos</span>}
                       </span>
                       {isIncomplete && (
                          <span className="text-[10px] sm:hidden text-orange-600 font-bold uppercase flex items-center gap-1 mt-0.5">
@@ -502,7 +498,7 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
                             variant="ghost"
                             size="icon"
                             aria-label={`Acciones de ${v.licensePlate || 'vehículo'}`}
-                            className="h-8 w-8 shrink-0 text-slate-400"
+                            className="h-8 w-8 shrink-0 text-muted-foreground"
                           >
                             <MoreHorizontal className="h-5 w-5" />
                           </Button>
@@ -540,10 +536,10 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
                   <div className="flex items-end justify-between border-t border-slate-100 pt-3 mt-1">
                      <div className="flex flex-col min-w-0 pr-2">
                         <span className="font-semibold text-slate-800 text-[13px] truncate">
-                          {v.ownerName || <span className="text-slate-400 italic font-normal">Sin propietario</span>}
+                          {v.ownerName || <span className="text-muted-foreground italic font-normal">Sin propietario</span>}
                         </span>
                         {v.ownerPhone ? (
-                          <span className="text-slate-500 text-[11px] flex items-center gap-1 font-mono">
+                          <span className="text-slate-500 text-[11px] flex items-center gap-1 tabular-nums">
                             <Phone className="h-3 w-3 shrink-0" /> {v.ownerPhone}
                           </span>
                         ) : (
@@ -563,7 +559,7 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
               );
             })
           ) : (
-             <div className="flex flex-col items-center justify-center p-12 text-slate-400 text-center">
+             <div className="flex flex-col items-center justify-center p-12 text-muted-foreground text-center">
                  <div className="bg-slate-100 p-4 rounded-full mb-3">
                    <Car className="h-8 w-8 text-slate-300" />
                  </div>

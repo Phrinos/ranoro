@@ -79,10 +79,10 @@ function PriceInput({ label, field, required }: { label: string; field: Controll
         {label}{required && " *"}
       </label>
       <div className="relative">
-        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-bold">$</span>
         <Input
           type="number" step="0.01" min="0"
-          containerClassName="bg-white border-slate-200 h-10 pl-7 text-right font-mono tabular-nums"
+          leftIcon={<span className="text-sm text-muted-foreground">$</span>}
+          className="text-right tabular-nums"
           name={field.name}
           ref={field.ref}
           onBlur={field.onBlur}

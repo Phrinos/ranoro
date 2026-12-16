@@ -69,7 +69,7 @@ export function PaymentSection({
             name="payments"
             render={() => (
                 <FormItem>
-                    <FormLabel>Métodos de Pago</FormLabel>
+                    <FormLabel>Métodos de pago</FormLabel>
                     <div className="space-y-4 mt-2">
                     {fields.map((field, index) => {
                         const preciseMethod = watchedPayments?.[index]?.method || "Efectivo";
@@ -91,7 +91,6 @@ export function PaymentSection({
                                 render={({ field: formField }) => (
                                 <FormItem className="min-w-36 grow basis-36">
                                     <div className="relative">
-                                    <DollarSign className="absolute left-2.5 top-3 z-10 h-4 w-4 text-muted-foreground" aria-hidden />
                                     <FormControl>
                                         <Input
                                         type="number"
@@ -100,7 +99,8 @@ export function PaymentSection({
                                         {...formField}
                                         value={formField.value ?? ""}
                                         aria-label="Monto del pago"
-                                        containerClassName="pl-8 tabular-nums"
+                                        leftIcon={<DollarSign className="h-4 w-4 text-muted-foreground" aria-hidden />}
+                                        className="text-right tabular-nums"
                                         onChange={(e) => {
                                             const raw = e.target.value;
                                             formField.onChange(raw === "" ? undefined : raw);
@@ -242,7 +242,7 @@ export function PaymentSection({
                     </div>
 
                     <div className="flex justify-between border-t pt-2 font-semibold">
-                        <span>Total Pagado:</span>
+                        <span>Total pagado:</span>
                         <span className="tabular-nums">{formatMXN(totalPaid)}</span>
                     </div>
                     <div className={remaining > 0 ? "flex justify-between font-semibold text-warning" : "flex justify-between font-semibold text-muted-foreground"}>

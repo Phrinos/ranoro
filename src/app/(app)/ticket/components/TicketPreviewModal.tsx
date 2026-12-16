@@ -15,6 +15,7 @@ import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
+  Car,
   Copy,
   ExternalLink,
   Phone,
@@ -220,7 +221,7 @@ export function TicketPreviewModal({
                 </div>
                 {vehicleName && (
                   <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <span>🚗</span>
+                    <Car className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
                     <span className="truncate">{vehicleName}</span>
                   </div>
                 )}
@@ -237,10 +238,10 @@ export function TicketPreviewModal({
               <Button
                 variant="outline"
                 onClick={handleCopyTicketImage}
-                className="w-full gap-2 border-purple-300 text-purple-700 hover:bg-purple-50"
+                className="w-full gap-2"
               >
                 {copiedImage
-                  ? <><CheckCircle className="h-4 w-4 text-green-600" /> ¡Copiado!</>
+                  ? <><CheckCircle className="h-4 w-4 text-success" /> ¡Copiado!</>
                   : <><ImageIcon className="h-4 w-4" /> Copiar como Imagen</>}
               </Button>
 
@@ -260,7 +261,7 @@ export function TicketPreviewModal({
                     />
                     <Button variant="outline" size="icon" onClick={handleCopyLink} className="h-9 w-9 shrink-0 bg-card">
                       {copiedLink
-                        ? <CheckCircle className="h-3.5 w-3.5 text-green-600" />
+                        ? <CheckCircle className="h-3.5 w-3.5 text-success" />
                         : <Copy className="h-3.5 w-3.5" />}
                     </Button>
                   </div>
@@ -279,10 +280,11 @@ export function TicketPreviewModal({
                 </label>
                 {!isPublicView && (
                   <Button
+                    variant="outline"
                     onClick={() => setWhatsappOpen(true)}
-                    className="w-full h-11 bg-[#25D366] hover:bg-[#1ebe57] text-white gap-2 shadow-xs"
+                    className="w-full h-11 gap-2"
                   >
-                    <WhatsAppIcon className="h-5 w-5" />
+                    <WhatsAppIcon className="h-5 w-5 text-success" />
                     Enviar Ticket
                   </Button>
                 )}

@@ -1,8 +1,8 @@
 "use client";
 
 // Interacción del portal /s/[id]: firmar, agendar, confirmar y cancelar. Cada acción es una Server Action y, al
-// terminar, la página vuelve a leer la copia pública en el servidor (router.refresh). El aviso va en la propia página:
-// el portal no depende del montaje de toasts.
+// terminar, bien o con rechazo, la página vuelve a leer la copia pública en el servidor (router.refresh). El aviso
+// va en la propia página: el portal no depende del montaje de toasts.
 import { useEffect, useRef, useState, useTransition } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -195,6 +195,9 @@ export function PublicServicePortal({
       const result = await action();
       if (!result.success) {
         setNotice({ kind: "error", text: result.error ?? "No se pudo completar la acción. Inténtalo de nuevo." });
+        // El rechazo suele venir de un estado que cambió en otra pestaña o en el taller: se relee para no dejar
+        // botones de una fase que ya pasó junto al aviso.
+        startRefresh(() => router.refresh());
         return false;
       }
       setNotice({ kind: "success", text: success });

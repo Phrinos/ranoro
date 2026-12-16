@@ -8,6 +8,7 @@ import {
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import type { DashboardStats, OperationalMonth, RevenueLine } from '@/lib/services';
 import { formatCurrency } from '@/lib/utils';
+import { useWorkshopConfig } from '@/lib/workshop/use-workshop-config';
 
 // Series con los tokens chart-1..5 del sistema de diseño (contraste ≥ 3:1 sobre la tarjeta, medido en el Corte 5).
 // Sin animación: recharts la corre en JS e ignora prefers-reduced-motion; un tablero de cifras no la necesita.
@@ -80,6 +81,12 @@ export const DashboardCharts = React.memo(function DashboardCharts({ stats, load
   const byMonth = stats.serviceLineData?.byMonth ?? [];
   const lineNames = new Map((stats.serviceLineData?.totals ?? []).map((t) => [t.line, t.name]));
   const linesShown = LINE_SERIES.filter((l) => byMonth.some((m) => Number(m[l.key] ?? 0) > 0));
+  const { config } = useWorkshopConfig();
+  // D13: con la mecánica apagada no se nombra, salvo que el periodo traiga cobros históricos de esa línea.
+  const showMechanical = config.features.mecanica || linesShown.some((l) => l.key === 'mechanical');
+  const linesDescription = showMechanical
+    ? 'Cobrado con IVA por mes: enderezado y pintura, mecánica y punto de venta.'
+    : 'Cobrado con IVA por mes: enderezado y pintura y punto de venta.';
   const panels = [...(stats.panelData ?? [])].sort((a, b) => b.count - a.count || b.revenue - a.revenue).slice(0, PANELS_SHOWN);
   const volume: OperationalMonth[] = stats.operationalData.lineData;
   const volumeKeys = volume.length > 0 ? Object.keys(volume[0]).filter((key) => key !== 'name') : [];
@@ -120,7 +127,7 @@ export const DashboardCharts = React.memo(function DashboardCharts({ stats, load
           </ResponsiveContainer>
         </ChartCard>
 
-        <ChartCard title="Ingresos por línea" description="Cobrado con IVA por mes: enderezado y pintura, mecánica y punto de venta." empty={linesShown.length === 0}>
+        <ChartCard title="Ingresos por línea" description={linesDescription} empty={linesShown.length === 0}>
           <ResponsiveContainer width="100%" height={260}>
             <BarChart data={byMonth} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid stroke={GRID} strokeDasharray="3 3" vertical={false} />

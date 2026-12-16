@@ -456,6 +456,17 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
   const notifySaveError = useCallback(
     (error: unknown, title: string) => {
       if (error instanceof SaveBlockedError && error.incompleteForm) void methods.trigger();
+      const offline =
+        (typeof navigator !== "undefined" && navigator.onLine === false) ||
+        (error instanceof TypeError && /fetch|network/i.test(error.message));
+      if (offline) {
+        toast({
+          title: "Sin conexión",
+          description: "Tus cambios siguen aquí; se guardarán al volver la red o toca Guardar de nuevo.",
+          variant: "destructive",
+        });
+        return;
+      }
       const description = error instanceof Error ? error.message : "No se pudo guardar la orden.";
       toast({ title, description, variant: "destructive" });
     },
@@ -480,10 +491,10 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
       return;
     }
     setIsSubmitting(true);
+    const progress = toast({ title: isEditMode ? "Guardando cambios…" : "Creando cotización…" });
     try {
-      toast({ title: isEditMode ? "Guardando cambios…" : "Creando cotización…" });
-
       const result = await saveExplicit();
+      progress.dismiss();
       if (result.plan.conflicts.length) {
         showConflict(result, "explicit");
         return;
@@ -498,14 +509,17 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
       );
 
       if (isEditMode) {
-        toast({ title: "Cambios Guardados Exitosamente" });
+        // Con campos bloqueados ya salió «No se guardaron algunos cambios»: sin aviso de éxito contradictorio.
+        if (result.plan.locked?.length) return;
+        toast({ title: "Cambios guardados" });
         router.push(`/servicios?tab=${TAB_FOR_STATUS[String(saved.status)] ?? "historial"}`);
       } else {
         toast({ title: "Cotización Creada Exitosamente" });
         handleShowShareDialog(saved, `/servicios?tab=cotizaciones`);
       }
     } catch (e) {
-      notifySaveError(e, "Error al Guardar");
+      progress.dismiss();
+      notifySaveError(e, "Error al guardar");
     } finally {
       setIsSubmitting(false);
     }
@@ -1054,6 +1068,7 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
         onOpenNewVehicleDialog={handleOpenNewVehicleDialog}
         presetVehicleId={presetVehicleId}
         canChangeStatus={!technicianMode}
+        lockOrderData={technicianMode}
         lockItems={isClosed || technicianMode}
         showProfit={abilities.viewProfits}
         isReadOnly={isReadOnly}

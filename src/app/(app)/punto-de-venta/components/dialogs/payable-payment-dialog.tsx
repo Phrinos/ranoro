@@ -130,7 +130,7 @@ export function PayablePaymentDialog({ open, onOpenChange, account }: Props) {
             <dt className="text-muted-foreground">Proveedor</dt>
             <dd className="text-right font-medium">{account.supplierName || "—"}</dd>
             <dt className="text-muted-foreground">Factura</dt>
-            <dd className="text-right font-mono text-xs">{account.invoiceId || "—"}</dd>
+            <dd className="text-right tabular-nums text-xs">{account.invoiceId || "—"}</dd>
             <dt className="text-muted-foreground">Vence</dt>
             <dd className="flex items-center justify-end gap-1.5">
               {state.dueKey ? formatDayKey(state.dueKey, "dd/MM/yyyy") : "—"}

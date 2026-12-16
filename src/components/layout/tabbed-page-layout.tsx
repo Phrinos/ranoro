@@ -36,9 +36,9 @@ export function TabbedPageLayout({
         {/* Page title */}
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-4">
           <div>
-            <h1 className="text-2xl font-bold text-foreground tracking-tight">{title}</h1>
+            <h1 className="type-display text-3xl text-foreground md:text-4xl">{title}</h1>
             {description && (
-              <div className="text-sm text-muted-foreground mt-0.5">{description}</div>
+              <div className="text-sm text-muted-foreground mt-2">{description}</div>
             )}
           </div>
           {actions && <div className="shrink-0">{actions}</div>}

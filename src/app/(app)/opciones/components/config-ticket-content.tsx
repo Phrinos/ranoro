@@ -13,6 +13,7 @@ import type { SaleReceipt } from "@/types";
 import { useToast } from "@/hooks/use-toast";
 import { useAuthContext } from "@/lib/contexts/auth-context";
 import { IVA_RATE } from "@/lib/money";
+import { printReceiptIframe } from "@/lib/print/receipt";
 import { defaultTicketSettings } from "@/lib/constants/app";
 import { toTicketSettings } from "@/lib/workshop/config";
 import { fetchWorkshopConfig, saveTicketLayout } from "@/lib/workshop/client";
@@ -98,7 +99,11 @@ export function ConfiguracionTicketPageContent() {
   const handlePrint = useReactToPrint({
     contentRef: previewRef,
     documentTitle: "Ticket de prueba",
-    pageStyle: "@page { size: 80mm auto; margin: 0; } body { margin: 0; }",
+    print: printReceiptIframe,
+    onPrintError: (_where, error) => {
+      console.error("Error al imprimir el ticket de prueba:", error.message);
+      toast({ title: "No se pudo imprimir", description: "Intenta de nuevo.", variant: "destructive" });
+    },
   });
 
   const onSubmit = useCallback(
@@ -168,7 +173,7 @@ export function ConfiguracionTicketPageContent() {
                   {isDirty && <span className="text-xs text-muted-foreground">Hay cambios sin guardar</span>}
                   <Button type="submit" disabled={!canSave || !isDirty || isSubmitting}>
                     <Save className="mr-2 h-4 w-4" />
-                    {isSubmitting ? "Guardando…" : "Guardar Cambios"}
+                    {isSubmitting ? "Guardando…" : "Guardar cambios"}
                   </Button>
                 </div>
               </form>

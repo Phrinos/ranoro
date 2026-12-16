@@ -117,7 +117,7 @@ export function ServicePurchaseDialog({
         sellingPrice: values.salePrice || 0,
       });
       setItemToggles((prev) => [...prev, true]);
-      toast({ title: "Producto creado y añadido a la compra ✅" });
+      toast({ title: "Producto creado y añadido a la compra" });
     } catch (e: any) {
       toast({ title: "Error al crear el producto", description: e.message, variant: "destructive" });
     }
@@ -184,14 +184,14 @@ export function ServicePurchaseDialog({
             { shouldDirty: true }
           );
           toast({
-            title: "Compra Registrada ✅",
+            title: "Compra registrada",
             description: `${itemsForService.length} artículo(s) cargado(s) al trabajo "${serviceItemNames[targetServiceIndex]?.label || `#${targetServiceIndex + 1}`}".`,
           });
         } else {
-          toast({ title: "Compra Registrada en Inventario ✅" });
+          toast({ title: "Compra registrada en inventario" });
         }
       } else {
-        toast({ title: "Compra Registrada en Inventario ✅" });
+        toast({ title: "Compra registrada en inventario" });
       }
 
       form.reset();

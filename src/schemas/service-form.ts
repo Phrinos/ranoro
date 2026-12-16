@@ -138,7 +138,16 @@ export const serviceAutosaveSchema = z
   .object({
     vehicleId: z.string().refine((v) => v.trim() !== ''),
     serviceItems: z
-      .array(z.object({ name: requiredText(ITEM_TYPE_REQUIRED), itemName: requiredText(ITEM_DESCRIPTION_REQUIRED) }).passthrough())
+      .array(
+        z
+          .object({
+            name: requiredText(ITEM_TYPE_REQUIRED),
+            itemName: requiredText(ITEM_DESCRIPTION_REQUIRED),
+            // QA c19A H01: sin esto el autoguardado escribía partidas con precio negativo (total -$5).
+            sellingPrice: serviceItemSchema.shape.sellingPrice,
+          })
+          .passthrough()
+      )
       .min(1),
   })
   .passthrough();

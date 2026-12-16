@@ -148,8 +148,8 @@ export function GlobalPricesTab({ groups, oils, partTypes, onSaveOils, onSavePar
             <div className="border border-dashed rounded-xl p-3 bg-zinc-50 space-y-2">
               <p className="text-xs font-bold text-zinc-500">Nuevo Aceite</p>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                <div><Label className="text-[10px]">Tipo *</Label><Input value={newOil.name} onChange={e => setNewOil(o => ({ ...o, name: e.target.value }))} containerClassName="h-8 text-xs bg-white" placeholder="Sintético, Mineral…" /></div>
-                <div><Label className="text-[10px]">Marca *</Label><Input value={newOil.brand} onChange={e => setNewOil(o => ({ ...o, brand: e.target.value }))} containerClassName="h-8 text-xs bg-white" placeholder="Mobil 1, Castrol…" /></div>
+                <div><Label className="text-[10px]">Tipo *</Label><Input value={newOil.name} onChange={e => setNewOil(o => ({ ...o, name: e.target.value }))} className="h-8 text-xs" placeholder="Sintético, Mineral…" /></div>
+                <div><Label className="text-[10px]">Marca *</Label><Input value={newOil.brand} onChange={e => setNewOil(o => ({ ...o, brand: e.target.value }))} className="h-8 text-xs" placeholder="Mobil 1, Castrol…" /></div>
                 <div>
                   <Label className="text-[10px]">Viscosidad</Label>
                   <Select value={newOil.viscosity} onValueChange={v => setNewOil(o => ({ ...o, viscosity: v }))}>
@@ -157,8 +157,8 @@ export function GlobalPricesTab({ groups, oils, partTypes, onSaveOils, onSavePar
                     <SelectContent>{VISCOSITIES.map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent>
                   </Select>
                 </div>
-                <div><Label className="text-[10px]">Costo / litro</Label><Input type="number" min={0} value={newOil.costPerLiter} onChange={e => setNewOil(o => ({ ...o, costPerLiter: parseFloat(e.target.value) || 0 }))} containerClassName="h-8 text-xs bg-white" /></div>
-                <div><Label className="text-[10px]">Precio / litro</Label><Input type="number" min={0} value={newOil.pricePerLiter} onChange={e => setNewOil(o => ({ ...o, pricePerLiter: parseFloat(e.target.value) || 0 }))} containerClassName="h-8 text-xs bg-white" /></div>
+                <div><Label className="text-[10px]">Costo / litro</Label><Input type="number" min={0} value={newOil.costPerLiter} onChange={e => setNewOil(o => ({ ...o, costPerLiter: parseFloat(e.target.value) || 0 }))} className="h-8 text-xs" /></div>
+                <div><Label className="text-[10px]">Precio / litro</Label><Input type="number" min={0} value={newOil.pricePerLiter} onChange={e => setNewOil(o => ({ ...o, pricePerLiter: parseFloat(e.target.value) || 0 }))} className="h-8 text-xs" /></div>
               </div>
               <div className="flex gap-2 justify-end">
                 <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setAddingOil(false)}>Cancelar</Button>
@@ -188,10 +188,10 @@ export function GlobalPricesTab({ groups, oils, partTypes, onSaveOils, onSavePar
                   {draftOils.map(oil => (
                     <TableRow key={oil.id} className="hover:bg-amber-50/30">
                       <TableCell>
-                        <Input value={oil.name} onChange={e => updateOilField(oil.id, "name", e.target.value)} containerClassName="h-7 text-xs bg-white border-zinc-200 w-32" />
+                        <Input value={oil.name} onChange={e => updateOilField(oil.id, "name", e.target.value)} containerClassName="w-32" className="h-7 text-xs" />
                       </TableCell>
                       <TableCell>
-                        <Input value={oil.brand} onChange={e => updateOilField(oil.id, "brand", e.target.value)} containerClassName="h-7 text-xs bg-white border-zinc-200 w-24" />
+                        <Input value={oil.brand} onChange={e => updateOilField(oil.id, "brand", e.target.value)} containerClassName="w-24" className="h-7 text-xs" />
                       </TableCell>
                       <TableCell>
                         <Select value={oil.viscosity ?? ""} onValueChange={v => updateOilField(oil.id, "viscosity", v)}>
@@ -200,10 +200,10 @@ export function GlobalPricesTab({ groups, oils, partTypes, onSaveOils, onSavePar
                         </Select>
                       </TableCell>
                       <TableCell className="text-right">
-                        <Input type="number" value={oil.costPerLiter} onChange={e => updateOilField(oil.id, "costPerLiter", parseFloat(e.target.value) || 0)} containerClassName="h-7 text-xs bg-white border-zinc-200 text-right w-20 ml-auto" />
+                        <Input type="number" value={oil.costPerLiter} onChange={e => updateOilField(oil.id, "costPerLiter", parseFloat(e.target.value) || 0)} containerClassName="w-20 ml-auto" className="h-7 text-xs text-right" />
                       </TableCell>
                       <TableCell className="text-right">
-                        <Input type="number" value={oil.pricePerLiter} onChange={e => updateOilField(oil.id, "pricePerLiter", parseFloat(e.target.value) || 0)} containerClassName="h-7 text-xs bg-white border-zinc-200 text-right w-20 ml-auto" />
+                        <Input type="number" value={oil.pricePerLiter} onChange={e => updateOilField(oil.id, "pricePerLiter", parseFloat(e.target.value) || 0)} containerClassName="w-20 ml-auto" className="h-7 text-xs text-right" />
                       </TableCell>
                       <TableCell>
                         {canDelete && (
@@ -249,7 +249,7 @@ export function GlobalPricesTab({ groups, oils, partTypes, onSaveOils, onSavePar
             <div className="border border-dashed rounded-xl p-3 bg-zinc-50 space-y-2">
               <p className="text-xs font-bold text-zinc-500">Nuevo Tipo de Insumo</p>
               <div className="grid grid-cols-2 gap-2">
-                <div><Label className="text-[10px]">Nombre *</Label><Input value={newPartType.name} onChange={e => setNewPartType(p => ({ ...p, name: e.target.value }))} containerClassName="h-8 text-xs bg-white" placeholder="Bujía Iridio…" /></div>
+                <div><Label className="text-[10px]">Nombre *</Label><Input value={newPartType.name} onChange={e => setNewPartType(p => ({ ...p, name: e.target.value }))} className="h-8 text-xs" placeholder="Bujía Iridio…" /></div>
                 <div>
                   <Label className="text-[10px]">Unidad</Label>
                   <Select value={newPartType.unit} onValueChange={v => setNewPartType(p => ({ ...p, unit: v }))}>

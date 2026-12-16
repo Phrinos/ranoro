@@ -118,13 +118,13 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
     <form
       onSubmit={handleSubmit(onSaleComplete, onInvalid)}
       noValidate
-      className="flex gap-5 h-[calc(100vh-220px)] min-h-[520px]"
+      className="flex flex-col gap-5 lg:h-[calc(100vh-220px)] lg:min-h-[520px] lg:flex-row"
     >
 
       {/* ══════════════════════════════════════════════════════════════
           LEFT COLUMN — Products / Cart
       ══════════════════════════════════════════════════════════════ */}
-      <div className="flex-1 flex flex-col min-w-0 rounded-2xl border bg-white shadow-sm overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 min-h-[320px] rounded-2xl border bg-white shadow-sm overflow-hidden">
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b bg-muted/20 shrink-0">
@@ -162,8 +162,7 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
             <div className="p-4 space-y-2.5">
               {/* Column headers */}
               <div
-                className="px-3 pb-1 grid text-[10px] font-bold uppercase tracking-wider text-muted-foreground"
-                style={{ gridTemplateColumns: "1fr 130px 88px 84px 32px" }}
+                className="hidden px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground sm:grid sm:grid-cols-[1fr_130px_88px_84px_32px]"
               >
                 <div>Artículo</div>
                 <div className="text-center">Cantidad</div>
@@ -187,23 +186,22 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
                   <div key={field.id} className="space-y-1">
                     <div
                       className={cn(
-                        "grid items-center gap-2 px-3 py-2.5 rounded-xl border",
+                        "grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 px-3 py-2.5 rounded-xl border sm:grid-cols-[1fr_130px_88px_84px_32px]",
                         palette.card,
                         overStock && "border-red-300"
                       )}
-                      style={{ gridTemplateColumns: "1fr 130px 88px 84px 32px" }}
                     >
                       {/* Name */}
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="col-span-3 flex items-center gap-2 min-w-0 sm:col-span-1">
                         <div className={cn("w-2 h-2 rounded-full shrink-0", palette.dot)} />
                         <p className="text-sm font-semibold truncate">{item?.itemName}</p>
                       </div>
 
                       {/* Qty +/- */}
-                      <div className="flex items-center justify-center gap-1">
+                      <div className="flex items-center justify-start gap-1 sm:justify-center">
                         <Button
                           type="button" variant="outline" size="icon"
-                          className="h-7 w-7 rounded-lg bg-white border-slate-200 hover:bg-red-50 hover:border-red-200 hover:text-red-600"
+                          className="size-control rounded-lg bg-white border-slate-200 sm:size-7 hover:bg-red-50 hover:border-red-200 hover:text-red-600"
                           onClick={() => setQty(index, qty - 1)}
                           disabled={qty <= 1}
                           aria-label={`Quitar uno de ${itemName}`}
@@ -212,7 +210,7 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
                         </Button>
                         <Input
                           type="number" step="1" min="1" inputMode="numeric"
-                          containerClassName="w-14 h-7 text-center text-xs bg-white border-slate-200"
+                          containerClassName="w-14" className="h-control px-1 text-center text-xs tabular-nums sm:h-7"
                           value={qty}
                           onChange={(e) => setQty(index, Number(e.target.value))}
                           aria-label={`Cantidad de ${itemName}`}
@@ -220,7 +218,7 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
                         />
                         <Button
                           type="button" variant="outline" size="icon"
-                          className="h-7 w-7 rounded-lg bg-white border-slate-200 hover:bg-emerald-50 hover:border-emerald-200 hover:text-emerald-600"
+                          className="size-control rounded-lg bg-white border-slate-200 sm:size-7 hover:bg-emerald-50 hover:border-emerald-200 hover:text-emerald-600"
                           onClick={() => setQty(index, qty + 1)}
                           disabled={stock !== null && qty >= stock}
                           aria-label={`Agregar uno de ${itemName}`}
@@ -230,7 +228,7 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
                       </div>
 
                       {/* Unit price */}
-                      <div className="text-right">
+                      <div className="hidden text-right sm:block">
                         <span className="text-xs text-muted-foreground tabular-nums">
                           {formatCurrency(unit)}
                         </span>
@@ -246,7 +244,7 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
                       {/* Delete */}
                       <Button
                         type="button" variant="ghost" size="icon"
-                        className="h-7 w-7 text-destructive hover:bg-red-50"
+                        className="size-control text-destructive sm:size-7 hover:bg-red-50"
                         onClick={() => removeItem(index)}
                         aria-label={`Quitar ${itemName} de la venta`}
                       >
@@ -282,7 +280,7 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
       {/* ══════════════════════════════════════════════════════════════
           RIGHT COLUMN — Customer + Payment + Finalize
       ══════════════════════════════════════════════════════════════ */}
-      <div className="w-80 xl:w-96 shrink-0 flex flex-col gap-4">
+      <div className="w-full flex flex-col gap-4 lg:w-80 lg:shrink-0 xl:w-96">
 
         {/* Customer card */}
         <div className="rounded-2xl border bg-white shadow-sm p-5">
@@ -301,7 +299,7 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
                 autoComplete="off"
                 aria-invalid={!!errors.customerName}
                 aria-describedby={errors.customerName ? 'pos-customer-name-error' : undefined}
-                containerClassName="bg-white border-slate-200 h-10"
+                className="h-10"
               />
               {errors.customerName?.message && (
                 <p id="pos-customer-name-error" className="mt-1 text-xs font-medium text-destructive">{errors.customerName.message}</p>
@@ -320,7 +318,7 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
                 placeholder="618 123 4567"
                 aria-invalid={!!errors.customerPhone}
                 aria-describedby={errors.customerPhone ? 'pos-customer-phone-error' : undefined}
-                containerClassName="bg-white border-slate-200 h-10"
+                className="h-10"
               />
               {errors.customerPhone?.message && (
                 <p id="pos-customer-phone-error" className="mt-1 text-xs font-medium text-destructive">{errors.customerPhone.message}</p>
@@ -337,7 +335,7 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
             </h3>
             <Button
               type="button" size="sm" variant="ghost"
-              className="text-xs h-7 px-2 gap-1"
+              className="text-xs h-control px-2 gap-1 md:h-7"
               onClick={() => appendPayment({ method: 'Efectivo', amount: undefined, folio: '' })}
             >
               <PlusCircle className="h-3.5 w-3.5" /> Otro pago
@@ -365,7 +363,7 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
                     </Select>
                     <Input
                       type="number" step="0.01" min="0" inputMode="decimal"
-                      containerClassName="w-28 h-9 bg-white border-slate-200 text-right tabular-nums"
+                      containerClassName="w-28" className="h-9 text-right tabular-nums"
                       placeholder="Monto"
                       aria-label={`Monto del pago ${n}`}
                       aria-invalid={!!rowErrors?.amount}
@@ -388,7 +386,7 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
                         placeholder="Folio / referencia *"
                         aria-label={`Folio o referencia del pago ${n}`}
                         aria-invalid={!!rowErrors?.folio}
-                        containerClassName="h-8 text-sm bg-white border-slate-200"
+                        className="h-8 text-sm"
                       />
                       {rowErrors?.folio?.message && (
                         <p className="text-xs font-medium text-destructive">{rowErrors.folio.message}</p>
@@ -443,7 +441,7 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
           disabled={isSubmitting || itemFields.length === 0}
         >
           <Receipt className="h-5 w-5" />
-          {isSubmitting ? 'Registrando…' : `Finalizar Venta · ${formatCurrency(saleTotal)}`}
+          {isSubmitting ? 'Registrando…' : `Finalizar venta · ${formatCurrency(saleTotal)}`}
         </Button>
       </div>
 

@@ -3,10 +3,10 @@
 
 // «Antes del ingreso» (Corte 21, D30–D32): anticipo, pintura, piezas de reemplazo y la propuesta de ingreso de una orden
 // de carrocería. Todo se decide con la orden GUARDADA (`record`); las piezas se marcan en el formulario y se guardan
-// con el autoguardado. En En Taller, Entregado o Cancelado solo queda el resumen del anticipo.
+// con el autoguardado. En En Taller, Entregado o Cancelado solo queda el resumen del anticipo (y, si se canceló, el motivo).
 import React, { useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
-import { AlertTriangle, CalendarCheck, ClipboardCheck, CloudOff, Loader2, Paintbrush, Package, Receipt, Save, Wallet } from "lucide-react";
+import { AlertTriangle, CalendarCheck, ClipboardCheck, CloudOff, Loader2, Paintbrush, Package, Receipt, Save, Wallet, XCircle } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -97,11 +97,43 @@ export function PreIntakeCard(props: PreIntakeCardProps) {
         <CardDescription>
           {operable
             ? "Anticipo del 50 %, pintura y piezas de reemplazo. Con todo en el taller se propone el ingreso; los 7 días hábiles cuentan desde que el vehículo ingresa."
-            : "Resumen del anticipo de la orden."}
+            : status === "Cancelado"
+              ? "Cancelación y resumen del anticipo de la orden."
+              : "Resumen del anticipo de la orden."}
         </CardDescription>
       </CardHeader>
-      <CardContent className="p-4 pt-0 sm:p-5 sm:pt-0">{operable ? <OperableView {...props} /> : <DepositSummary record={record} />}</CardContent>
+      <CardContent className="space-y-3 p-4 pt-0 sm:p-5 sm:pt-0">
+        {operable ? (
+          <OperableView {...props} />
+        ) : (
+          <>
+            {status === "Cancelado" && <CancellationNote record={record} />}
+            <DepositSummary record={record} />
+          </>
+        )}
+      </CardContent>
     </Card>
+  );
+}
+
+// ── Cancelación ──────────────────────────────────────────────────────────────
+
+function CancellationNote({ record }: { record: ServiceRecord }) {
+  const textOf = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const reason = textOf(record.cancellationReason);
+  const by = textOf(record.cancelledByName);
+  const when = formatInstant(record.cancellationTimestamp);
+  const who = [when && `el ${when}`, by && `por ${by}`].filter(Boolean).join(" ");
+  return (
+    <div role="note" aria-label="Cancelación de la orden" className="space-y-1 rounded-md border border-destructive/30 bg-destructive-soft p-3 text-sm">
+      <p className="flex items-center gap-1.5 font-semibold text-destructive">
+        <XCircle className="h-4 w-4 shrink-0" aria-hidden /> Orden cancelada{who ? ` ${who}` : ""}
+      </p>
+      <p className="text-foreground">
+        <span className="text-muted-foreground">Motivo: </span>
+        {reason || "Sin motivo registrado."}
+      </p>
+    </div>
   );
 }
 

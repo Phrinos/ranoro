@@ -16,6 +16,7 @@ import { TicketPreviewModal } from "@/app/(app)/ticket/components";
 import { TiposDeServicioPageContent } from "./components/service-types-content";
 import { RequirePermission } from "@/components/auth/RequirePermission";
 import { usePermissions } from "@/hooks/usePermissions";
+import { isSuperAdminRole } from "@/lib/roles";
 
 const TABS = [
   { value: "activos", label: "Activos" },
@@ -128,7 +129,9 @@ function PageInner() {
               onShowTicket={openShareDialog}
             />
           )}
-          {activeTab === "categorias" && <TiposDeServicioPageContent serviceTypes={serviceTypes} />}
+          {activeTab === "categorias" && (
+            <TiposDeServicioPageContent serviceTypes={serviceTypes} canEdit={isSuperAdminRole(currentUser?.role)} />
+          )}
         </div>
       </div>
 

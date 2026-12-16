@@ -53,7 +53,7 @@ export function ResumenMensualTab() {
     },
     { label: "Ingresos por ventas PDV (con IVA)", value: k.saleRevenue, note: `${k.saleCount} ventas`, tone: "income" },
     { label: "Ingresos manuales", value: k.manualIncome, note: "Entradas de caja que no vienen de una orden o venta", tone: "income" },
-    { label: "Total cobrado", value: k.totalRevenue, tone: "total" },
+    { label: "Total de ingresos (con IVA)", value: k.totalRevenue, note: "Las ventas a crédito cuentan completas el día de la venta; su saldo pendiente está en Crédito de clientes", tone: "total" },
     { label: "IVA trasladado (16%)", value: -k.ivaTrasladado, note: "Se cobra por cuenta del SAT: no es ingreso del taller", tone: "muted" },
     { label: "Ingresos sin IVA", value: k.revenueNet, tone: "total" },
     { label: "Compras / insumos", value: -k.purchaseCost, note: `${k.purchaseCount} compras · se resta su IVA solo si la compra lo trae desglosado`, tone: "expense" },
@@ -91,7 +91,7 @@ export function ResumenMensualTab() {
       )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatCard label="Ingresos sin IVA" tone="success" loading={!meta.loaded} value={formatCurrency(k.revenueNet)} caption="Total cobrado menos el IVA trasladado" />
+        <StatCard label="Ingresos sin IVA" tone="success" loading={!meta.loaded} value={formatCurrency(k.revenueNet)} caption="Total de ingresos menos el IVA trasladado" />
         <StatCard label="Total egresos" tone="destructive" loading={!meta.loaded} value={formatCurrency(k.totalExpenses)} caption="Compras, comisiones, nómina, gastos fijos y salidas" />
         <StatCard
           label="Utilidad neta · sin IVA"

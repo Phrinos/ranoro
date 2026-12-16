@@ -166,7 +166,7 @@ export function VehicleCatalogManager({ canManage }: VehicleCatalogManagerProps)
   if (status === 'error') {
     return (
       <div className="flex justify-center flex-col items-center h-[50vh] gap-4 text-center">
-        <p className="text-slate-700 font-semibold">No se pudo cargar el catálogo de marcas y modelos.</p>
+        <p className="text-foreground font-semibold">No se pudo cargar el catálogo de marcas y modelos.</p>
         <Button variant="outline" onClick={() => { setStatus('loading'); setReloadKey((key) => key + 1); }}>
           Reintentar
         </Button>
@@ -196,7 +196,7 @@ export function VehicleCatalogManager({ canManage }: VehicleCatalogManagerProps)
                     value={newMakeName}
                     onChange={e => setNewMakeName(e.target.value.toUpperCase())}
                     disabled={isProcessing}
-                    containerClassName="h-9"
+                    className="h-9"
                   />
                   <Button type="submit" size="sm" disabled={!newMakeName.trim() || isProcessing} className="px-3 shrink-0 h-9" aria-label="Agregar marca">
                     <Plus className="w-4 h-4" />
@@ -212,13 +212,13 @@ export function VehicleCatalogManager({ canManage }: VehicleCatalogManagerProps)
                  key={make.id}
                  className={cn(
                    "w-full text-left flex items-center justify-between p-2 rounded-lg cursor-pointer transition-colors border border-transparent",
-                   selectedMake?.id === make.id ? "bg-primary/10 border-primary/20 text-primary font-bold" : "hover:bg-muted text-slate-700"
+                   selectedMake?.id === make.id ? "bg-primary/10 border-primary/20 text-primary font-bold" : "hover:bg-muted text-foreground"
                  )}
                  onClick={() => setSelectedMakeId(make.id)}
                >
                  <span className="truncate pr-2">{make.id}</span>
                  <div className="flex items-center gap-1 shrink-0">
-                    <span className="text-[10px] bg-white border px-1.5 py-0.5 rounded-md text-slate-500 font-mono">
+                    <span className="text-[10px] bg-card border px-1.5 py-0.5 rounded-md text-muted-foreground tabular-nums">
                       {make.models.length}
                     </span>
                     {selectedMake?.id === make.id && <ChevronRight className="w-4 h-4" />}
@@ -237,20 +237,20 @@ export function VehicleCatalogManager({ canManage }: VehicleCatalogManagerProps)
         {!selectedMake ? (
            <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground p-6">
               <Settings2 className="w-16 h-16 opacity-20 mb-4" />
-              <p className="text-lg font-medium text-slate-500">Selecciona una marca del menú lateral</p>
+              <p className="text-lg font-medium text-muted-foreground">Selecciona una marca del menú lateral</p>
               <p className="text-sm opacity-70">{canManage ? "Para administrar sus modelos" : "Para ver sus modelos"}</p>
            </div>
         ) : (
            <>
               <CardHeader className="pb-4 border-b bg-muted/20 flex flex-row items-center justify-between space-y-0">
                 <div>
-                  <CardTitle className="text-xl font-black text-slate-800">{selectedMake.id}</CardTitle>
+                  <CardTitle className="text-xl font-black text-foreground">{selectedMake.id}</CardTitle>
                   <CardDescription>Catálogo de modelos disponibles</CardDescription>
                 </div>
                 {canManage && (
                   <ConfirmDialog
                     triggerButton={
-                      <Button variant="ghost" className="text-red-500 hover:text-red-600 hover:bg-red-50" disabled={isProcessing}>
+                      <Button variant="ghost" className="text-destructive hover:bg-destructive-soft" disabled={isProcessing}>
                         Eliminar Marca
                       </Button>
                     }
@@ -264,7 +264,7 @@ export function VehicleCatalogManager({ canManage }: VehicleCatalogManagerProps)
 
               <CardContent className="p-0 flex flex-col h-[calc(100%-80px)]">
                  {canManage && (
-                   <div className="p-6 border-b bg-slate-50">
+                   <div className="p-6 border-b bg-muted">
                       <form onSubmit={handleAddModel} className="flex gap-4 max-w-lg">
                         <Input
                           aria-label={`Nuevo modelo para ${selectedMake.id}`}
@@ -272,7 +272,7 @@ export function VehicleCatalogManager({ canManage }: VehicleCatalogManagerProps)
                           value={newModelName}
                           onChange={e => setNewModelName(e.target.value)}
                           disabled={isProcessing}
-                          containerClassName="bg-white"
+                          
                         />
                         <Button type="submit" disabled={!newModelName.trim() || isProcessing}>
                           <Plus className="w-4 h-4 mr-2" /> Agregar Modelo
@@ -284,14 +284,14 @@ export function VehicleCatalogManager({ canManage }: VehicleCatalogManagerProps)
                  <div className="flex-1 overflow-y-auto p-6">
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
                        {selectedMake.models.map((model) => (
-                          <div key={model} className="flex items-center justify-between p-3 border rounded-xl hover:border-slate-300 transition-colors bg-white shadow-xs">
+                          <div key={model} className="flex items-center justify-between p-3 border rounded-xl hover:border-border-strong transition-colors bg-card shadow-xs">
                              {editingModel === model ? (
                                <div className="flex items-center gap-2 w-full">
                                   <Input
                                     aria-label={`Nuevo nombre para ${model}`}
                                     value={editingModelName}
                                     onChange={e => setEditingModelName(e.target.value)}
-                                    containerClassName="h-8 py-1 px-2 flex-1"
+                                    containerClassName="flex-1" className="h-8 py-1 px-2"
                                     autoFocus
                                     onKeyDown={e => {
                                       if (e.key === 'Enter') handleUpdateModel(model);
@@ -299,25 +299,25 @@ export function VehicleCatalogManager({ canManage }: VehicleCatalogManagerProps)
                                     }}
                                   />
                                   <div className="flex shrink-0">
-                                    <Button variant="ghost" size="icon" aria-label="Guardar nombre" className="h-8 w-8 text-green-600 hover:text-green-700 hover:bg-green-50" onClick={() => handleUpdateModel(model)} disabled={isProcessing}>
+                                    <Button variant="ghost" size="icon" aria-label="Guardar nombre" className="h-8 w-8 text-success hover:bg-success-soft" onClick={() => handleUpdateModel(model)} disabled={isProcessing}>
                                       <Check className="w-4 h-4" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" aria-label="Cancelar" className="h-8 w-8 text-slate-400 hover:text-slate-600 hover:bg-slate-100" onClick={() => setEditingModel(null)} disabled={isProcessing}>
+                                    <Button variant="ghost" size="icon" aria-label="Cancelar" className="h-8 w-8 text-subtle-foreground hover:text-muted-foreground hover:bg-muted" onClick={() => setEditingModel(null)} disabled={isProcessing}>
                                       <X className="w-4 h-4" />
                                     </Button>
                                   </div>
                                </div>
                              ) : (
                                <>
-                                 <span className="font-bold text-slate-700">{model}</span>
+                                 <span className="font-bold text-foreground">{model}</span>
                                  {canManage && (
                                    <div className="flex items-center shrink-0">
-                                     <Button variant="ghost" size="icon" aria-label={`Renombrar ${model}`} className="h-8 w-8 text-slate-400 hover:text-blue-600 hover:bg-blue-50" onClick={() => { setEditingModel(model); setEditingModelName(model); }} disabled={isProcessing}>
+                                     <Button variant="ghost" size="icon" aria-label={`Renombrar ${model}`} className="h-8 w-8 text-subtle-foreground hover:text-info hover:bg-info-soft" onClick={() => { setEditingModel(model); setEditingModelName(model); }} disabled={isProcessing}>
                                        <Edit2 className="w-4 h-4" />
                                      </Button>
                                      <ConfirmDialog
                                        triggerButton={
-                                         <Button variant="ghost" size="icon" aria-label={`Eliminar ${model}`} className="h-8 w-8 text-slate-400 hover:text-red-500 hover:bg-red-50" disabled={isProcessing}>
+                                         <Button variant="ghost" size="icon" aria-label={`Eliminar ${model}`} className="h-8 w-8 text-subtle-foreground hover:text-destructive hover:bg-destructive-soft" disabled={isProcessing}>
                                            <Trash2 className="w-4 h-4" />
                                          </Button>
                                        }

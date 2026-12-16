@@ -13,15 +13,15 @@ export function PageHeader({ title, description, actions, className, ...props }:
   return (
     <div className={cn('mb-4', className)} {...props}>
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div className="grid gap-1">
+        <div className="grid gap-2">
           {typeof title === 'string' ? (
-            <h1 className="text-2xl font-bold tracking-tight md:text-3xl">{title}</h1>
+            <h1 className="type-display text-3xl text-foreground md:text-4xl">{title}</h1>
           ) : (
             title
           )}
           {description && (
             typeof description === 'string' ? (
-              <p className="text-sm text-primary-foreground/80">{description}</p>
+              <p className="text-sm text-muted-foreground">{description}</p>
             ) : (
               description
             )

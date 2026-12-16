@@ -59,11 +59,11 @@ function MethodBadge({ method }: { method: string | undefined }) {
     <span
       className={cn(
         "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold",
-        m === "Efectivo" && "bg-emerald-100 text-emerald-800",
-        card && "bg-purple-100 text-purple-800",
-        m === "Transferencia" && "bg-blue-100 text-blue-800",
-        isCreditPurchaseMethod(m) && "bg-amber-100 text-amber-800",
-        !["Efectivo", "Transferencia"].includes(m) && !card && !isCreditPurchaseMethod(m) && "bg-slate-100 text-slate-700",
+        m === "Efectivo" && "bg-success-soft text-success",
+        card && "bg-violet-soft text-violet",
+        m === "Transferencia" && "bg-info-soft text-info",
+        isCreditPurchaseMethod(m) && "bg-warning-soft text-warning",
+        !["Efectivo", "Transferencia"].includes(m) && !card && !isCreditPurchaseMethod(m) && "bg-muted text-muted-foreground",
       )}
     >
       {m || "—"}
@@ -268,24 +268,24 @@ export function PurchasesTab({ suppliers, items, categories }: Props) {
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[
             { label: "Compras en el periodo", value: kpis.count.toString(), color: "text-foreground", ready: meta.loaded },
-            { label: "Total comprado", value: formatCurrency(kpis.total), color: "text-red-600", ready: meta.loaded },
+            { label: "Total comprado", value: formatCurrency(kpis.total), color: undefined, ready: meta.loaded },
             {
               label: "Crédito pendiente",
               value: formatCurrency(kpis.pending),
-              color: kpis.pending > 0 ? "text-amber-600" : "text-emerald-600",
+              color: kpis.pending > 0 ? "text-warning" : "text-foreground",
               ready: payablesLoaded,
             },
             {
               label: "Cuentas vencidas",
               value: kpis.overdue.toString(),
-              color: kpis.overdue > 0 ? "text-red-600" : "text-emerald-600",
+              color: kpis.overdue > 0 ? "text-destructive" : "text-foreground",
               ready: payablesLoaded,
             },
           ].map(({ label, value, color, ready }) => (
             <Card key={label} className="shadow-xs">
               <CardContent className="p-4">
-                {ready ? <p className={cn("text-xl font-black", color)}>{value}</p> : <Skeleton className="h-7 w-24" />}
-                <p className="mt-0.5 text-[11px] uppercase tracking-wide text-muted-foreground">{label}</p>
+                <p className="type-eyebrow">{label}</p>
+                {ready ? <p className={cn("type-figure mt-2 text-2xl text-foreground", color)}>{value}</p> : <Skeleton className="mt-2 h-7 w-24" />}
               </CardContent>
             </Card>
           ))}
@@ -293,14 +293,13 @@ export function PurchasesTab({ suppliers, items, categories }: Props) {
 
         {/* Filtros */}
         <div className="flex flex-col flex-wrap items-start gap-3 sm:flex-row sm:items-center">
-          <div className="relative min-w-[200px] flex-1">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden />
+          <div className="relative w-full flex-1 sm:w-auto sm:min-w-[200px]">
             <Input
               aria-label="Buscar compras"
               placeholder="Buscar folio, proveedor o artículo…"
               value={search}
               onChange={(e) => resetPage(setSearch)(e.target.value)}
-              containerClassName="pl-8"
+              leftIcon={<Search className="h-4 w-4 text-subtle-foreground" aria-hidden />}
             />
           </div>
           <Select value={supplierFilter} onValueChange={resetPage(setSupplierFilter)}>
@@ -330,13 +329,13 @@ export function PurchasesTab({ suppliers, items, categories }: Props) {
         </div>
 
         {meta.error && (
-          <div role="alert" className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <div role="alert" className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning-soft p-3 text-sm text-warning">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             No se pudieron leer todas las compras del periodo. Recarga la página para reintentar.
           </div>
         )}
         {payablesError && (
-          <div role="alert" className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <div role="alert" className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning-soft p-3 text-sm text-warning">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             {payablesError}
           </div>
@@ -389,7 +388,7 @@ export function PurchasesTab({ suppliers, items, categories }: Props) {
                           <TableCell>
                             <button
                               type="button"
-                              className="font-mono text-xs underline-offset-2 hover:underline"
+                              className="tabular-nums text-xs underline-offset-2 hover:underline"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setDetail(p);
@@ -444,7 +443,7 @@ export function PurchasesTab({ suppliers, items, categories }: Props) {
                                   <>
                                     <DropdownMenuSeparator />
                                     <DropdownMenuItem
-                                      className="text-destructive focus:bg-red-50 focus:text-destructive"
+                                      className="text-destructive focus:bg-destructive-soft focus:text-destructive"
                                       onClick={() => setVoidTarget(p)}
                                     >
                                       <Ban className="mr-2 h-3.5 w-3.5" /> Anular
@@ -501,7 +500,7 @@ export function PurchasesTab({ suppliers, items, categories }: Props) {
                     pagedPayables.map(({ account, state }) => (
                       <TableRow key={account.id}>
                         <TableCell className="text-sm font-medium">{account.supplierName || "—"}</TableCell>
-                        <TableCell className="font-mono text-xs">{account.invoiceId || "—"}</TableCell>
+                        <TableCell className="tabular-nums text-xs">{account.invoiceId || "—"}</TableCell>
                         <TableCell className="whitespace-nowrap text-xs">
                           <span className="inline-flex items-center gap-1.5">
                             {formatDay(state.dueKey)}
@@ -510,7 +509,7 @@ export function PurchasesTab({ suppliers, items, categories }: Props) {
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{formatCurrency(state.total)}</TableCell>
                         <TableCell className="text-right tabular-nums">{formatCurrency(state.paid)}</TableCell>
-                        <TableCell className="text-right font-bold tabular-nums text-amber-700">{formatCurrency(state.pending)}</TableCell>
+                        <TableCell className="text-right font-bold tabular-nums text-warning">{formatCurrency(state.pending)}</TableCell>
                         <TableCell className="text-right">
                           {canCreate && (
                             <Button size="sm" variant="outline" onClick={() => setPayTarget(account)}>

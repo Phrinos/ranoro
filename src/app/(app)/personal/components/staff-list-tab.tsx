@@ -41,9 +41,8 @@ export function StaffListTab({ staff, archivedStaff, hrById, currentUser }: Prop
     <div className="space-y-4">
       {/* Toolbar */}
       <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input aria-label="Buscar en el personal" placeholder="Buscar por nombre, rol…" value={search} onChange={(e) => setSearch(e.target.value)} containerClassName="pl-8" />
+        <div className="relative w-full flex-1 sm:w-auto sm:min-w-[200px]">
+          <Input aria-label="Buscar en el personal" placeholder="Buscar por nombre, rol…" value={search} onChange={(e) => setSearch(e.target.value)} leftIcon={<Search className="h-4 w-4 text-subtle-foreground" aria-hidden />} />
         </div>
         <div className="flex gap-2 w-full sm:w-auto">
           <Button

@@ -235,12 +235,12 @@ export function InventoryTab({ items, archivedItems, categories, suppliers }: Pr
       <div className="space-y-4">
         <div className="flex items-center gap-2 flex-wrap">
           <div className="relative flex-1 min-w-[200px]">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input
               placeholder="Buscar nombre, SKU, marca…"
+              aria-label="Buscar en el inventario"
               value={search}
               onChange={(e) => { setSearch(e.target.value); resetPage(); }}
-              containerClassName="pl-9 h-10 bg-white border-slate-200"
+              leftIcon={<Search className="h-4 w-4 text-subtle-foreground" aria-hidden />}
             />
           </div>
 
@@ -256,17 +256,17 @@ export function InventoryTab({ items, archivedItems, categories, suppliers }: Pr
             </SelectContent>
           </Select>
 
-          <div className="flex gap-1">
+          <div className="flex w-full gap-1 overflow-x-auto sm:w-auto">
             {quickFilters.map((f) => (
               <button
                 key={f.value}
                 type="button"
                 onClick={() => { setQuickFilter(f.value); resetPage(); }}
                 className={cn(
-                  "h-10 px-3 rounded-lg text-xs font-semibold border transition-all whitespace-nowrap",
+                  "h-10 shrink-0 px-3 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap",
                   quickFilter === f.value
-                    ? "bg-red-700 text-white border-red-700"
-                    : "bg-white text-muted-foreground border-slate-200 hover:border-slate-400"
+                    ? "bg-primary text-primary-foreground border-primary"
+                    : "bg-card text-muted-foreground border-border hover:border-border-strong hover:text-foreground"
                 )}
               >
                 {f.label}
@@ -289,7 +289,7 @@ export function InventoryTab({ items, archivedItems, categories, suppliers }: Pr
             </Button>
             {canCreate && !archivedView && (
               <Button onClick={openNew} className="h-10">
-                <PlusCircle className="mr-2 h-4 w-4" /> Agregar Ítem
+                <PlusCircle className="mr-2 h-4 w-4" /> Agregar ítem
               </Button>
             )}
           </div>
@@ -325,7 +325,7 @@ export function InventoryTab({ items, archivedItems, categories, suppliers }: Pr
                               </div>
                               <div>
                                 <p className="font-medium text-sm">{item.name}</p>
-                                {item.sku && <p className="text-[11px] text-muted-foreground font-mono">{item.sku}</p>}
+                                {item.sku && <p className="text-[11px] text-muted-foreground tabular-nums">{item.sku}</p>}
                               </div>
                             </div>
                           </TableCell>
@@ -392,7 +392,7 @@ export function InventoryTab({ items, archivedItems, categories, suppliers }: Pr
                     </div>
                     <div className="min-w-0">
                       <p className="font-semibold text-sm truncate">{item.name}</p>
-                      {item.sku && <p className="text-[11px] text-muted-foreground font-mono">{item.sku}</p>}
+                      {item.sku && <p className="text-[11px] text-muted-foreground tabular-nums">{item.sku}</p>}
                       <Badge variant="outline" className="text-[10px] mt-1">{item.category}</Badge>
                     </div>
                   </div>

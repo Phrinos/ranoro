@@ -67,21 +67,21 @@ async function ticketImage(node: HTMLElement): Promise<Blob | null> {
   return new Promise<Blob | null>((res) => canvas.toBlob(res, "image/png"));
 }
 
-function SaleBadges({ sale }: { sale: SaleReceipt }) {
+function SaleBadges({ sale, className }: { sale: SaleReceipt; className?: string }) {
   if (sale.status === "Cancelado") {
-    return <Badge variant="outline" className="text-[11px] border-red-400 text-red-600">Cancelada</Badge>;
+    return <div className={cn("flex justify-center", className)}><Badge variant="lightRed" className="text-[11px]">Cancelada</Badge></div>;
   }
   const credit = saleCreditState(sale);
   return (
-    <div className="flex flex-wrap justify-center gap-1">
-      <Badge variant="outline" className="text-[11px] border-emerald-400 text-emerald-700">Completada</Badge>
+    <div className={cn("flex flex-wrap justify-center gap-1", className)}>
+      <Badge variant="success" className="text-[11px]">Completada</Badge>
       {credit.pending > 0 && (
-        <Badge variant="outline" className="text-[11px] border-amber-400 text-amber-700">
+        <Badge variant="waiting" className="text-[11px]">
           Crédito · pendiente {formatCurrency(credit.pending)}
         </Badge>
       )}
       {credit.status === "Pagado" && (
-        <Badge variant="outline" className="text-[11px] border-sky-400 text-sky-700">Crédito pagado</Badge>
+        <Badge variant="blue" className="text-[11px]">Crédito pagado</Badge>
       )}
     </div>
   );
@@ -100,7 +100,7 @@ function CancelSaleAction({ sale, canCancel, canCancelPastDays, onCancel, classN
   if (!canCancel || sale.status === "Cancelado") return null;
   if (!canCancelPastDays && !isSameMxDay(sale.saleDate)) {
     return (
-      <Button variant="ghost" size="sm" className={cn("h-8 text-xs", className)} disabled>
+      <Button variant="ghost" size="sm" className={cn("h-control text-xs md:h-8", className)} disabled>
         Solo las ventas de hoy
       </Button>
     );
@@ -109,7 +109,7 @@ function CancelSaleAction({ sale, canCancel, canCancelPastDays, onCancel, classN
     <Button
       variant="ghost"
       size="sm"
-      className={cn("h-8 gap-1 text-xs text-destructive hover:bg-red-50 hover:text-destructive", className)}
+      className={cn("h-control gap-1 text-xs text-destructive md:h-8 hover:bg-destructive-soft hover:text-destructive", className)}
       onClick={() => onCancel(sale)}
     >
       <Ban className="h-3.5 w-3.5" /> Cancelar venta
@@ -220,7 +220,7 @@ export function SalesTab({ costs }: SalesTabProps) {
   };
 
   const handleCopy = useCallback(async () => {
-    if (!ticketRef.current || !ticketSale) return;
+    if (!ticketRef.current || !ticketSale || ticketSale.status === "Cancelado") return;
     try {
       const blob = await ticketImage(ticketRef.current);
       if (!blob) throw new Error("No se generó la imagen del ticket.");
@@ -237,7 +237,7 @@ export function SalesTab({ costs }: SalesTabProps) {
   }, [ticketSale, toast]);
 
   const handleShare = useCallback(async () => {
-    if (!ticketRef.current || !ticketSale) return;
+    if (!ticketRef.current || !ticketSale || ticketSale.status === "Cancelado") return;
     try {
       const blob = await ticketImage(ticketRef.current);
       if (!blob) throw new Error("No se generó la imagen del ticket.");
@@ -258,9 +258,9 @@ export function SalesTab({ costs }: SalesTabProps) {
 
   const kpiCards = [
     { label: "Ventas (sin canceladas)", value: kpis.count.toString() },
-    { label: "Total del período", value: formatCurrency(kpis.total), color: "text-emerald-600" },
+    { label: "Total del período", value: formatCurrency(kpis.total), color: "text-success" },
     { label: "Ticket promedio", value: formatCurrency(kpis.avg) },
-    ...(canViewCosts ? [{ label: "Utilidad (sin IVA)", value: formatCurrency(kpis.profit), color: kpis.profit < 0 ? "text-destructive" : "text-sky-700" }] : []),
+    ...(canViewCosts ? [{ label: "Utilidad (sin IVA)", value: formatCurrency(kpis.profit), color: kpis.profit < 0 ? "text-destructive" : "text-foreground" }] : []),
   ];
 
   const loading = !meta.loaded;
@@ -274,8 +274,8 @@ export function SalesTab({ costs }: SalesTabProps) {
           {kpiCards.map(({ label, value, color }) => (
             <Card key={label} className="shadow-xs">
               <CardContent className="p-4">
-                {loading ? <Skeleton className="h-7 w-24" /> : <p className={cn("text-xl font-black", color)}>{value}</p>}
-                <p className="text-[11px] text-muted-foreground uppercase tracking-wide mt-0.5">{label}</p>
+                <p className="type-eyebrow">{label}</p>
+                {loading ? <Skeleton className="mt-2 h-7 w-24" /> : <p className={cn("type-figure mt-2 text-2xl text-foreground", color)}>{value}</p>}
               </CardContent>
             </Card>
           ))}
@@ -283,14 +283,13 @@ export function SalesTab({ costs }: SalesTabProps) {
 
         {/* Filters */}
         <div className="flex flex-col sm:flex-row gap-3 flex-wrap items-start sm:items-center justify-between">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <div className="relative w-full flex-1 sm:w-auto sm:min-w-[200px]">
             <Input
               placeholder="Buscar folio, cliente…"
               aria-label="Buscar por folio o cliente"
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-              containerClassName="pl-8"
+              leftIcon={<Search className="h-4 w-4 text-subtle-foreground" aria-hidden />}
             />
           </div>
           <div className="flex gap-2 flex-wrap items-center">
@@ -301,7 +300,7 @@ export function SalesTab({ costs }: SalesTabProps) {
                 aria-pressed={statusFilter === value}
                 onClick={() => { setStatusFilter(value); setPage(1); }}
                 className={cn(
-                  "px-3 py-1 rounded-full text-xs font-semibold border transition-all",
+                  "min-h-control px-3 py-1 rounded-full text-xs font-semibold border transition-all md:min-h-0",
                   statusFilter === value ? "bg-foreground text-background border-foreground" : "bg-card text-muted-foreground border-border hover:border-foreground"
                 )}
               >
@@ -312,13 +311,13 @@ export function SalesTab({ costs }: SalesTabProps) {
           </div>
           {canCreate && (
             <Button asChild className="w-full sm:w-auto">
-              <Link href="/punto-de-venta/nueva-venta">Nueva Venta</Link>
+              <Link href="/punto-de-venta/nueva-venta">Nueva venta</Link>
             </Button>
           )}
         </div>
 
         {meta.error && (
-          <p role="alert" className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          <p role="alert" className="flex items-center gap-2 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm text-warning">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             No se pudieron leer todas las ventas del período; la lista puede estar incompleta. Recarga la página para reintentar.
           </p>
@@ -351,7 +350,7 @@ export function SalesTab({ costs }: SalesTabProps) {
                     ) : paged.length > 0 ? paged.map((sale) => (
                       <TableRow key={sale.id} className={cn("hover:bg-muted/40", sale.status === "Cancelado" && "opacity-70")}>
                         <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{saleDateLabel(sale)}</TableCell>
-                        <TableCell className="font-mono text-xs">{saleFolio(sale.id)}</TableCell>
+                        <TableCell className="tabular-nums text-xs">{saleFolio(sale.id)}</TableCell>
                         <TableCell className="text-sm">{customerOf(sale)}</TableCell>
                         <TableCell className="text-xs text-muted-foreground">{sale.items?.length ?? 0} ítems</TableCell>
                         <TableCell className="text-center"><SaleBadges sale={sale} /></TableCell>
@@ -361,7 +360,7 @@ export function SalesTab({ costs }: SalesTabProps) {
                         <TableCell>
                           <div className="flex items-center justify-end gap-1">
                             <CancelSaleAction sale={sale} canCancel={canCancel} canCancelPastDays={canCancelPastDays} onCancel={openCancel} />
-                            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setTicketSale(sale)} aria-label={`Ver ticket de la venta ${saleFolio(sale.id)}`}>
+                            <Button variant="ghost" size="icon" className="size-control md:size-8" onClick={() => setTicketSale(sale)} aria-label={`Ver ticket de la venta ${saleFolio(sale.id)}`}>
                               <Eye className="h-4 w-4" />
                             </Button>
                           </div>
@@ -388,20 +387,18 @@ export function SalesTab({ costs }: SalesTabProps) {
           {!loading && paged.map((sale) => (
             <Card key={sale.id} className={cn(sale.status === "Cancelado" && "opacity-70")}>
               <CardContent className="p-4 space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
                     <p className="font-bold text-sm">#{saleFolio(sale.id)}</p>
-                    <p className="text-xs text-muted-foreground">{customerOf(sale)}</p>
+                    <p className="truncate text-xs text-muted-foreground">{customerOf(sale)}</p>
                     <p className="text-[11px] text-muted-foreground">{saleDateLabel(sale)}</p>
                   </div>
-                  <div className="text-right shrink-0 space-y-1">
-                    <p className={cn("font-black text-base", sale.status === "Cancelado" && "line-through")}>{formatCurrency(sale.totalAmount)}</p>
-                    <SaleBadges sale={sale} />
-                  </div>
+                  <p className={cn("shrink-0 text-right font-black text-base tabular-nums", sale.status === "Cancelado" && "line-through")}>{formatCurrency(sale.totalAmount)}</p>
                 </div>
+                <SaleBadges sale={sale} className="justify-start" />
                 <div className="flex items-center justify-end gap-2">
                   <CancelSaleAction sale={sale} canCancel={canCancel} canCancelPastDays={canCancelPastDays} onCancel={openCancel} />
-                  <Button variant="outline" size="sm" className="h-8 gap-1 text-xs" onClick={() => setTicketSale(sale)}>
+                  <Button variant="outline" size="sm" className="h-control gap-1 text-xs md:h-8" onClick={() => setTicketSale(sale)}>
                     <Eye className="h-3.5 w-3.5" /> Ver ticket
                   </Button>
                 </div>
@@ -445,12 +442,14 @@ export function SalesTab({ costs }: SalesTabProps) {
           onOpenChange={(v) => { if (!v) setTicketSale(null); }}
           title={`Ticket Venta #${saleFolio(ticketSale.id)}`}
           sale={ticketSale}
-          footerContent={
+          footerContent={ticketSale.status === "Cancelado" ? (
+            <p className="w-full text-right text-sm text-muted-foreground">Venta cancelada: el ticket no se copia ni se comparte.</p>
+          ) : (
             <div className="flex w-full justify-end gap-2">
               <TooltipProvider>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button variant="outline" size="icon" className="h-11 w-11 bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100" onClick={handleCopy} aria-label="Copiar imagen del ticket">
+                    <Button variant="outline" size="icon" className="h-11 w-11" onClick={handleCopy} aria-label="Copiar imagen del ticket">
                       <Copy className="h-5 w-5" />
                     </Button>
                   </TooltipTrigger>
@@ -458,15 +457,15 @@ export function SalesTab({ costs }: SalesTabProps) {
                 </Tooltip>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button variant="outline" size="icon" className="h-11 w-11 bg-green-50 text-green-700 border-green-200 hover:bg-green-100" onClick={handleShare} aria-label="Compartir ticket">
-                      <Share2 className="h-5 w-5" />
+                    <Button variant="outline" size="icon" className="h-11 w-11" onClick={handleShare} aria-label="Compartir ticket">
+                      <Share2 className="h-5 w-5 text-success" />
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent><p>Compartir / WhatsApp</p></TooltipContent>
                 </Tooltip>
               </TooltipProvider>
             </div>
-          }
+          )}
         >
           <TicketContent ref={ticketRef} sale={ticketSale} />
         </UnifiedPreviewDialog>

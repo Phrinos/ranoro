@@ -72,7 +72,7 @@ export function SupplierDialog({ open, onOpenChange, supplier, onSave }: Props) 
 
         <div className="p-6 overflow-y-auto max-h-[70vh]">
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+            <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-4">
               <FormField control={form.control} name="name" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Razón Social / Nombre *</FormLabel>

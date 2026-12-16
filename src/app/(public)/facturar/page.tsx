@@ -40,7 +40,7 @@ export default async function FacturarPage({ searchParams }: { searchParams: Sea
     <main className="mx-auto w-full max-w-2xl px-4 py-8 sm:py-12">
       <header className="mb-8 flex flex-col items-center gap-4 text-center">
         <Wordmark className="h-5 text-foreground" title="Ranoro" />
-        <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">Facturación en línea</h1>
+        <h1 className="type-display text-2xl text-foreground sm:text-3xl">Facturación en línea</h1>
       </header>
 
       {config.features.facturacion ? (
@@ -59,7 +59,7 @@ export default async function FacturarPage({ searchParams }: { searchParams: Sea
           </p>
           <a
             href={`mailto:${BUSINESS.email}`}
-            className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-foreground underline underline-offset-4"
+            className="mt-4 inline-flex min-h-touch items-center gap-2 text-sm font-semibold text-foreground underline underline-offset-4"
           >
             <Mail className="size-4" aria-hidden="true" />
             {BUSINESS.email}

@@ -160,7 +160,7 @@ export function PaymentDetailsDialog({
     <Dialog open={open} onOpenChange={(next) => { if (!next && submittingRef.current) return; onOpenChange(next); }}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Completar y Cobrar {recordType === 'service' ? 'Servicio' : 'Venta'}</DialogTitle>
+          <DialogTitle>Completar y cobrar {recordType === 'service' ? 'servicio' : 'venta'}</DialogTitle>
           <DialogDescription>
             {deposit > 0 ? (
               <>Se cobra el saldo: el total de la orden menos el anticipo.</>

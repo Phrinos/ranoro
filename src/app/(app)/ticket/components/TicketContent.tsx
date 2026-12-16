@@ -77,6 +77,17 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
     } = settings;
 
     const operation = sale || service;
+    // Una venta u orden cancelada lleva la marca en el propio ticket: la imagen copiada o compartida no pasa por comprobante válido.
+    const cancellation = useMemo(() => {
+      const source: Record<string, unknown> | undefined = sale ?? service;
+      if (!source || source.status !== 'Cancelado') return null;
+      const when = parseAnyDate(source.cancellationTimestamp);
+      return {
+        title: sale ? 'VENTA CANCELADA' : 'ORDEN CANCELADA',
+        when: when ? formatMx(when, 'dd/MM/yyyy HH:mm') : null,
+        reason: textOf(source.cancellationReason),
+      };
+    }, [sale, service]);
     const isBodywork = !!service && serviceLineOf(service) === 'bodywork';
     // D13: lo mecánico solo en órdenes de mecánica y con la mecánica encendida.
     const showMechanical = !!service && config.features.mecanica && !isBodywork;
@@ -183,6 +194,15 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
         </div>
 
         {renderDashedLine()}
+
+        {cancellation && (
+          <div className="border-2 border-black text-center my-1 py-1 px-1 leading-tight" style={{ fontSize: `${bodyFontSize}px` }}>
+            <p className="font-bold">*** {cancellation.title} ***</p>
+            {cancellation.when && <p>Cancelada el {cancellation.when}</p>}
+            {cancellation.reason && <p className="wrap-break-word">Motivo: {cancellation.reason}</p>}
+            <p className="font-semibold">Sin validez como comprobante</p>
+          </div>
+        )}
 
         {isDepositReceipt && (
           <div className="font-bold text-center my-1" style={{ fontSize: `${bodyFontSize}px` }}>

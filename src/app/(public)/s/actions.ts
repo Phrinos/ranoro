@@ -149,6 +149,8 @@ export async function confirmAppointmentAction(publicId: string): Promise<Action
       if (order.main.status !== "Agendado" || order.main.appointmentStatus === "Cancelada") {
         throw new PortalError("Solo se puede confirmar una cita activa.");
       }
+      // Una pestaña vieja que vuelve a confirmar no reescribe la orden ni duplica la bitácora.
+      if (order.main.appointmentStatus === "Confirmada") return;
       writeOrder(trx, order, { appointmentStatus: "Confirmada" });
       const kind = APPOINTMENT_KIND_LABELS[isIntakeStage(order.main) ? "intake" : appointmentKindOf(order.main)].toLowerCase();
       portalAudit(trx, order, "Editar", `El cliente confirmó desde el portal su cita de ${kind} de la orden #${folioOf(order)}.`);
@@ -171,10 +173,14 @@ export async function cancelAppointmentAction(publicId: string): Promise<ActionR
     await getAdminDb().runTransaction(async (trx) => {
       const order = await readOrder(trx, cleanId);
       if (order.main.status !== "Agendado") {
+        // Autorizada y con anticipo: la fecha de ingreso ya se rechazó (o el taller la retiró); el vehículo no ha entrado.
+        const intakePending = order.main.status === "Autorizado" && isIntakeStage(order.main);
         throw new PortalError(
           order.main.status === "Cotizacion"
             ? "Esta cotización no tiene una cita que cancelar."
-            : "La cita ya no se puede cancelar: el vehículo ya está en el taller o la orden se cerró.",
+            : intakePending
+              ? "Esa fecha de ingreso ya no está vigente: el taller te propondrá otra aquí."
+              : "La cita ya no se puede cancelar: el vehículo ya está en el taller o la orden se cerró.",
         );
       }
       const removed: string[] = [...APPOINTMENT_FIELDS];

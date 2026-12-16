@@ -215,12 +215,12 @@ function NuevaVentaPageInner() {
   return (
     <>
       {/* Header */}
-      <div className="mb-6 pl-4 border-l-[3px] border-primary">
+      <div className="mb-6 space-y-2">
         <Link href="/punto-de-venta?tab=ventas" className="text-sm text-muted-foreground hover:text-foreground flex items-center gap-1 mb-2 transition-colors w-fit">
-          <ArrowLeft className="h-4 w-4" /> Volver a Ventas
+          <ArrowLeft className="h-4 w-4" /> Volver a ventas
         </Link>
-        <h1 className="text-2xl font-black">Nueva Venta</h1>
-        <p className="text-muted-foreground text-sm mt-0.5">Añade artículos del inventario y finaliza la transacción.</p>
+        <h1 className="type-display text-3xl text-foreground md:text-4xl">Nueva venta</h1>
+        <p className="text-muted-foreground text-sm">Añade artículos del inventario y finaliza la transacción.</p>
       </div>
 
       <FormProvider {...methods}>
@@ -249,7 +249,7 @@ function NuevaVentaPageInner() {
               <TooltipProvider>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button variant="outline" size="icon" className="h-11 w-11 bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100" onClick={handleCopyAsImage} aria-label="Copiar imagen del ticket">
+                    <Button variant="outline" size="icon" className="h-11 w-11" onClick={handleCopyAsImage} aria-label="Copiar imagen del ticket">
                       <Copy className="h-5 w-5" />
                     </Button>
                   </TooltipTrigger>
@@ -257,8 +257,8 @@ function NuevaVentaPageInner() {
                 </Tooltip>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button variant="outline" size="icon" className="h-11 w-11 bg-green-50 text-green-700 border-green-200 hover:bg-green-100" onClick={handleShare} aria-label="Compartir ticket">
-                      <Share2 className="h-5 w-5" />
+                    <Button variant="outline" size="icon" className="h-11 w-11" onClick={handleShare} aria-label="Compartir ticket">
+                      <Share2 className="h-5 w-5 text-success" />
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent><p>Compartir / WhatsApp</p></TooltipContent>

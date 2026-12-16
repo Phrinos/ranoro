@@ -151,6 +151,12 @@ describe('validación de partidas (SRV-14) y autoguardado mínimo (SRV-32)', () 
     expect(serviceAutosaveSchema.safeParse({ ...valid, serviceItems: [] }).success).toBe(false);
     expect(serviceAutosaveSchema.safeParse(valid).success).toBe(true);
   });
+
+  it('el autoguardado no escribe partidas con precio negativo (QA c19A H01)', () => {
+    const item = { ...valid.serviceItems[0], sellingPrice: -5 };
+    expect(serviceAutosaveSchema.safeParse({ ...valid, serviceItems: [item] }).success).toBe(false);
+    expect(serviceAutosaveSchema.safeParse({ ...valid, serviceItems: [{ ...item, sellingPrice: 0 }] }).success).toBe(true);
+  });
 });
 
 describe('plan de escritura: lista blanca y fusión de tres vías (SRV-09)', () => {

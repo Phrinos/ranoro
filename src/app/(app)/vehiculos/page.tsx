@@ -22,9 +22,9 @@ import { VehicleRuleError, logVehicleError, vehicleErrorMessage } from "@/lib/ve
 type ActiveView = "vehiculos" | "marcas" | "auditoria";
 
 const TABS: { value: ActiveView; label: string }[] = [
-  { value: "vehiculos", label: "Directorio de Vehículos" },
-  { value: "auditoria", label: "Auditoría de Datos" },
-  { value: "marcas", label: "Catálogo de Marcas y Modelos" }
+  { value: "vehiculos", label: "Directorio de vehículos" },
+  { value: "auditoria", label: "Auditoría de datos" },
+  { value: "marcas", label: "Catálogo de marcas y modelos" }
 ];
 
 function PageInner() {
@@ -121,14 +121,14 @@ function PageInner() {
       {/* ── Top Header Row (Title + Tabs) ────────────────────── */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-extrabold text-foreground tracking-tight">Directorio de Vehículos</h1>
+          <h1 className="type-display text-3xl text-foreground md:text-4xl">Directorio de vehículos</h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-lg">
             Administra los vehículos de tus clientes y el catálogo de marcas y modelos.
           </p>
         </div>
 
         {/* ── Pill tab navigation ─────────────────────────────────── */}
-        <div className="flex gap-1 p-1.5 bg-muted/70 backdrop-blur-xs rounded-xl overflow-x-auto ring-1 ring-muted mb-4">
+        <div className="flex min-w-0 max-w-full gap-1 overflow-x-auto rounded-lg bg-muted p-1" role="group" aria-label="Secciones de vehículos">
           {TABS.map((tab) => (
             <button
               type="button"
@@ -136,10 +136,10 @@ function PageInner() {
               aria-pressed={activeView === tab.value}
               onClick={() => setActiveView(tab.value)}
               className={cn(
-                "shrink-0 flex-1 min-w-[100px] px-4 py-2.5 rounded-lg text-sm font-bold transition-all duration-200 whitespace-nowrap",
+                "min-h-touch flex-1 whitespace-nowrap rounded-md px-3 text-sm ring-offset-background transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:min-h-control sm:px-4",
                 activeView === tab.value
-                  ? "bg-white text-black shadow-md ring-1 ring-black/10 scale-[1.02]"
-                  : "text-muted-foreground hover:text-foreground hover:bg-black/5"
+                  ? "bg-card font-semibold text-foreground shadow-sm"
+                  : "font-medium text-muted-foreground hover:text-foreground"
               )}
             >
               {tab.label}

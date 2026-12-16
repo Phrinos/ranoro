@@ -27,6 +27,8 @@ export interface ServiceAbilities {
   deleteQuote: boolean;
   /** Ver utilidad y márgenes. */
   viewProfits: boolean;
+  /** Ver lo cobrado (dinero del día): solo el personal con finances:view; el Técnico no ve caja (QA c19A H21). */
+  viewRevenue: boolean;
 }
 
 export function serviceAbilities(permissions: ReadonlySet<string>, role: unknown): ServiceAbilities {
@@ -44,6 +46,7 @@ export function serviceAbilities(permissions: ReadonlySet<string>, role: unknown
     cancelDelivered: has('services:delete') && has('finances:delete_entries') && staff,
     deleteQuote: has('services:delete') && isSuperAdminRole(role),
     viewProfits: has('services:view_profits'),
+    viewRevenue: has('finances:view') && staff,
   };
 }
 

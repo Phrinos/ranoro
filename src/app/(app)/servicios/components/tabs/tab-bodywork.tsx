@@ -66,10 +66,14 @@ export function TabBodywork({ meta, isReadOnly, canManagePromise, onFixPromise, 
 // ── Etapa ────────────────────────────────────────────────────────────────────
 
 function StageCard({ meta, isReadOnly, className }: { meta: BodyworkOrderMeta; isReadOnly?: boolean; className?: string }) {
-  const { watch, setValue } = useFormContext<ServiceFormValues>();
+  const { watch, setValue, formState } = useFormContext<ServiceFormValues>();
   const stageId = watch("bodyworkStage");
   const status = watch("status");
   const current = stageNumber(stageId);
+  // «Pasar a» avanza desde la etapa GUARDADA: un doble toque no debe brincar dos etapas.
+  const savedStageId = formState.defaultValues?.bodyworkStage ?? null;
+  const saved = stageNumber(savedStageId);
+  const stagePending = (stageId ?? null) !== savedStageId;
   const inShop = status === "En Taller";
   const locked = status === "Entregado" || status === "Cancelado";
   const log = [...(meta.stageLog ?? [])].reverse();
@@ -110,17 +114,23 @@ function StageCard({ meta, isReadOnly, className }: { meta: BodyworkOrderMeta; i
                 </SelectContent>
               </Select>
             </div>
-            {current > 0 && current < BODYWORK_STAGES.length && (
-              <Button
-                type="button"
-                variant="outline"
-                className="h-touch md:h-control"
-                onClick={() =>
-                  setValue("bodyworkStage", BODYWORK_STAGES[current].id as ServiceFormValues["bodyworkStage"], { shouldDirty: true })
-                }
-              >
-                Pasar a {BODYWORK_STAGES[current].label}
-              </Button>
+            {stagePending && current > 0 ? (
+              <p className="text-sm text-muted-foreground sm:pb-2.5" role="status">
+                Guarda para registrar «{BODYWORK_STAGES[current - 1].label}».
+              </p>
+            ) : (
+              saved > 0 && saved < BODYWORK_STAGES.length && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-touch md:h-control"
+                  onClick={() =>
+                    setValue("bodyworkStage", BODYWORK_STAGES[saved].id as ServiceFormValues["bodyworkStage"], { shouldDirty: true })
+                  }
+                >
+                  Pasar a {BODYWORK_STAGES[saved].label}
+                </Button>
+              )
             )}
           </div>
         )}
@@ -511,7 +521,7 @@ function PanelPhotos({ isReadOnly, className }: { isReadOnly?: boolean; classNam
                                 <button
                                   type="button"
                                   onClick={() => removePhoto(section, side, url)}
-                                  className="absolute right-1 top-1 flex size-8 items-center justify-center rounded-full border bg-card/90 text-foreground shadow-xs transition-colors hover:bg-destructive-soft hover:text-destructive focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                                  className="absolute right-1 top-1 flex size-10 items-center justify-center rounded-full border bg-card/90 text-foreground shadow-xs transition-colors hover:bg-destructive-soft hover:text-destructive focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                                   aria-label={`Quitar foto de ${section.label} (${sideLabel.toLowerCase()})`}
                                 >
                                   <X className="h-4 w-4" aria-hidden />

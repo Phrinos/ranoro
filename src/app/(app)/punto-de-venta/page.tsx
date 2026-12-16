@@ -2,7 +2,7 @@
 "use client";
 import { RequirePermission } from "@/components/auth/RequirePermission";
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { withSuspense } from "@/lib/withSuspense";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { Loader2 } from "lucide-react";
@@ -51,6 +51,12 @@ function PuntoDeVentaPageInner() {
     [items, archivedItems],
   );
 
+  // En móvil la tira se desplaza por dentro: la pestaña activa (p. ej. ?tab=credito) debe quedar a la vista.
+  const tabRefs = useRef<Partial<Record<TabValue, HTMLButtonElement | null>>>({});
+  useEffect(() => {
+    if (activeTab) tabRefs.current[activeTab]?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [activeTab, isLoading]);
+
   const handleTabChange = (tab: TabValue) => {
     const params = new URLSearchParams(searchParams.toString());
     params.set("tab", tab);
@@ -67,26 +73,27 @@ function PuntoDeVentaPageInner() {
 
   return (
     <div className="space-y-6">
-      <div className="mb-6 pl-4 border-l-[3px] border-primary">
-        <h1 className="text-2xl font-black tracking-tight">Punto de Venta</h1>
-        <p className="text-muted-foreground text-sm mt-0.5">
+      <header className="min-w-0 space-y-2">
+        <h1 className="type-display text-3xl text-foreground md:text-4xl">Punto de venta</h1>
+        <p className="text-sm text-muted-foreground">
           Inventario, compras, ventas, crédito de clientes y proveedores en un solo lugar.
         </p>
-      </div>
+      </header>
 
-      <div className="flex gap-1 p-1.5 bg-muted/70 backdrop-blur-xs rounded-xl overflow-x-auto ring-1 ring-muted mb-4" role="tablist">
+      <div className="flex gap-1 overflow-x-auto rounded-lg bg-muted p-1" role="tablist" aria-label="Secciones del punto de venta">
         {visibleTabs.map((tab) => (
           <button
             key={tab.value}
             type="button"
             role="tab"
+            ref={(el) => { tabRefs.current[tab.value] = el; }}
             aria-selected={activeTab === tab.value}
             onClick={() => handleTabChange(tab.value)}
             className={cn(
-              "shrink-0 flex-1 min-w-[90px] px-4 py-2.5 rounded-lg text-sm font-bold transition-all duration-200 whitespace-nowrap",
+              "min-h-touch flex-1 whitespace-nowrap rounded-md px-3 text-sm ring-offset-background transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:min-h-control sm:px-4",
               activeTab === tab.value
-                ? "bg-red-700 text-white shadow-md scale-[1.02]"
-                : "text-muted-foreground hover:text-foreground hover:bg-black/5"
+                ? "bg-card font-semibold text-foreground shadow-sm"
+                : "font-medium text-muted-foreground hover:text-foreground"
             )}
           >
             {tab.label}

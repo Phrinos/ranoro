@@ -228,8 +228,8 @@ export function CorteDiarioTab() {
                     <TableRow>
                       <TableHead>Hora</TableHead>
                       <TableHead>Concepto</TableHead>
-                      <TableHead>Método</TableHead>
-                      <TableHead>Fuente</TableHead>
+                      <TableHead className="hidden md:table-cell">Método</TableHead>
+                      <TableHead className="hidden md:table-cell">Fuente</TableHead>
                       <TableHead className="text-right">Monto</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -241,14 +241,17 @@ export function CorteDiarioTab() {
                       return (
                         <TableRow key={t.id}>
                           <TableCell className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">{d ? formatMx(d, "HH:mm") : "—"}</TableCell>
-                          <TableCell className="max-w-[260px] truncate text-sm" title={cashTxText(t)}>{cashTxText(t) || "—"}</TableCell>
-                          <TableCell>
+                          <TableCell className="text-sm" title={cashTxText(t)}>
+                            <p className="max-w-[36vw] truncate md:max-w-[260px]">{cashTxText(t) || "—"}</p>
+                            <p className="max-w-[36vw] truncate text-[11px] text-muted-foreground md:hidden">{method || "Efectivo"} · {source}</p>
+                          </TableCell>
+                          <TableCell className="hidden md:table-cell">
                             <Badge variant="outline" className="whitespace-nowrap text-[11px] font-medium">{method || "Efectivo"}</Badge>
                           </TableCell>
-                          <TableCell className="text-sm text-muted-foreground">
+                          <TableCell className="hidden text-sm text-muted-foreground md:table-cell">
                             {badge ? <Badge variant={badge} className="whitespace-nowrap text-[11px]">{source}</Badge> : source}
                           </TableCell>
-                          <TableCell className="text-right text-sm font-semibold">
+                          <TableCell className="whitespace-nowrap text-right text-sm font-semibold">
                             <SignedAmount amount={c.amount} income={c.direction === "in"} />
                           </TableCell>
                         </TableRow>

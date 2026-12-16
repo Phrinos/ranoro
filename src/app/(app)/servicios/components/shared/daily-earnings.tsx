@@ -11,6 +11,8 @@ interface DailyEarningsProps {
   services: ServiceRecord[];
   /** services:view_profits: sin él la tarjeta de utilidad no se muestra. */
   showProfit: boolean;
+  /** finances:view del personal: sin él no se ve «Cobrado hoy» (el Técnico no ve dinero). */
+  showRevenue: boolean;
 }
 
 function Kpi({ label, value, icon: Icon }: { label: string; value: React.ReactNode; icon: LucideIcon }) {
@@ -27,7 +29,7 @@ function Kpi({ label, value, icon: Icon }: { label: string; value: React.ReactNo
   );
 }
 
-export function DailyEarnings({ services, showProfit }: DailyEarningsProps) {
+export function DailyEarnings({ services, showProfit, showRevenue }: DailyEarningsProps) {
   const stats = useMemo(() => {
     const delivered = services.filter((s) => s.status === "Entregado");
     let totalRevenue = 0;
@@ -43,8 +45,8 @@ export function DailyEarnings({ services, showProfit }: DailyEarningsProps) {
   }, [services]);
 
   return (
-    <div className={cn("grid grid-cols-2 gap-3", showProfit ? "md:grid-cols-4" : "md:grid-cols-3")}>
-      <Kpi label="Cobrado hoy" value={formatCurrency(stats.totalRevenue)} icon={DollarSign} />
+    <div className={cn("grid grid-cols-2 gap-3", ["md:grid-cols-2", "md:grid-cols-3", "md:grid-cols-4"][Number(showRevenue) + Number(showProfit)])}>
+      {showRevenue && <Kpi label="Cobrado hoy" value={formatCurrency(stats.totalRevenue)} icon={DollarSign} />}
       {showProfit && <Kpi label="Utilidad (sin IVA)" value={formatCurrency(stats.totalProfit)} icon={TrendingUp} />}
       <Kpi label="En Taller" value={stats.inShop} icon={Wrench} />
       <Kpi label="Entregados" value={stats.deliveredCount} icon={CheckCircle2} />

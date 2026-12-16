@@ -1,7 +1,7 @@
 // src/app/(app)/servicios/components/BodyworkItemCard.tsx
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import type { ServiceFormValues } from "@/schemas/service-form";
 import type { InventoryCategory, InventoryItem, Supplier } from "@/types";
@@ -23,6 +23,7 @@ import { round2, splitIva, toNumber } from "@/lib/money";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useAuthContext } from "@/lib/contexts/auth-context";
 import { serviceAbilities } from "@/lib/service-permissions";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { ServiceSuppliesArray } from "./ServiceSuppliesArray";
 
 const PROMO_PRICE = PROMO.pricePerPanelMXN;
@@ -67,6 +68,7 @@ export function BodyworkItemCard({
   const { currentUser } = useAuthContext();
   const canViewCosts = permissions.has("inventory:view_costs");
   const canViewProfit = serviceAbilities(permissions, currentUser?.role).viewProfits;
+  const [confirmRemove, setConfirmRemove] = useState(false);
 
   const base = `serviceItems.${serviceIndex}` as const;
   const panel = useWatch({ control, name: `${base}.panel` });
@@ -97,7 +99,8 @@ export function BodyworkItemCard({
   };
   const missing = [errorOf("panel") && "pieza", errorOf("treatment") && "tratamiento"].filter(Boolean);
 
-  const dirty = { shouldDirty: true, shouldValidate: false } as const;
+  // Con la partida ya marcada en rojo, cada cambio la revalida para que el aviso se quite al corregirla.
+  const dirty = { shouldDirty: true, shouldValidate: itemErrors != null };
 
   const handlePanelChange = (next: string) => {
     const previousLabel = getBodyPanel(getValues(`${base}.panel`))?.label;
@@ -129,6 +132,8 @@ export function BodyworkItemCard({
   const savings = promoApplied && regular != null && regular > PROMO_PRICE ? regular - PROMO_PRICE : 0;
   const supplyTone = SUPPLY_TONES[supplyStatusOf({ supplyStatus })];
   const SupplyIcon = supplyTone.icon;
+  // Una partida recién agregada (tratamiento y promo de fábrica, sin pieza ni materiales) se quita sin preguntar.
+  const isBlank = !panel && !String(itemName ?? "").trim() && !(Array.isArray(suppliesUsed) && suppliesUsed.length > 0);
   const panelId = `panel-${serviceIndex}`;
   const treatmentId = `treatment-${serviceIndex}`;
 
@@ -200,12 +205,21 @@ export function BodyworkItemCard({
               variant="ghost"
               size="icon"
               className="size-touch text-destructive hover:bg-destructive-soft hover:text-destructive md:size-control"
-              onClick={() => removeServiceItem(serviceIndex)}
+              onClick={() => (isBlank ? removeServiceItem(serviceIndex) : setConfirmRemove(true))}
               title="Quitar pieza"
               aria-label={`Quitar pieza #${serviceIndex + 1}`}
             >
               <Trash2 className="h-4 w-4" aria-hidden />
             </Button>
+            <ConfirmDialog
+              open={confirmRemove}
+              onOpenChange={setConfirmRemove}
+              title={`¿Quitar la pieza ${String(itemName || panelLabel || serviceIndex + 1)}?`}
+              description="Se quitan de la orden su precio, su tratamiento y sus materiales. Esta acción no se puede deshacer."
+              confirmText="Quitar pieza"
+              cancelText="Volver"
+              onConfirm={() => removeServiceItem(serviceIndex)}
+            />
           </div>
         )}
       </div>

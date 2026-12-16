@@ -62,19 +62,19 @@ function SlotSection({
   return (
     <section aria-label={title} className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-bold text-slate-800 text-sm uppercase tracking-wider flex items-center gap-2">
+        <h3 className="font-bold text-foreground text-sm uppercase tracking-wider flex items-center gap-2">
           <Clock className="h-4 w-4 text-primary" aria-hidden /> {title}
         </h3>
         {group.vehicles > 0 && (
-          <span className="text-[11px] font-semibold text-slate-500">{vehiclesText(group.vehicles)}</span>
+          <span className="text-[11px] font-semibold text-muted-foreground">{vehiclesText(group.vehicles)}</span>
         )}
       </div>
-      {hint && <p className="text-[11px] text-slate-500">{hint}</p>}
+      {hint && <p className="text-[11px] text-muted-foreground">{hint}</p>}
       {isEmpty ? (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-2.5">
-          <span className="text-xs font-medium text-slate-400">Sin citas</span>
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-border bg-muted/40 px-4 py-2.5">
+          <span className="text-xs font-medium text-muted-foreground">Sin citas</span>
           {onAdd && (
-            <Button type="button" variant="ghost" size="sm" onClick={onAdd} className="h-8 text-xs font-bold text-slate-500 hover:text-primary">
+            <Button type="button" variant="ghost" size="sm" onClick={onAdd} className="h-8 text-xs font-bold text-muted-foreground hover:text-primary">
               <PlusCircle className="h-4 w-4 mr-1.5" aria-hidden /> Agregar cita
             </Button>
           )}
@@ -87,7 +87,7 @@ function SlotSection({
             <button
               type="button"
               onClick={onAdd}
-              className="min-h-[72px] border-2 border-dashed border-slate-200 rounded-xl bg-slate-50 hover:bg-slate-100 hover:border-slate-300 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors flex items-center justify-center text-slate-400 hover:text-slate-600 gap-2"
+              className="min-h-[72px] border-2 border-dashed border-border rounded-xl bg-muted/40 hover:bg-muted hover:border-border-strong focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors flex items-center justify-center text-muted-foreground hover:text-foreground gap-2"
             >
               <PlusCircle className="h-5 w-5" aria-hidden />
               <span className="text-xs font-bold uppercase tracking-wider">Agregar cita</span>
@@ -104,8 +104,8 @@ function DaySkeleton() {
     <div className="space-y-4" aria-busy="true" aria-label="Cargando citas">
       {Array.from({ length: 4 }).map((_, i) => (
         <div key={i} className="space-y-2">
-          <div className="h-4 w-28 rounded bg-slate-200 animate-pulse" />
-          <div className="h-16 rounded-xl bg-slate-100 animate-pulse" />
+          <div className="h-4 w-28 rounded bg-muted animate-pulse" />
+          <div className="h-16 rounded-xl bg-muted animate-pulse" />
         </div>
       ))}
     </div>
@@ -359,7 +359,7 @@ function PageInner() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">Agenda</h1>
+          <h1 className="type-display text-3xl text-foreground md:text-4xl">Agenda</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
             Citas del taller y órdenes agendadas, por ronda y en hora del taller.
           </p>
@@ -367,7 +367,7 @@ function PageInner() {
       </div>
 
       {loadError && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning-soft px-4 py-3 text-sm text-warning">
           <span className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
             No se pudo actualizar la agenda; se muestran los últimos datos recibidos.
@@ -470,7 +470,7 @@ function PageInner() {
               next2Label={null}
               prev2Label={null}
             />
-            <p className="mt-2 text-[11px] text-slate-500 text-center">
+            <p className="mt-2 text-[11px] text-muted-foreground text-center">
               Cada día muestra cuántos vehículos tiene agendados (sin canceladas ni «No se presentó»).
             </p>
           </Card>
@@ -481,19 +481,19 @@ function PageInner() {
             <div className="flex flex-col gap-1">
               <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
                 {capitalize(formatDayKey(selectedDayKey, "EEEE, dd 'de' MMMM yyyy"))}
-                {dayLoading && <Loader2 className="h-4 w-4 animate-spin text-slate-400" aria-label="Cargando" />}
+                {dayLoading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Cargando" />}
               </h2>
               <div className="flex flex-wrap gap-2 mt-1">
                 <span className="inline-flex items-center gap-1.5 text-[11px] bg-primary/10 text-primary border border-primary/20 rounded-full px-2.5 py-0.5 font-medium">
                   Vehículos hoy: <strong>{statsReady ? todayVehicles : "…"}</strong>
                 </span>
                 {statsReady && unconfirmedCount > 0 && (
-                  <span className="inline-flex items-center gap-1.5 text-[11px] bg-amber-100 text-amber-700 border border-amber-300 rounded-full px-2.5 py-0.5 font-medium">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] bg-warning-soft text-warning border border-warning/30 rounded-full px-2.5 py-0.5 font-medium">
                     Sin confirmar: <strong>{unconfirmedCount}</strong>
                   </span>
                 )}
                 {!dayLoading && hasAnyInDay && (
-                  <span className="inline-flex items-center text-[11px] text-slate-500 font-medium px-1">
+                  <span className="inline-flex items-center text-[11px] text-muted-foreground font-medium px-1">
                     Este día: {vehiclesText(day.vehicles)}
                   </span>
                 )}
@@ -502,20 +502,20 @@ function PageInner() {
 
             <div className="flex items-center gap-3 w-full sm:w-auto">
               <div className="relative max-w-sm flex-1 sm:w-[250px]">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" aria-hidden />
                 <Input
                   placeholder="Buscar (ej. DZT-59)..."
                   aria-label="Buscar en las citas del día"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  containerClassName="pl-9 h-11 rounded-xl bg-slate-50 border-slate-200 focus-visible:ring-primary/20 transition-all"
+                  leftIcon={<Search className="h-4 w-4 text-subtle-foreground" aria-hidden />}
+                  className="pr-9"
                 />
                 {search && (
                   <button
                     type="button"
                     onClick={() => setSearch("")}
                     aria-label="Limpiar búsqueda"
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -535,7 +535,7 @@ function PageInner() {
           </div>
 
           {!selectedDayOpen && (
-            <p className="text-sm font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5">
+            <p className="text-sm font-medium text-warning bg-warning-soft border border-warning/30 rounded-lg px-4 py-2.5">
               El taller no recibe citas este día (domingo, festivo o cierre del taller).
             </p>
           )}
@@ -543,7 +543,7 @@ function PageInner() {
           {dayLoading && !hasAnyInDay ? (
             <DaySkeleton />
           ) : isSearching && !hasAnyInDay ? (
-            <p className="text-sm text-slate-500 py-8 text-center">Ninguna cita de este día coincide con «{search.trim()}».</p>
+            <p className="text-sm text-muted-foreground py-8 text-center">Ninguna cita de este día coincide con «{search.trim()}».</p>
           ) : (
             <div className="space-y-5 pt-1">
               {(selectedDayOpen || hasAnyInDay) &&
@@ -569,10 +569,10 @@ function PageInner() {
 
           {agenda.undatedServices.length > 0 && !isSearching && (
             <Card className="p-4 space-y-2 border-sky-200 bg-sky-50/40">
-              <h3 className="text-sm font-bold text-slate-800">
+              <h3 className="text-sm font-bold text-foreground">
                 Órdenes agendadas sin fecha de cita ({agenda.undatedServices.length})
               </h3>
-              <p className="text-[11px] text-slate-500">Están en estado Agendado pero no tienen una fecha válida; ábrelas para ponerla.</p>
+              <p className="text-[11px] text-muted-foreground">Están en estado Agendado pero no tienen una fecha válida; ábrelas para ponerla.</p>
               <ul className="divide-y divide-sky-100">
                 {agenda.undatedServices.slice(0, UNDATED_SHOWN).map((s) => (
                   <li key={s.id} className="flex items-center justify-between gap-3 py-1.5 text-sm">
@@ -588,7 +588,7 @@ function PageInner() {
                 ))}
               </ul>
               {agenda.undatedServices.length > UNDATED_SHOWN && (
-                <p className="text-[11px] text-slate-500">y {agenda.undatedServices.length - UNDATED_SHOWN} más.</p>
+                <p className="text-[11px] text-muted-foreground">y {agenda.undatedServices.length - UNDATED_SHOWN} más.</p>
               )}
             </Card>
           )}

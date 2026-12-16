@@ -94,8 +94,7 @@ export function VehiclesListTab({ groups, oils, onOpen, onCreate, onDelete, canC
       <div className="space-y-4">
         <div className="flex items-center gap-3 flex-wrap">
           <div className="relative flex-1 min-w-48 max-w-sm">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input placeholder="Buscar por marca, modelo…" value={search} onChange={e => setSearch(e.target.value)} containerClassName="pl-9 bg-white" />
+            <Input placeholder="Buscar por marca, modelo…" aria-label="Buscar grupo de vehículos" value={search} onChange={e => setSearch(e.target.value)} leftIcon={<Search className="h-4 w-4 text-subtle-foreground" aria-hidden />} />
           </div>
           {canCreate && (
             <Button className="bg-primary text-white hover:bg-primary/90 gap-2" onClick={() => setNewGroupOpen(true)}>

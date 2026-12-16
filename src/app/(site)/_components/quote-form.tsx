@@ -62,6 +62,8 @@ export function QuoteForm({ hoursText }: { hoursText: string }) {
   const doneRef = useRef<HTMLHeadingElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   const startedAt = useRef<number>(0);
+  // El estado de React no cambia hasta el siguiente render: dos clics seguidos verían 'idle' y mandarían dos solicitudes.
+  const inFlight = useRef(false);
 
   const [photos, setPhotos] = useState<PreparedPhoto[]>([]);
   const [processing, setProcessing] = useState(0);
@@ -96,7 +98,13 @@ export function QuoteForm({ hoursText }: { hoursText: string }) {
     if (files.length === 0) return;
     const batch = files.slice(0, Math.max(0, room));
     setPhotoNotice(files.length > batch.length ? `Solo caben ${QUOTE_LIMITS.maxPhotos} fotos; agregamos las primeras.` : null);
-    setErrors((prev) => ({ ...prev, photos: undefined }));
+    // Se quita la llave (no se deja en undefined): con ella el aviso general se quedaba aunque no quedara ningún error.
+    if (errors.photos) {
+      const rest = { ...errors };
+      delete rest.photos;
+      setErrors(rest);
+      if (!Object.values(rest).some(Boolean)) setFormError(null);
+    }
     setProcessing((n) => n + batch.length);
     const failures: string[] = [];
     for (const file of batch) {
@@ -135,7 +143,7 @@ export function QuoteForm({ hoursText }: { hoursText: string }) {
     const next = { ...errors };
     keys.forEach((k) => delete next[k]);
     setErrors(next);
-    if (Object.keys(next).length === 0) setFormError(null);
+    if (!Object.values(next).some(Boolean)) setFormError(null);
   }
 
   function showErrors(next: QuoteFieldErrors, message: string) {
@@ -158,7 +166,7 @@ export function QuoteForm({ hoursText }: { hoursText: string }) {
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    if (state === 'sending' || processing > 0) return;
+    if (inFlight.current || state === 'sending' || processing > 0) return;
     const local = clientErrors(form, photos.length);
     if (Object.keys(local).length) {
       showErrors(local, 'Revisa los campos marcados.');
@@ -170,6 +178,7 @@ export function QuoteForm({ hoursText }: { hoursText: string }) {
     photos.forEach((p, i) => data.append(F.photos, p.blob, `foto-${i + 1}.${p.contentType === 'image/webp' ? 'webp' : 'jpg'}`));
     data.set(F.elapsedMs, String(Math.round(performance.now() - startedAt.current)));
 
+    inFlight.current = true;
     setState('sending');
     setFormError(null);
     try {
@@ -180,9 +189,11 @@ export function QuoteForm({ hoursText }: { hoursText: string }) {
         setState('sent');
         return;
       }
+      inFlight.current = false;
       setState('idle');
       showErrors(result.fieldErrors ?? {}, result.error);
     } catch {
+      inFlight.current = false;
       setState('idle');
       showErrors({}, 'No pudimos enviar tu solicitud. Revisa tu conexión e inténtalo de nuevo.');
     }

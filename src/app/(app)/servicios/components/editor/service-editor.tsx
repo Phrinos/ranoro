@@ -109,6 +109,8 @@ export interface ServiceEditorProps {
   savedRecord?: ServiceRecord | null;
   /** Carrocería: la tarjeta «Antes del ingreso» (anticipo, pintura, piezas y propuesta de ingreso). */
   preIntake?: React.ReactNode;
+  /** Técnico: vehículo y asesor no están en TECHNICIAN_FIELDS; no se ofrecen para no rechazarlos al guardar. */
+  lockOrderData?: boolean;
 }
 
 export function ServiceEditor({
@@ -144,6 +146,7 @@ export function ServiceEditor({
   canChangeServiceLine = false,
   savedRecord = null,
   preIntake,
+  lockOrderData = false,
 }: ServiceEditorProps) {
   const { handleSubmit, watch, setValue, control, formState: { isSubmitting } } = useFormContext<ServiceFormValues>();
   const { config, status: configStatus } = useWorkshopConfig();
@@ -248,8 +251,9 @@ export function ServiceEditor({
                 <div className="w-full">
                   <VehicleInfoCard
                     vehicles={vehicles}
-                    onEditVehicle={(v) => onOpenNewVehicleDialog(v)}
+                    onEditVehicle={lockOrderData ? undefined : (v) => onOpenNewVehicleDialog(v)}
                     initialVehicleId={presetVehicleId ?? initialData?.vehicleId}
+                    readOnly={lockOrderData}
                   />
                 </div>
               </div>
@@ -314,7 +318,7 @@ export function ServiceEditor({
               )}
               <TabsTrigger value="reception-delivery" className={TAB_TRIGGER_CLASS}>
                 <ClipboardList className={TAB_ICON_CLASS} aria-hidden />
-                <span>Recepción y Entrega</span>
+                <span>Recepción y entrega</span>
               </TabsTrigger>
               {showMechanical && (
                 <TabsTrigger value="inspection" className={TAB_TRIGGER_CLASS}>
@@ -362,11 +366,12 @@ export function ServiceEditor({
                   render={({ field }) => (
                     <FormItem>
                       <Label htmlFor="order-advisor" className="flex items-center gap-1.5">
-                        <UserIcon className="h-4 w-4 text-muted-foreground" aria-hidden /> Asesor de Servicio
+                        <UserIcon className="h-4 w-4 text-muted-foreground" aria-hidden /> Asesor de servicio
                       </Label>
                       <Select
                         key={`advisor-${field.value || "none"}`}
                         defaultValue={field.value || undefined}
+                        disabled={lockOrderData}
                         onValueChange={(val) => {
                           const u = advisors.find((a) => a.id === val);
                           field.onChange(val);
@@ -395,7 +400,7 @@ export function ServiceEditor({
                   render={({ field }) => (
                     <FormItem>
                       <Label htmlFor="order-technician" className="flex items-center gap-1.5">
-                        <Wrench className="h-4 w-4 text-muted-foreground" aria-hidden /> Técnico Asignado
+                        <Wrench className="h-4 w-4 text-muted-foreground" aria-hidden /> Técnico asignado
                       </Label>
                       <Select
                         key={`tech-${field.value || "none"}`}

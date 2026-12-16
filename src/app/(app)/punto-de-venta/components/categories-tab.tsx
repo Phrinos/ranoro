@@ -153,7 +153,7 @@ export function CategoriesTab({ categories, items }: Props) {
           </div>
           {canManage && (
             <Button onClick={openNew}>
-              <PlusCircle className="mr-2 h-4 w-4" /> Nueva Categoría
+              <PlusCircle className="mr-2 h-4 w-4" /> Nueva categoría
             </Button>
           )}
         </div>
