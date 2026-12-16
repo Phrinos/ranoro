@@ -160,7 +160,7 @@ export function PayablePaymentDialog({ open, onOpenChange, account }: Props) {
                         step="0.01"
                         min="0"
                         inputMode="decimal"
-                        className="text-right tabular-nums"
+                        containerClassName="text-right tabular-nums"
                         name={field.name}
                         ref={field.ref}
                         onBlur={field.onBlur}

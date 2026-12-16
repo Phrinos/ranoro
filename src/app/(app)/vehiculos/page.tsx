@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { VehiclesTable } from './components/vehicles-table';
 import { VehicleCatalogManager } from './components/vehicle-catalog-manager';
 import { VehicleAuditManager } from './components/vehicle-audit-manager';
-import { inventoryService } from '@/lib/services';
+import { vehicleService } from '@/lib/services';
 import { VehicleDialog } from './components/vehicle-dialog';
 import { usePermissions } from "@/hooks/usePermissions";
 import { useAuthContext } from "@/lib/contexts/auth-context";
@@ -43,7 +43,7 @@ function PageInner() {
 
   useEffect(() => {
     let cancelled = false;
-    const unsub = inventoryService.onVehiclesUpdate(
+    const unsub = vehicleService.onVehiclesUpdate(
       (data) => {
         if (cancelled) return;
         setAllVehicles(data);
@@ -64,7 +64,7 @@ function PageInner() {
   const handleSaveVehicle = async (data: VehicleFormValues) => {
     if (!canManage) throw new VehicleRuleError("No tienes permiso para registrar o editar vehículos.");
     const isEdit = Boolean(editingVehicle?.id);
-    await inventoryService.saveVehicle(data, editingVehicle?.id);
+    await vehicleService.saveVehicle(data, editingVehicle?.id);
     toast({ title: `Vehículo ${isEdit ? 'actualizado' : 'registrado'} correctamente` });
   };
 
@@ -74,7 +74,7 @@ function PageInner() {
       return;
     }
     try {
-      await inventoryService.deleteVehicle(id);
+      await vehicleService.deleteVehicle(id);
       toast({ title: "Vehículo eliminado" });
     } catch (error) {
       logVehicleError("Error deleting vehicle:", error);
@@ -138,8 +138,8 @@ function PageInner() {
               className={cn(
                 "shrink-0 flex-1 min-w-[100px] px-4 py-2.5 rounded-lg text-sm font-bold transition-all duration-200 whitespace-nowrap",
                 activeView === tab.value
-                  ? "bg-white text-black shadow-md ring-1 ring-black/10 dark:bg-slate-800 dark:text-white dark:ring-white/10 scale-[1.02]"
-                  : "text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5"
+                  ? "bg-white text-black shadow-md ring-1 ring-black/10 scale-[1.02]"
+                  : "text-muted-foreground hover:text-foreground hover:bg-black/5"
               )}
             >
               {tab.label}

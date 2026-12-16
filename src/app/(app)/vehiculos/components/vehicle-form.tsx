@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { capitalizeWords } from "@/lib/utils";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { inventoryService } from "@/lib/services";
+import { vehicleService } from "@/lib/services";
 import { normalizePlate } from "@/lib/vehicles/plate";
 import { listMakeNames, listModelNames, type CatalogMake } from "@/lib/vehicles/catalog";
 import type { VehicleFormValues } from "@/schemas/vehicle-form-schema";
@@ -37,7 +37,7 @@ export function VehicleForm() {
 
   useEffect(() => {
     let cancelled = false;
-    inventoryService
+    vehicleService
       .getVehicleCatalogCached()
       .then((data) => {
         if (!cancelled) setCatalog(data);
@@ -85,7 +85,7 @@ export function VehicleForm() {
                       {...field}
                       value={field.value ?? ''}
                       onChange={e => field.onChange(normalizePlate(e.target.value))}
-                      className="bg-card"
+                      containerClassName="bg-card"
                     />
                   </FormControl>
                   <FormDescription>Sin guiones ni espacios.</FormDescription>
@@ -168,20 +168,20 @@ export function VehicleForm() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              <FormField control={control} name="color" render={({ field }) => ( <FormItem><FormLabel>Color (Opcional)</FormLabel><FormControl><Input placeholder="Ej: Blanco" {...field} value={field.value ?? ''} onChange={e => field.onChange(capitalizeWords(e.target.value))} className="bg-card" /></FormControl><FormMessage /></FormItem> )}/>
+              <FormField control={control} name="color" render={({ field }) => ( <FormItem><FormLabel>Color (Opcional)</FormLabel><FormControl><Input placeholder="Ej: Blanco" {...field} value={field.value ?? ''} onChange={e => field.onChange(capitalizeWords(e.target.value))} containerClassName="bg-card" /></FormControl><FormMessage /></FormItem> )}/>
 
               <FormField control={control} name="engine" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Tipo de Motor (Opcional)</FormLabel>
                   <FormControl>
-                     <Input placeholder="Ej: 2.0L 4 Cilindros" {...field} value={field.value ?? ''} className="bg-card" />
+                     <Input placeholder="Ej: 2.0L 4 Cilindros" {...field} value={field.value ?? ''} containerClassName="bg-card" />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
               )}/>
 
-              <FormField control={control} name="vin" render={({ field }) => ( <FormItem><FormLabel>Serie (VIN)</FormLabel><FormControl><Input placeholder="Número de Serie" {...field} value={field.value ?? ''} onChange={e => field.onChange(e.target.value.toUpperCase())} className="bg-card" /></FormControl><FormMessage /></FormItem> )}/>
-              <FormField control={control} name="engineSerialNumber" render={({ field }) => ( <FormItem><FormLabel>Número de Motor</FormLabel><FormControl><Input placeholder="Serie del Motor" {...field} value={field.value ?? ''} onChange={e => field.onChange(e.target.value.toUpperCase())} className="bg-card" /></FormControl><FormMessage /></FormItem> )}/>
+              <FormField control={control} name="vin" render={({ field }) => ( <FormItem><FormLabel>Serie (VIN)</FormLabel><FormControl><Input placeholder="Número de Serie" {...field} value={field.value ?? ''} onChange={e => field.onChange(e.target.value.toUpperCase())} containerClassName="bg-card" /></FormControl><FormMessage /></FormItem> )}/>
+              <FormField control={control} name="engineSerialNumber" render={({ field }) => ( <FormItem><FormLabel>Número de Motor</FormLabel><FormControl><Input placeholder="Serie del Motor" {...field} value={field.value ?? ''} onChange={e => field.onChange(e.target.value.toUpperCase())} containerClassName="bg-card" /></FormControl><FormMessage /></FormItem> )}/>
             </div>
           </CardContent>
         </Card>
@@ -203,14 +203,14 @@ export function VehicleForm() {
                       {...field}
                       value={field.value ?? ''}
                       onChange={(e) => field.onChange(capitalizeWords(e.target.value))}
-                      className="bg-card"
+                      containerClassName="bg-card"
                     />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
               )}
             />
-            <FormField control={control} name="ownerPhone" render={({ field }) => ( <FormItem><FormLabel>Teléfono (Opcional)</FormLabel><FormControl><Input type="tel" inputMode="tel" placeholder="Ej: 618 123 4567" {...field} value={field.value ?? ''} className="bg-card" /></FormControl><FormMessage /></FormItem> )}/>
+            <FormField control={control} name="ownerPhone" render={({ field }) => ( <FormItem><FormLabel>Teléfono (Opcional)</FormLabel><FormControl><Input type="tel" inputMode="tel" placeholder="Ej: 618 123 4567" {...field} value={field.value ?? ''} containerClassName="bg-card" /></FormControl><FormMessage /></FormItem> )}/>
           </CardContent>
         </Card>
     </div>

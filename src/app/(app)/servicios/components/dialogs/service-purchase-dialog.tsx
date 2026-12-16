@@ -319,7 +319,7 @@ export function ServicePurchaseDialog({
                               <Input
                                 type="number" step="0.001" min="0.001"
                                 size="sm"
-                                className="w-12 shrink-0 [&_input]:h-7 [&_input]:px-0 [&_input]:text-center [&_input]:text-xs"
+                                containerClassName="w-12 shrink-0 [&_input]:h-7 [&_input]:px-0 [&_input]:text-center [&_input]:text-xs"
                                 aria-label={`Cantidad de ${watchedItems[index]?.itemName || "el artículo"}`}
                                 value={qty}
                                 onChange={(e) => form.setValue(`items.${index}.quantity`, Number(e.target.value))}
@@ -343,7 +343,7 @@ export function ServicePurchaseDialog({
                                 <Input
                                   type="number" step="0.01" min="0"
                                   size="sm"
-                                  className="[&_input]:h-7 [&_input]:pl-4 [&_input]:pr-1 [&_input]:text-right [&_input]:text-xs"
+                                  containerClassName="[&_input]:h-7 [&_input]:pl-4 [&_input]:pr-1 [&_input]:text-right [&_input]:text-xs"
                                   aria-label={`Costo unitario de ${watchedItems[index]?.itemName || "el artículo"}`}
                                   value={cost}
                                   onChange={(e) => form.setValue(`items.${index}.purchasePrice`, Number(e.target.value))}
@@ -363,7 +363,7 @@ export function ServicePurchaseDialog({
                                 <Input
                                   type="number" step="0.01" min="0"
                                   size="sm"
-                                  className="[&_input]:h-7 [&_input]:pl-4 [&_input]:pr-1 [&_input]:text-right [&_input]:text-xs"
+                                  containerClassName="[&_input]:h-7 [&_input]:pl-4 [&_input]:pr-1 [&_input]:text-right [&_input]:text-xs"
                                   aria-label={`Precio de venta de ${watchedItems[index]?.itemName || "el artículo"}`}
                                   value={sale}
                                   onChange={(e) => form.setValue(`items.${index}.sellingPrice`, Number(e.target.value))}

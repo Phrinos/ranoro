@@ -508,7 +508,7 @@ function PageInner() {
                   aria-label="Buscar en las citas del día"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="pl-9 h-11 rounded-xl bg-slate-50 border-slate-200 focus-visible:ring-primary/20 transition-all"
+                  containerClassName="pl-9 h-11 rounded-xl bg-slate-50 border-slate-200 focus-visible:ring-primary/20 transition-all"
                 />
                 {search && (
                   <button

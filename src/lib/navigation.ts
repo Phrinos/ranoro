@@ -2,6 +2,7 @@
 // Catálogo del menú de la app (Corte 13): secciones, permisos, flags, el ítem activo y la página de inicio de cada
 // usuario. Sin React ni íconos (los pone el menú por id), para probarlo en Node. Los permisos son de interfaz: un ítem
 // se ve si el usuario tiene alguno de los suyos; la página destino vuelve a gatear con RequirePermission.
+import { isStaffRole } from '@/lib/service-permissions';
 
 export type NavItemId =
   | 'tablero'
@@ -36,6 +37,8 @@ export interface NavItem {
   href: string;
   /** Basta con tener uno. */
   permissions: readonly string[];
+  /** Solo el staff (Superadministrador y Asesor): el Técnico tiene el permiso pero las reglas no le dejan leer el contenido. */
+  staffOnly?: boolean;
   /** Ítem hijo: se pinta sangrado bajo su padre. */
   parent?: NavItemId;
   /** También queda activo en las subrutas (`/servicios/RNR-…`, `/vehiculos/abc`). */
@@ -62,7 +65,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       { id: 'ordenes', label: 'Órdenes', href: '/servicios?tab=activos', permissions: ['services:view'], prefix: true },
       { id: 'cotizaciones', label: 'Cotizaciones', href: '/servicios?tab=cotizaciones', permissions: ['services:view'], parent: 'ordenes' },
       { id: 'historial', label: 'Historial', href: '/servicios?tab=historial', permissions: ['services:view'], parent: 'ordenes' },
-      { id: 'solicitudes', label: 'Solicitudes', href: '/solicitudes', permissions: ['services:view'], prefix: true },
+      { id: 'solicitudes', label: 'Solicitudes', href: '/solicitudes', permissions: ['services:view'], prefix: true, staffOnly: true },
       { id: 'agenda', label: 'Agenda', href: '/agenda', permissions: ['services:view', 'services:create', 'agenda:view'] },
       { id: 'vehiculos', label: 'Vehículos', href: '/vehiculos', permissions: ['vehicles:view', 'vehicles:manage'], prefix: true },
       { id: 'precios', label: 'Lista de precios', href: '/listadeprecios', permissions: ['inventory:view', 'inventory:create', 'inventory:edit'], requiresFlag: 'mecanica' },
@@ -110,16 +113,18 @@ export function splitHref(href: string): { path: string; tab: string | null } {
   return { path, tab: new URLSearchParams(query).get('tab') };
 }
 
-export function canSeeNavItem(item: NavItem, permissions: ReadonlySet<string>, flags: NavFlags): boolean {
+/** `role` es el `users.role` del usuario: los ítems `staffOnly` no salen sin un rol de staff. */
+export function canSeeNavItem(item: NavItem, permissions: ReadonlySet<string>, flags: NavFlags, role: unknown): boolean {
   if (item.requiresFlag && !flags[item.requiresFlag]) return false;
+  if (item.staffOnly && !isStaffRole(role)) return false;
   return item.permissions.some((p) => permissions.has(p));
 }
 
 /** Secciones con solo los ítems que el usuario puede ver; las vacías no salen. */
-export function visibleNavSections(permissions: ReadonlySet<string>, flags: NavFlags): NavSection[] {
+export function visibleNavSections(permissions: ReadonlySet<string>, flags: NavFlags, role: unknown): NavSection[] {
   return NAV_SECTIONS.map((section) => ({
     ...section,
-    items: section.items.filter((item) => canSeeNavItem(item, permissions, flags)),
+    items: section.items.filter((item) => canSeeNavItem(item, permissions, flags, role)),
   })).filter((section) => section.items.length > 0);
 }
 
@@ -158,8 +163,8 @@ export function activeNavItemId(
 }
 
 /** La página de inicio del usuario: el tablero si lo ve, si no la primera de su menú (el Técnico cae en Órdenes). */
-export function homeHref(permissions: ReadonlySet<string>, flags: NavFlags): string | null {
-  const visible = NAV_SECTIONS.flatMap((s) => s.items).filter((item) => canSeeNavItem(item, permissions, flags));
+export function homeHref(permissions: ReadonlySet<string>, flags: NavFlags, role: unknown): string | null {
+  const visible = NAV_SECTIONS.flatMap((s) => s.items).filter((item) => canSeeNavItem(item, permissions, flags, role));
   for (const id of HOME_PRIORITY) {
     const item = visible.find((i) => i.id === id);
     if (item) return item.href;

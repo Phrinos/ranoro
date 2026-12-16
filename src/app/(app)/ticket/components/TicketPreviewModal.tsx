@@ -23,7 +23,7 @@ import {
   Printer,
   Share2,
 } from "lucide-react";
-import { Icon } from "@iconify/react";
+import { WhatsAppIcon } from "@/components/shared/social-icons";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import html2canvas from "html2canvas-pro";
@@ -73,7 +73,7 @@ export function TicketPreviewModal({
         null
       );
     }
-    if (sale) return (sale as any).customerPhone || null;
+    if (sale) return sale.customerPhone || null;
     return null;
   }, [service, sale, vehicle]);
 
@@ -81,7 +81,7 @@ export function TicketPreviewModal({
   const displayPhone = useMemo(() => formatPhoneDisplay(customerPhone) || "Sin teléfono", [customerPhone]);
 
   const customerName = useMemo(() => {
-    return (service?.customerName || (sale as any)?.customerName || "Cliente").trim();
+    return (service?.customerName || sale?.customerName || "Cliente").trim();
   }, [service, sale]);
 
   const vehicleName = useMemo(() => {
@@ -282,7 +282,7 @@ export function TicketPreviewModal({
                     onClick={() => setWhatsappOpen(true)}
                     className="w-full h-11 bg-[#25D366] hover:bg-[#1ebe57] text-white gap-2 shadow-xs"
                   >
-                    <Icon icon="logos:whatsapp-icon" className="h-5 w-5" />
+                    <WhatsAppIcon className="h-5 w-5" />
                     Enviar Ticket
                   </Button>
                 )}

@@ -27,7 +27,7 @@ import { monthlyEquivalent, type ExpenseFrequency } from "@/lib/finance-metrics"
 import { round2 } from "@/lib/money";
 import { financeService, type FinanceActor, type FixedExpense } from "@/lib/services/finance.service";
 import { useAuthContext } from "@/lib/contexts/auth-context";
-import { useFixedExpenses } from "../hooks/use-finance-data";
+import { useFixedExpenses } from "@/hooks/use-finance-data";
 import { DataStatus } from "./data-status";
 
 const schema = z.object({

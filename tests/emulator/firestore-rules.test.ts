@@ -387,12 +387,14 @@ describe.skipIf(!emulatorTestsEnabled)('firestore.rules por rol (emulador, Corte
       await assertSucceeds(db.doc(`dailyCuts/${ID('reabierto')}`).set({ ...reclose, history: [previous] }));
     });
 
-    it('gastos fijos, saldos de caja y el tablero: lectura del staff, escritura del Superadministrador o de nadie', async () => {
+    it('gastos fijos, saldos de caja (sin regla) y el tablero: lectura del staff, escritura del Superadministrador o de nadie', async () => {
       await assertSucceeds(as(UID.asesor).doc('system/dashboard_stats').get());
       await assertFails(as(UID.super).doc('system/dashboard_stats').set({ x: 1 }));
       await assertFails(as(UID.asesor).doc(`fixedMonthlyExpenses/${ID('gasto')}`).set({ amount: 1 }));
-      await assertFails(as(UID.asesor).doc('cashDrawerState/initialBalance').set({ balance: 1 }));
-      await assertFails(as(UID.asesor).doc(`monthlyBalances/${ID('mes')}`).set({ x: 1 }));
+      await assertFails(as(UID.super).doc('cashDrawerState/initialBalance').set({ balance: 1 }));
+      await assertFails(as(UID.super).doc('cashDrawerState/initialBalance').get());
+      await assertFails(as(UID.super).doc(`monthlyBalances/${ID('mes')}`).set({ x: 1 }));
+      await assertFails(as(UID.asesor).doc(`monthlyBalances/${ID('mes')}`).get());
     });
   });
 

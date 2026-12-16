@@ -3,7 +3,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import type { ServiceRecord, ServiceTypeRecord, Vehicle, User } from "@/types";
-import { inventoryService, adminService } from "@/lib/services";
+import { inventoryService, vehicleService, adminService } from "@/lib/services";
 import { useAuthContext } from "@/lib/contexts/auth-context";
 
 interface DialogState<T> {
@@ -41,7 +41,7 @@ export function ServicesProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setIsLoading(true);
     const unsubs = [
-      inventoryService.onVehiclesUpdate(setVehicles),
+      vehicleService.onVehiclesUpdate(setVehicles),
       inventoryService.onServiceTypesUpdate(setServiceTypes),
       adminService.onUsersUpdate((users) => {
         setPersonnel(users);

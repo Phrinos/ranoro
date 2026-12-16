@@ -3,7 +3,7 @@
 import { withSuspense } from "@/lib/withSuspense";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { Suspense, lazy, useMemo } from "react";
-import { Loader2, Settings, Building, Wrench } from "lucide-react";
+import { Loader2, Settings, Building } from "lucide-react";
 import { TabbedPageLayout } from "@/components/layout/tabbed-page-layout";
 import { RequirePermission } from "@/components/auth/RequirePermission";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -14,9 +14,6 @@ const ConfigTallerPageContent = lazy(() =>
 );
 const ConfiguracionTicketPageContent = lazy(() =>
   import("./components/config-ticket-content").then((m) => ({ default: m.ConfiguracionTicketPageContent }))
-);
-const ConfigMantenimientoPageContent = lazy(() =>
-  import("./components/config-mantenimiento-content").then((m) => ({ default: m.ConfigMantenimientoPageContent }))
 );
 
 function PageInner() {
@@ -30,7 +27,6 @@ function PageInner() {
     () => [
       { value: "taller", label: "Mi Taller", icon: Building, component: <ConfigTallerPageContent />, requiredPermission: "admin:settings" },
       { value: "ticket", label: "Ticket", icon: Settings, component: <ConfiguracionTicketPageContent />, requiredPermission: "admin:settings" },
-      { value: "mantenimiento", label: "Mantenimiento", icon: Wrench, component: <ConfigMantenimientoPageContent />, requiredPermission: "admin:settings" },
     ],
     []
   );
@@ -75,7 +71,7 @@ function PageInner() {
     <RequirePermission permission="admin:settings">
       <TabbedPageLayout
         title="Opciones y Configuración"
-        description="Administra la información del taller, formato de tickets y herramientas de mantenimiento."
+        description="Administra la información del taller y el formato de los tickets."
         activeTab={activeTab}
         onTabChange={(val) => router.replace(`${pathname}?tab=${val}`, { scroll: false })}
         tabs={tabConfigs}

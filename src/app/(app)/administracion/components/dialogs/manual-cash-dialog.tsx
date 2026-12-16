@@ -182,7 +182,7 @@ export function ManualCashDialog({ open, defaultType = "Entrada", onOpenChange }
                     <Input
                       type="number" min="0.01" step="0.01"
                       placeholder="0.00"
-                      className="pl-7"
+                      containerClassName="pl-7"
                       {...field}
                     />
                   </div>

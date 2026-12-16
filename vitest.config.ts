@@ -9,8 +9,13 @@ process.env.TZ = 'UTC';
 export default defineConfig({
   test: {
     environment: 'node',
-    include: ['tests/**/*.test.ts'],
     env: { TZ: 'UTC' },
+    projects: [
+      { extends: true, test: { name: 'unit', include: ['tests/unit/**/*.test.ts'] } },
+      // Todos los archivos comparten un emulador (contadores como system/serviceFolioCounter, el mismo proyecto de Auth):
+      // en paralelo, la conversión de quote-requests tomaba un folio a media prueba de service-orders. Van uno tras otro.
+      { extends: true, test: { name: 'emulator', include: ['tests/emulator/**/*.test.ts'], fileParallelism: false } },
+    ],
   },
   resolve: {
     alias: {

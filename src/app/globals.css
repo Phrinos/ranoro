@@ -9,10 +9,6 @@
   tests/unit/design-tokens.test.ts comprueba que coincidan y que cada par cumpla AA.
 */
 
-/* La app no tiene modo oscuro: esta variante deja inertes los `dark:` heredados (sin ella, Tailwind 4 los activaría
-   con prefers-color-scheme). */
-@custom-variant dark (&:is(.dark *));
-
 @utility container {
   margin-inline: auto;
   padding-inline: 2rem;
@@ -37,26 +33,6 @@
   --ease-exit: cubic-bezier(0.3, 0, 1, 1);
   --default-transition-duration: 160ms;
   --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
-
-  --animate-accordion-down: accordion-down 0.2s var(--ease-standard);
-  --animate-accordion-up: accordion-up 0.2s var(--ease-standard);
-
-  @keyframes accordion-down {
-    from {
-      height: 0;
-    }
-    to {
-      height: var(--radix-accordion-content-height);
-    }
-  }
-  @keyframes accordion-up {
-    from {
-      height: var(--radix-accordion-content-height);
-    }
-    to {
-      height: 0;
-    }
-  }
 }
 
 /* Lo que depende del ámbito: se resuelve en cada elemento, así .theme-site cambia todo lo que tiene dentro. */
@@ -387,9 +363,6 @@
 @utility fade-in {
   --tw-enter-opacity: 0;
 }
-@utility fade-out {
-  --tw-exit-opacity: 0;
-}
 @utility fade-in-* {
   --tw-enter-opacity: calc(--value(integer) / 100);
 }
@@ -442,37 +415,12 @@
   --tw-enter-translate-x: calc(--value(integer) * var(--spacing));
 }
 
-@utility printable-content {
-  @media print {
-    visibility: visible;
-    & * {
-      visibility: visible;
-    }
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-  }
-}
-
-@utility no-print {
-  @media print {
-    display: none;
-  }
-}
-
 @utility scrollbar-hide {
   &::-webkit-scrollbar {
     display: none;
   }
   -ms-overflow-style: none;
   scrollbar-width: none;
-}
-
-@layer utilities {
-  @media print {
-    body * { visibility: hidden; }
-  }
 }
 
 /*
@@ -551,6 +499,7 @@ select:-webkit-autofill {
   body {
     overflow-x: clip !important;
   }
+  body *,
   body > * {
     visibility: hidden !important;
   }

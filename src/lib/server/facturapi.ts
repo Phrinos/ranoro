@@ -266,6 +266,11 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+/** Un rechazo 400/422 habla del cliente solo si nombra un dato que él capturó (receptor). */
+const RECEIVER_FIELD = /\b(rfc|tax[_ ]?id|tax[_ ]?system|legal[_ ]?name|zip|customer|receptor|r[eé]gimen|c[oó]digo postal|uso de cfdi|cfdi use|email|correo)\b/i;
+/** Si además nombra al emisor (su RFC, razón social, certificados, series) es del taller aunque cite un campo del receptor. */
+const ISSUER_MENTION = /\b(emisor|issuer|organizaci[oó]n|organization|certificado|certificate|csd|serie|series|folio)\b/i;
+
 export type StampResult =
   | { ok: true; invoice: StampedInvoice; recovered: boolean }
   | { ok: false; code: 'IN_PROGRESS' | 'REJECTED' | 'TIMEOUT' | 'UNAVAILABLE'; message: string }
@@ -358,8 +363,14 @@ export async function stampInvoice(params: {
     }
     if (isFacturapiError(error) && (error.status === 400 || error.status === 422)) {
       // Solo la validación del receptor le sirve al cliente (RFC, régimen, código postal…). 401, 402, 403 o 429 hablan
-      // de la cuenta del taller: van al log, no al público.
-      return { ok: false, code: 'REJECTED', message: error.message || 'El SAT rechazó los datos fiscales.' };
+      // de la cuenta del taller: van al log, no al público; un 400 del emisor (su configuración fiscal, certificados,
+      // series) tampoco: el cliente no puede corregirlo y revela datos del taller.
+      const rejection = error.message ?? '';
+      if (ISSUER_MENTION.test(rejection) || !RECEIVER_FIELD.test(rejection)) {
+        console.error('[facturapi] rechazo que no es del receptor:', error.status, rejection.slice(0, 300));
+        return { ok: false, code: 'REJECTED', message: 'No pudimos timbrar tu factura por un problema del taller. Pide tu factura directamente en el taller.' };
+      }
+      return { ok: false, code: 'REJECTED', message: error.message };
     }
     const detail = isFacturapiError(error) ? `${error.status} ${error.code ?? ''}`.trim() : '';
     console.error('[facturapi] error al timbrar:', detail, error instanceof Error ? error.message : String(error));

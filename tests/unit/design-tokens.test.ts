@@ -128,3 +128,16 @@ describe('sin colores sueltos en el sistema de diseño ni en el sitio', () => {
     });
   }
 });
+
+describe('globals.css sin restos (SHARED-26, SHARED-27)', () => {
+  it('no hay modo oscuro ni animaciones de accordion', () => {
+    expect(css).not.toMatch(/@custom-variant\s+dark/);
+    expect(css).not.toMatch(/\.dark\b/);
+    expect(css).not.toMatch(/accordion/);
+  });
+
+  it('las reglas de impresión viven en un solo bloque @media print', () => {
+    expect(css).not.toMatch(/@utility\s+(printable-content|no-print)/);
+    expect(css.match(/@media print/g)).toHaveLength(1);
+  });
+});

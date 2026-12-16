@@ -76,7 +76,7 @@ export function SupplierDialog({ open, onOpenChange, supplier, onSave }: Props) 
               <FormField control={form.control} name="name" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Razón Social / Nombre *</FormLabel>
-                  <FormControl><Input className="bg-white border-slate-200" placeholder="Distribuidora XYZ S.A." {...field} /></FormControl>
+                  <FormControl><Input containerClassName="bg-white border-slate-200" placeholder="Distribuidora XYZ S.A." {...field} /></FormControl>
                   <FormMessage />
                 </FormItem>
               )} />
@@ -85,14 +85,14 @@ export function SupplierDialog({ open, onOpenChange, supplier, onSave }: Props) 
                 <FormField control={form.control} name="contactPerson" render={({ field }) => (
                   <FormItem>
                     <FormLabel>Contacto</FormLabel>
-                    <FormControl><Input className="bg-white border-slate-200" placeholder="Nombre del contacto" {...field} /></FormControl>
+                    <FormControl><Input containerClassName="bg-white border-slate-200" placeholder="Nombre del contacto" {...field} /></FormControl>
                     <FormMessage />
                   </FormItem>
                 )} />
                 <FormField control={form.control} name="phone" render={({ field }) => (
                   <FormItem>
                     <FormLabel>Teléfono</FormLabel>
-                    <FormControl><Input className="bg-white border-slate-200" type="tel" placeholder="618 123 4567" {...field} /></FormControl>
+                    <FormControl><Input containerClassName="bg-white border-slate-200" type="tel" placeholder="618 123 4567" {...field} /></FormControl>
                     <FormMessage />
                   </FormItem>
                 )} />
@@ -102,14 +102,14 @@ export function SupplierDialog({ open, onOpenChange, supplier, onSave }: Props) 
                 <FormField control={form.control} name="email" render={({ field }) => (
                   <FormItem>
                     <FormLabel>Email</FormLabel>
-                    <FormControl><Input className="bg-white border-slate-200" type="email" placeholder="proveedor@email.com" {...field} /></FormControl>
+                    <FormControl><Input containerClassName="bg-white border-slate-200" type="email" placeholder="proveedor@email.com" {...field} /></FormControl>
                     <FormMessage />
                   </FormItem>
                 )} />
                 <FormField control={form.control} name="rfc" render={({ field }) => (
                   <FormItem>
                     <FormLabel>RFC</FormLabel>
-                    <FormControl><Input className="bg-white border-slate-200" placeholder="XAXX010101000" {...field} /></FormControl>
+                    <FormControl><Input containerClassName="bg-white border-slate-200" placeholder="XAXX010101000" {...field} /></FormControl>
                     <FormMessage />
                   </FormItem>
                 )} />
@@ -118,7 +118,7 @@ export function SupplierDialog({ open, onOpenChange, supplier, onSave }: Props) 
               <FormField control={form.control} name="address" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Dirección</FormLabel>
-                  <FormControl><Input className="bg-white border-slate-200" placeholder="Calle, colonia, ciudad" {...field} /></FormControl>
+                  <FormControl><Input containerClassName="bg-white border-slate-200" placeholder="Calle, colonia, ciudad" {...field} /></FormControl>
                   <FormMessage />
                 </FormItem>
               )} />

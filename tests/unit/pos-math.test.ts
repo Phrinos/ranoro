@@ -1,8 +1,8 @@
 // Reglas puras del punto de venta (Corte 10): cobro con cambio, crédito del cliente, compras y existencias.
 import { describe, expect, it } from 'vitest';
 import { PosError } from '@/lib/pos/errors';
+import { PAYMENT_METHODS } from '@/types';
 import {
-  POS_PAYMENT_METHODS,
   customerKey,
   isWalkInCustomer,
   saleCreditState,
@@ -79,8 +79,8 @@ describe('settleSalePayments (POS-10)', () => {
     expect(r.change).toBe(0);
   });
 
-  it('POS_PAYMENT_METHODS no ofrece 9 a 24 MSI (D25)', () => {
-    expect(POS_PAYMENT_METHODS.some((m) => /(9|12|18|24) MSI/.test(m))).toBe(false);
+  it('PAYMENT_METHODS no ofrece 9 a 24 MSI (D25)', () => {
+    expect(PAYMENT_METHODS.some((m) => /(9|12|18|24) MSI/.test(m))).toBe(false);
   });
 });
 

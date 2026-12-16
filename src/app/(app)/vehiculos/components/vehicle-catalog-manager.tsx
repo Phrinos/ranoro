@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Trash2, Plus, Loader2, Car, Settings2, ChevronRight, Edit2, X, Check } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { inventoryService } from "@/lib/services";
+import { vehicleService } from "@/lib/services";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { listModelNames, type CatalogMake } from "@/lib/vehicles/catalog";
 import { logVehicleError, vehicleErrorMessage } from "@/lib/vehicles/errors";
@@ -39,7 +39,7 @@ export function VehicleCatalogManager({ canManage }: VehicleCatalogManagerProps)
 
   useEffect(() => {
     let cancelled = false;
-    inventoryService
+    vehicleService
       .getVehicleCatalog()
       .then((data) => {
         if (cancelled) return;
@@ -98,7 +98,7 @@ export function VehicleCatalogManager({ canManage }: VehicleCatalogManagerProps)
     if (!newMakeName.trim()) return;
     const added = await runMutation(
       async () => {
-        const make = await inventoryService.createNewMake(newMakeName);
+        const make = await vehicleService.createNewMake(newMakeName);
         setSelectedMakeId(make);
       },
       "Marca agregada",
@@ -109,7 +109,7 @@ export function VehicleCatalogManager({ canManage }: VehicleCatalogManagerProps)
 
   const handleDeleteMake = async (makeId: string) => {
     const deleted = await runMutation(
-      () => inventoryService.deleteMake(makeId),
+      () => vehicleService.deleteMake(makeId),
       "Marca eliminada",
       "No se eliminó la marca"
     );
@@ -121,7 +121,7 @@ export function VehicleCatalogManager({ canManage }: VehicleCatalogManagerProps)
     if (!selectedMake || !newModelName.trim()) return;
     const makeId = selectedMake.id;
     const added = await runMutation(
-      () => inventoryService.addMakeModel(makeId, newModelName),
+      () => vehicleService.addMakeModel(makeId, newModelName),
       "Modelo agregado",
       "No se agregó el modelo"
     );
@@ -132,7 +132,7 @@ export function VehicleCatalogManager({ canManage }: VehicleCatalogManagerProps)
     if (!selectedMake) return;
     const makeId = selectedMake.id;
     await runMutation(
-      () => inventoryService.deleteMakeModel(makeId, modelName),
+      () => vehicleService.deleteMakeModel(makeId, modelName),
       "Modelo eliminado",
       "No se eliminó el modelo"
     );
@@ -147,7 +147,7 @@ export function VehicleCatalogManager({ canManage }: VehicleCatalogManagerProps)
     }
     const makeId = selectedMake.id;
     const renamed = await runMutation(
-      () => inventoryService.renameMakeModel(makeId, oldModelName, finalName),
+      () => vehicleService.renameMakeModel(makeId, oldModelName, finalName),
       "Modelo actualizado",
       "No se actualizó el modelo"
     );
@@ -196,7 +196,7 @@ export function VehicleCatalogManager({ canManage }: VehicleCatalogManagerProps)
                     value={newMakeName}
                     onChange={e => setNewMakeName(e.target.value.toUpperCase())}
                     disabled={isProcessing}
-                    className="h-9"
+                    containerClassName="h-9"
                   />
                   <Button type="submit" size="sm" disabled={!newMakeName.trim() || isProcessing} className="px-3 shrink-0 h-9" aria-label="Agregar marca">
                     <Plus className="w-4 h-4" />
@@ -272,7 +272,7 @@ export function VehicleCatalogManager({ canManage }: VehicleCatalogManagerProps)
                           value={newModelName}
                           onChange={e => setNewModelName(e.target.value)}
                           disabled={isProcessing}
-                          className="bg-white"
+                          containerClassName="bg-white"
                         />
                         <Button type="submit" disabled={!newModelName.trim() || isProcessing}>
                           <Plus className="w-4 h-4 mr-2" /> Agregar Modelo
@@ -291,7 +291,7 @@ export function VehicleCatalogManager({ canManage }: VehicleCatalogManagerProps)
                                     aria-label={`Nuevo nombre para ${model}`}
                                     value={editingModelName}
                                     onChange={e => setEditingModelName(e.target.value)}
-                                    className="h-8 py-1 px-2 flex-1"
+                                    containerClassName="h-8 py-1 px-2 flex-1"
                                     autoFocus
                                     onKeyDown={e => {
                                       if (e.key === 'Enter') handleUpdateModel(model);

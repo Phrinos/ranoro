@@ -43,7 +43,7 @@ export function StaffListTab({ staff, archivedStaff, hrById, currentUser }: Prop
       <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
         <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input aria-label="Buscar en el personal" placeholder="Buscar por nombre, rol…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-8" />
+          <Input aria-label="Buscar en el personal" placeholder="Buscar por nombre, rol…" value={search} onChange={(e) => setSearch(e.target.value)} containerClassName="pl-8" />
         </div>
         <div className="flex gap-2 w-full sm:w-auto">
           <Button

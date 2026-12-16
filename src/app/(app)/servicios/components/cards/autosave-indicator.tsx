@@ -11,7 +11,6 @@ import { es } from "date-fns/locale";
 interface AutosaveIndicatorProps {
   status: AutosaveStatus;
   lastSavedAt: Date | null;
-  hasUnsavedChanges: boolean;
 }
 
 const STATUS_CONFIG: Record<AutosaveStatus, {
@@ -32,7 +31,7 @@ const STATUS_HINT: Partial<Record<AutosaveStatus, string>> = {
   blocked: "Elige el vehículo y completa tipo y descripción de cada trabajo para que se guarde solo.",
 };
 
-export function AutosaveIndicator({ status, lastSavedAt, hasUnsavedChanges }: AutosaveIndicatorProps) {
+export function AutosaveIndicator({ status, lastSavedAt }: AutosaveIndicatorProps) {
   const config = STATUS_CONFIG[status];
   const Icon = config.icon;
 

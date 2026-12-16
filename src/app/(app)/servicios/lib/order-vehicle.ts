@@ -1,5 +1,5 @@
 // src/app/(app)/servicios/lib/order-vehicle.ts
-import { inventoryService } from "@/lib/services/inventory.service";
+import { vehicleService } from "@/lib/services/vehicle.service";
 import type { Vehicle } from "@/types";
 
 /**
@@ -10,6 +10,6 @@ export async function saveVehicleFromOrder(
   data: Partial<Vehicle>,
   editingId?: string | null,
 ): Promise<{ vehicle: Vehicle; created: boolean }> {
-  if (editingId) return { vehicle: await inventoryService.saveVehicle(data, editingId), created: false };
-  return { vehicle: await inventoryService.addVehicle(data), created: true };
+  if (editingId) return { vehicle: await vehicleService.saveVehicle(data, editingId), created: false };
+  return { vehicle: await vehicleService.addVehicle(data), created: true };
 }

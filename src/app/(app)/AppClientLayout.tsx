@@ -5,7 +5,6 @@ import { usePathname, useSearchParams } from "next/navigation";
 import React, { useEffect, type PropsWithChildren } from "react";
 import dynamic from "next/dynamic";
 import { Loader2 } from "lucide-react";
-import { ThemeProvider } from "@/components/theme/ThemeProvider";
 import { RolesProvider } from "@/lib/contexts/roles-context";
 import { AuthProvider, useAuthContext } from "@/lib/contexts/auth-context";
 
@@ -46,14 +45,12 @@ function AppClientLayoutContent({ children }: PropsWithChildren) {
 
   return (
     <RolesProvider>
-      <ThemeProvider defaultTheme="light" enableSystem={false}>
-        <div className="min-h-screen bg-background lg:flex">
-          <AppSidebar currentUser={currentUser} onLogout={handleLogout} />
-          <main id="content" className="min-w-0 flex-1">
-            <div className="p-4 pt-6 md:p-6 lg:p-8">{children}</div>
-          </main>
-        </div>
-      </ThemeProvider>
+      <div className="min-h-screen bg-background lg:flex">
+        <AppSidebar currentUser={currentUser} onLogout={handleLogout} />
+        <main id="content" className="min-w-0 flex-1">
+          <div className="p-4 pt-6 md:p-6 lg:p-8">{children}</div>
+        </main>
+      </div>
     </RolesProvider>
   );
 }

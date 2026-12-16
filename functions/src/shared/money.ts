@@ -6,6 +6,13 @@ export const toNumber = (v: unknown, fallback = 0) => {
   return Number.isFinite(n) ? n : fallback;
 };
 
+/** Como `toNumber`, pero tolera texto con formato de moneda: '$1,200.50' → 1200.5. Para lo que viene de capturas y datos viejos. */
+export const parseMoney = (v: unknown): number => {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  if (typeof v === 'string') return Number(v.replace(/[^\d.-]/g, '')) || 0;
+  return 0;
+};
+
 export const IVA_RATE = 0.16; // fijo MXN 16%
 
 export const round2 = (v: number): number => {

@@ -54,7 +54,6 @@ const sampleSale: SaleReceipt = {
   subTotal: (232 + 58) / (1 + IVA_RATE),
   tax: 232 + 58 - (232 + 58) / (1 + IVA_RATE),
   totalAmount: 232 + 58,
-  paymentMethod: "Efectivo",
   customerName: "Cliente Demo",
 };
 
@@ -193,7 +192,7 @@ export function ConfiguracionTicketPageContent() {
                 Imprimir
               </Button>
             </CardHeader>
-            <CardContent className="bg-gray-200 dark:bg-gray-800 p-4 sm:p-8 flex justify-center overflow-auto">
+            <CardContent className="bg-gray-200 p-4 sm:p-8 flex justify-center overflow-auto">
               <div className="ticket-preview-content">
                 <TicketContent ref={previewRef} sale={sampleSale} previewWorkshopInfo={previewSettings} />
               </div>

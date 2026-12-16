@@ -5,36 +5,16 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { User } from '@/types';
-import { visibleHr, type HrEntry } from '@/lib/hr';
+import type { HrEntry } from '@/lib/hr';
 import { formatCurrency } from "@/lib/utils";
 import { Loader2, User as UserIcon, Wrench, DollarSign, Wallet } from 'lucide-react';
 import { RoleBadge } from '@/app/(app)/usuarios/components/role-badge';
 import { monthOptions as buildMonthOptions, mxMonthKey } from '@/lib/date-mx';
-import type { DocWithId } from '@/lib/services/range-query';
 import { useCommissionServices } from '../hooks/use-commission-services';
-
-const toNumber = (v: unknown) => {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
-};
-
-const asText = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
-
-const getServiceTotal = (s: DocWithId) => toNumber(s.total ?? s.totalCost ?? s.grandTotal);
-
-const normalizeText = (s?: string) =>
-  (s ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-
-const equalsRelaxed = (a?: string, b?: string) => normalizeText(a) === normalizeText(b);
-
-const matchByIdOrName = (user: User, id?: string | null, name?: string | null) => {
-  if (!user) return false;
-  if (id && user.id && id === user.id) return true;
-  if (name && user.name && equalsRelaxed(name, user.name)) return true;
-  return false;
-};
+import { commissionRows } from '../lib/commission-rows';
 
 interface ComisionesContentProps {
+  /** Personal activo y archivado: un archivado aparece solo en los meses en que atendió órdenes, sin sueldo base. */
   allUsers: User[];
   /** Sueldo y comisión de `private/hr`: quien no puede leerlos ve «—» en lugar de un cero. */
   hrById: ReadonlyMap<string, HrEntry>;
@@ -47,53 +27,7 @@ export default function ComisionesContent({ allUsers, hrById }: ComisionesConten
   const [selectedMonth, setSelectedMonth] = useState<string>(() => mxMonthKey());
   const { services, isLoading, error, retry } = useCommissionServices(selectedMonth);
 
-  const performanceData = useMemo(() => {
-    if (allUsers.length === 0) return [];
-
-    const activeUsers = allUsers.filter((u) => !u.isArchived);
-
-    return activeUsers
-      .map((user) => {
-        let generatedRevenue = 0;
-        let servicesCount = 0;
-        const hr = visibleHr(hrById.get(user.id));
-        const commissionRate = hr ? hr.commissionRate || 0 : null;
-        const countedServiceIds = new Set<string>();
-
-        for (const service of services) {
-          const sid = service.id;
-          if (!sid || countedServiceIds.has(sid)) continue;
-
-          const serviceTotal = getServiceTotal(service);
-          const isAdvisor = matchByIdOrName(user, asText(service.serviceAdvisorId), asText(service.serviceAdvisorName));
-          const isTechnician = matchByIdOrName(user, asText(service.technicianId), asText(service.technicianName));
-
-          if (isAdvisor || isTechnician) {
-            generatedRevenue += serviceTotal;
-            servicesCount += 1;
-            countedServiceIds.add(sid);
-          }
-        }
-
-        const totalCommission = commissionRate === null ? null : commissionRate > 0 ? (generatedRevenue * commissionRate) / 100 : 0;
-        const baseSalary = hr ? hr.monthlySalary || 0 : null;
-        const totalSalary = baseSalary === null || totalCommission === null ? null : baseSalary + totalCommission;
-
-        return {
-          id: user.id,
-          name: user.name,
-          role: user.role,
-          servicesCount,
-          baseSalary,
-          generatedRevenue,
-          commission: totalCommission,
-          commissionRate,
-          totalSalary,
-        };
-      })
-      .filter(p => p.servicesCount > 0 || (p.baseSalary ?? 0) > 0)
-      .sort((a, b) => (b.totalSalary ?? 0) - (a.totalSalary ?? 0));
-  }, [services, allUsers, hrById]);
+  const performanceData = useMemo(() => commissionRows(allUsers, hrById, services), [services, allUsers, hrById]);
 
   return (
     <div className="space-y-8 animate-in fade-in zoom-in-95 duration-200">

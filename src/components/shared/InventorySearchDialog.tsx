@@ -170,7 +170,7 @@ export function InventorySearchDialog({
               placeholder="Buscar por nombre, SKU, categoría, marca..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-10 h-11"
+              containerClassName="pl-10 h-11"
               autoFocus
             />
           </div>

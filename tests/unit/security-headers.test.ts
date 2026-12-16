@@ -101,6 +101,7 @@ describe('cabeceras de seguridad en producción', () => {
         `https://us-central1-${firebaseConfig.projectId}.cloudfunctions.net`,
       ]),
     );
+    expect(all(csp).filter((source) => source.includes('iconify'))).toEqual([]);
   });
 
   it('muestra fotos de Storage, vistas previas blob: y firmas data:', async () => {

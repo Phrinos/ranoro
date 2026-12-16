@@ -361,6 +361,13 @@ describe('búsqueda (BILL-05, BILL-23)', () => {
     expect(ticketOf('serviceRecords', 'ord_secret_1')).toEqual(order());
   });
 
+  it('un enlace sin copia pública no encuentra la orden aunque el publicId de la orden coincida', async () => {
+    seed({ serviceRecords: { ord_secret_1: order() }, publicServices: {} });
+    expect(await findTicketAction(LINK)).toEqual({ success: false, error: INVOICE_MESSAGES.linkNotFound });
+    expect(await createInvoiceAction(customer, LINK)).toEqual({ success: false, error: INVOICE_MESSAGES.linkNotFound });
+    expect(h.sat.create).not.toHaveBeenCalled();
+  });
+
   it('D35: un tercero con el folio RNR y el monto exactos de una orden no la encuentra ni la timbra, y la respuesta no revela si existe', async () => {
     seed({ serviceRecords: { ord_secret_1: order() } });
     const existing = await findTicketAction({ folio: 'RNR-0001', total: 2500 });

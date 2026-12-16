@@ -1,6 +1,5 @@
 // src/lib/money-helpers.ts
-// Fachada histórica: la definición vive en src/lib/finance-metrics.ts. Las ganancias de aquí son BRUTAS (con IVA);
-// la utilidad que se muestra al usuario es la de finance-metrics (sin IVA, D25).
+// Fachada histórica: la definición de las métricas vive en src/lib/finance-metrics.ts (utilidad sin IVA, D25).
 import type { ServiceRecord, Payment, InventoryItem } from "@/types";
 import {
   CARD_RATE,
@@ -8,8 +7,6 @@ import {
   CARD_MSI_6_RATE,
   commissionRate,
   paymentsCommission,
-  saleMetrics,
-  serviceMetrics,
 } from './finance-metrics';
 import { round2 } from './money';
 
@@ -40,30 +37,12 @@ export function calcCardCommission(total: number, payments?: Payment[], fallback
   return fallbackPayment ? round2(total * commissionRate(fallbackPayment)) : 0;
 }
 
-export function inventoryCostMap(allInventory: readonly InventoryItem[]): Map<string, number> {
+/** Costo actual por artículo de inventario (costPrice, o unitPrice en documentos viejos). */
+export function inventoryCostsFrom(docs: readonly { id: string; costPrice?: unknown; unitPrice?: unknown }[]): Map<string, number> {
   const map = new Map<string, number>();
-  for (const inv of allInventory) {
-    const cost = Number(inv.costPrice ?? inv.unitPrice ?? 0);
-    map.set(inv.id, Number.isFinite(cost) ? cost : 0);
+  for (const d of docs) {
+    const cost = Number(d.costPrice ?? d.unitPrice ?? 0);
+    map.set(d.id, Number.isFinite(cost) ? cost : 0);
   }
   return map;
-}
-
-/**
- * Ganancia BRUTA de una orden (con IVA): total − insumos − comisión.
- * @deprecated Para mostrar utilidad usa `serviceMetrics(...).profit` de finance-metrics (sin IVA, con rótulo).
- */
-export function calcEffectiveProfit(s: ServiceRecord, allInventory: InventoryItem[] = []): number {
-  const m = serviceMetrics(s, inventoryCostMap(allInventory));
-  return round2(m.revenue - m.cost - m.commission);
-}
-
-/**
- * Ganancia BRUTA de una venta (con IVA): total − costo − comisión (de sus pagos; antes se ignoraba en las ventas con
- * `unitPrice`, FIN-17).
- * @deprecated Para mostrar utilidad usa `saleMetrics(...).profit` de finance-metrics (sin IVA, con rótulo).
- */
-export function calculateSaleProfit(sale: Parameters<typeof saleMetrics>[0], allInventory: InventoryItem[]): number {
-  const m = saleMetrics(sale, inventoryCostMap(allInventory));
-  return round2(m.revenue - m.cost - m.commission);
 }

@@ -8,7 +8,8 @@ import { useToast } from "@/hooks/use-toast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { RequirePermission } from "@/components/auth/RequirePermission";
 import { useWorkshopConfig } from "@/lib/workshop/use-workshop-config";
-import { inventoryService } from "@/lib/services";
+import { pricingService } from "@/lib/services";
+import { PricingRuleError, oilUsage, type OilChanges } from "@/lib/pricing/catalog";
 import type { PricingGroup, OilType, PartTypeCatalogEntry } from "@/types";
 import { VehiclesListTab } from "./components/vehicles-list-tab";
 import { GlobalPricesTab } from "./components/global-prices-tab";
@@ -90,9 +91,9 @@ function PricingListEditor() {
     let loaded = 0;
     const done = () => { if (++loaded >= 3) setIsLoading(false); };
 
-    const u1 = inventoryService.onPricingGroupsUpdate(data => { setGroups(data as PricingGroup[]); done(); });
-    const u2 = inventoryService.onOilsCatalogUpdate(data => { setOils(data as OilType[]); done(); });
-    const u3 = inventoryService.onPartTypesCatalogUpdate(data => { setPartTypes(data as PartTypeCatalogEntry[]); done(); });
+    const u1 = pricingService.onPricingGroupsUpdate(data => { setGroups(data); done(); });
+    const u2 = pricingService.onOilsCatalogUpdate(data => { setOils(data); done(); });
+    const u3 = pricingService.onPartTypesCatalogUpdate(data => { setPartTypes(data); done(); });
     return () => { u1(); u2(); u3(); };
   }, []);
 
@@ -107,7 +108,7 @@ function PricingListEditor() {
       name, vehicles, oilCapacityLiters, parts: [], services: [],
     };
     try {
-      const id = await inventoryService.savePricingGroup(newGroup);
+      const id = await pricingService.savePricingGroup(newGroup);
       toast({ title: "Grupo creado ✓" });
       // Open the new group detail immediately
       setOpenGroup({ ...newGroup as PricingGroup, id });
@@ -116,22 +117,24 @@ function PricingListEditor() {
     }
   }, [toast, canCreate, denied]);
 
-  const handleSaveGroup = useCallback(async (updated: PricingGroup) => {
-    if (!canEdit) { denied(); return; }
+  const handleSaveGroup = useCallback(async (updated: PricingGroup): Promise<boolean> => {
+    if (!canEdit) { denied(); return false; }
     try {
-      await inventoryService.savePricingGroup(updated, updated.id);
+      await pricingService.savePricingGroup(updated, updated.id);
       setOpenGroup(updated);
       toast({ title: "Guardado ✓" });
+      return true;
     } catch (e) {
+      console.error("[listadeprecios] guardar grupo", e);
       toast({ title: "Error al guardar", variant: "destructive" });
-      throw e;
+      return false;
     }
   }, [toast, canEdit, denied]);
 
   const handleDeleteGroup = useCallback(async (id: string) => {
     if (!canDelete) { denied(); return; }
     try {
-      await inventoryService.deletePricingGroup(id);
+      await pricingService.deletePricingGroup(id);
       toast({ title: "Grupo eliminado" });
     } catch {
       toast({ title: "Error al eliminar", variant: "destructive" });
@@ -139,15 +142,24 @@ function PricingListEditor() {
   }, [toast, canDelete, denied]);
 
   // ── Oils ──────────────────────────────────────────────────
-  const handleSaveOils = useCallback(async (updated: OilType[]) => {
-    if (!canEdit) { denied(); return; }
-    try {
-      await inventoryService.saveOilsCatalog(updated);
-      toast({ title: "Aceites guardados ✓" });
-    } catch {
-      toast({ title: "Error al guardar aceites", variant: "destructive" });
+  const handleSaveOils = useCallback(async (changes: OilChanges): Promise<boolean> => {
+    if (!canEdit) { denied(); return false; }
+    if (changes.removedIds.length > 0 && !canDelete) { denied(); return false; }
+    const blocked = changes.removedIds.find(id => oilUsage(groups, id).length > 0);
+    if (blocked) {
+      toast({ title: "Ese aceite está en uso", description: `Lo usan: ${oilUsage(groups, blocked).join(", ")}.`, variant: "destructive" });
+      return false;
     }
-  }, [toast, canEdit, denied]);
+    try {
+      await pricingService.saveOilChanges(changes);
+      toast({ title: "Aceites guardados ✓" });
+      return true;
+    } catch (e) {
+      console.error("[listadeprecios] guardar aceites", e);
+      toast({ title: "Error al guardar aceites", description: e instanceof PricingRuleError ? e.message : undefined, variant: "destructive" });
+      return false;
+    }
+  }, [toast, canEdit, canDelete, denied, groups]);
 
   // ── Part types ────────────────────────────────────────────
   const handleSavePartType = useCallback(async (
@@ -156,16 +168,27 @@ function PricingListEditor() {
   ) => {
     if (!canEdit) { denied(); return; }
     try {
-      await inventoryService.savePartType(entry, id);
+      await pricingService.savePartType(entry, id);
     } catch {
       toast({ title: "Error al guardar insumo", variant: "destructive" });
+    }
+  }, [toast, canEdit, denied]);
+
+  const handleSeedPartTypes = useCallback(async () => {
+    if (!canEdit) { denied(); return; }
+    try {
+      const added = await pricingService.seedDefaultPartTypes();
+      toast({ title: added > 0 ? `${added} tipos agregados ✓` : "Ya estaban todos los tipos" });
+    } catch (e) {
+      console.error("[listadeprecios] cargar tipos", e);
+      toast({ title: "Error al cargar los tipos", variant: "destructive" });
     }
   }, [toast, canEdit, denied]);
 
   const handleDeletePartType = useCallback(async (id: string) => {
     if (!canDelete) { denied(); return; }
     try {
-      await inventoryService.deletePartType(id);
+      await pricingService.deletePartType(id);
     } catch {
       toast({ title: "Error al eliminar tipo", variant: "destructive" });
     }
@@ -179,13 +202,13 @@ function PricingListEditor() {
     );
   }
 
-  // ── Group detail view ─────────────────────────────────────
-  if (openGroup) {
-    // Merge with latest data from Firestore (in case it was updated)
-    const latestGroup = groups.find(g => g.id === openGroup.id) ?? openGroup;
-    return (
-      <div className="space-y-0">
+  // La lista se queda montada (oculta) mientras se edita un grupo: así el borrador de aceites no se pierde (CAT-31).
+  const latestGroup = openGroup ? (groups.find(g => g.id === openGroup.id) ?? openGroup) : null;
+  return (
+    <>
+      {openGroup && latestGroup && (
         <GroupDetail
+          key={openGroup.id}
           group={latestGroup}
           oils={oils}
           partTypes={partTypes}
@@ -193,55 +216,51 @@ function PricingListEditor() {
           onBack={() => setOpenGroup(null)}
           canEdit={canEdit}
         />
-      </div>
-    );
-  }
-
-  // ── Main list view ────────────────────────────────────────
-  return (
-    <div className="space-y-6">
-      <ListaDePreciosHeader groupCount={groups.length} />
-
-      {/* Tabs */}
-      <div className="flex gap-1 bg-zinc-100 rounded-xl p-1 w-fit">
-        {(["vehiculos", "global"] as TabId[]).map(t => (
-          <button
-            key={t}
-            onClick={() => setActiveTab(t)}
-            className={`px-5 py-2 rounded-lg text-sm font-semibold transition-all ${
-              activeTab === t ? "bg-red-700 text-white shadow-sm" : "text-zinc-600 hover:text-zinc-900"
-            }`}
-          >
-            {t === "vehiculos" ? "Vehículos" : "Precios Globales"}
-          </button>
-        ))}
-      </div>
-
-      {/* Tab content */}
-      {activeTab === "vehiculos" && (
-        <VehiclesListTab
-          groups={groups}
-          oils={oils}
-          onOpen={setOpenGroup}
-          onCreate={handleCreateGroup}
-          onDelete={handleDeleteGroup}
-          canCreate={canCreate}
-          canDelete={canDelete}
-        />
       )}
+      <div className="space-y-6" hidden={Boolean(openGroup)}>
+        <ListaDePreciosHeader groupCount={groups.length} />
 
-      {activeTab === "global" && (
-        <GlobalPricesTab
-          oils={oils}
-          partTypes={partTypes}
-          onSaveOils={handleSaveOils}
-          onSavePartType={handleSavePartType}
-          onDeletePartType={handleDeletePartType}
-          canEdit={canEdit}
-          canDelete={canDelete}
-        />
-      )}
-    </div>
+        <div className="flex gap-1 bg-zinc-100 rounded-xl p-1 w-fit">
+          {(["vehiculos", "global"] as TabId[]).map(t => (
+            <button
+              key={t}
+              onClick={() => setActiveTab(t)}
+              className={`px-5 py-2 rounded-lg text-sm font-semibold transition-all ${
+                activeTab === t ? "bg-red-700 text-white shadow-sm" : "text-zinc-600 hover:text-zinc-900"
+              }`}
+            >
+              {t === "vehiculos" ? "Vehículos" : "Precios Globales"}
+            </button>
+          ))}
+        </div>
+
+        <div hidden={activeTab !== "vehiculos"}>
+          <VehiclesListTab
+            groups={groups}
+            oils={oils}
+            onOpen={setOpenGroup}
+            onCreate={handleCreateGroup}
+            onDelete={handleDeleteGroup}
+            canCreate={canCreate}
+            canDelete={canDelete}
+          />
+        </div>
+
+        <div hidden={activeTab !== "global"}>
+          <GlobalPricesTab
+            groups={groups}
+            oils={oils}
+            partTypes={partTypes}
+            onSaveOils={handleSaveOils}
+            onSavePartType={handleSavePartType}
+            onSeedPartTypes={handleSeedPartTypes}
+            onDeletePartType={handleDeletePartType}
+            canEdit={canEdit}
+            canDelete={canDelete}
+          />
+        </div>
+      </div>
+    </>
   );
 }
 

@@ -61,7 +61,7 @@ export function TabReceptionDelivery({
                 step="1"
                 {...field}
                 disabled={isReadOnly}
-                className="w-full [&_input]:cursor-pointer [&_input]:border-0 [&_input]:px-0 [&_input]:accent-primary"
+                containerClassName="w-full [&_input]:cursor-pointer [&_input]:border-0 [&_input]:px-0 [&_input]:accent-primary"
               />
               <div className="flex justify-between text-xs text-subtle-foreground" aria-hidden>
                 <span>Vacío</span>

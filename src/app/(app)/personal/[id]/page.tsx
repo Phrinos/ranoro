@@ -22,6 +22,7 @@ import {
 import { formatCurrency } from "@/lib/utils";
 import { format, isValid } from "date-fns";
 import { es } from "date-fns/locale";
+import { round2 } from '@/lib/money';
 
 function StaffProfilePage() {
   const params = useParams();
@@ -104,7 +105,7 @@ function StaffProfilePage() {
     { icon: Mail, label: "Email", value: member.email },
     { icon: Calendar, label: "Fecha de Contratación", value: hireDate && isValid(hireDate) ? format(hireDate, "dd 'de' MMMM, yyyy", { locale: es }) : null },
     { icon: DollarSign, label: "Salario Mensual", value: hr?.monthlySalary ? formatCurrency(hr.monthlySalary) : "—" },
-    { icon: Percent, label: "Comisión", value: hr?.commissionRate != null ? `${hr.commissionRate}%` : "—" },
+    { icon: Percent, label: "Comisión", value: hr?.commissionRate != null ? `${round2(hr.commissionRate)}%` : "—" },
   ];
 
   return (

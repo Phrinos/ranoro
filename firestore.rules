@@ -381,6 +381,8 @@ service cloud.firestore {
     // Flotilla retirada (acta 007): drivers, rentalPayments, dailyRentalCharges, manualDebts, ownerWithdrawals,
     // vehicleExpenses y fleetMonthlyBalances. Solo de servidor: cfdiInvoices y rateLimits (acta 014),
     // quoteRequestQuota (acta 011). Sus datos se conservan y solo los lee el Admin SDK.
+    // cashDrawerState y monthlyBalances (Corte 18, FIN-24): sus lectores y escritores del cliente se borraron; los
+    // datos se conservan y quedan cerrados por deny-by-default.
 
     // ─── Caja y finanzas (solo staff) ─────────────────────────────────
     // Los movimientos son de solo alta: una reversa es un contra-asiento nuevo (D25). Quien escribe es quien firma,
@@ -394,17 +396,6 @@ service cloud.firestore {
         && request.resource.data.amount >= 0
         && request.resource.data.amount < 10000000;
       allow update, delete: if isSuperAdmin();
-    }
-
-    // Sin escritor en la app hoy (cash.service sin llamadores): solo lectura para el staff.
-    match /cashDrawerState/{id} {
-      allow read: if isStaff();
-      allow write: if isSuperAdmin();
-    }
-
-    match /monthlyBalances/{id} {
-      allow read: if isStaff();
-      allow write: if isSuperAdmin();
     }
 
     // Corte del día (FIN-16): lo cierra quien firma; reabrir es del Superadministrador y volver a cerrar un corte

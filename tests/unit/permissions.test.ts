@@ -24,6 +24,13 @@ describe('normalizePermissions', () => {
   });
 });
 
+describe('ids viejos de appRoles que ya no existen', () => {
+  it('se descartan sin dar nada, y los que sí mapean siguen dando su permiso', () => {
+    expect(normalizePermissions(['dashboard:view', 'reports:view', 'reports:export', 'reports:view_payroll', 'admin:view_audit', 'audits:view']).size).toBe(0);
+    expect([...normalizePermissions(['services:view_history', 'workshop:manage'])].sort()).toEqual(['admin:settings', 'services:view']);
+  });
+});
+
 describe('sanitizeCsvCell', () => {
   it('neutraliza inyección de fórmulas CSV y escapa comillas dobles', () => {
     expect(sanitizeCsvCell('=CMD("calc")')).toBe('"\'=CMD(""calc"")"');
@@ -89,6 +96,23 @@ describe('ids de permiso usados en src/', () => {
       }
     }
     expect(unknown).toEqual([]);
+  });
+
+  it('cada id de ALL_PERMISSIONS se evalúa en algún archivo de src fuera del catálogo y de usePermissions (sin ids huérfanos)', () => {
+    const stripComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+    const used = new Set<string>();
+    for (const file of sourceFiles('src')) {
+      if (DEFINITION_FILES.has(file.split(sep).join('/'))) continue;
+      for (const match of stripComments(readFileSync(file, 'utf8')).matchAll(PERMISSION_LITERAL)) used.add(match[1]);
+    }
+    const orphans = ALL_PERMISSIONS.map((p) => p.id).filter((id) => !used.has(id));
+    expect(orphans).toEqual([]);
+  });
+
+  it('el detector de ids huérfanos ve un id que solo aparece en un comentario', () => {
+    const stripComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+    expect(stripComments("// 'agenda:view'\nconst a = 1; /* 'pos:view_sales' */")).not.toMatch(PERMISSION_LITERAL);
+    expect(stripComments("has('agenda:view') // nota")).toMatch(PERMISSION_LITERAL);
   });
 
   it('vehículos se gatea con vehicles:* (detalle, lista y menú)', () => {

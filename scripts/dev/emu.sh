@@ -49,6 +49,10 @@ case "${1:-}" in
     config=()
     [ -f firebase.carril.json ] && config=(--config firebase.carril.json)
     echo "emuladores: auth $FIREBASE_AUTH_EMULATOR_HOST · firestore $FIRESTORE_EMULATOR_HOST · storage $FIREBASE_STORAGE_EMULATOR_HOST · proyecto $NEXT_PUBLIC_EMU_PROJECT_ID${config[*]:+ · ${config[*]}}"
+    # El emulador de Storage guarda los blobs en ${os.tmpdir()}/firebase/storage y borra esa carpeta al apagarse: con un
+    # TMPDIR común, apagar el de un carril dejaba sin blobs al de otro (ENOENT en storage-rules.test.ts, acta 015 H5).
+    export TMPDIR="${TMPDIR:-/tmp}/ranoro-emu-$NEXT_PUBLIC_EMU_PROJECT_ID"
+    mkdir -p "$TMPDIR"
     exec firebase emulators:start --only auth,firestore,storage --project "$NEXT_PUBLIC_EMU_PROJECT_ID" ${config[@]+"${config[@]}"}
     ;;
   seed)

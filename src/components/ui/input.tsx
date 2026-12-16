@@ -2,6 +2,8 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 type InputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, "size"> & {
+  /** Clases del <div> que envuelve al control (ancho, márgenes, posición en el grid); `className` va al <input>. */
+  containerClassName?: string;
   error?: string | boolean;
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
@@ -12,6 +14,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
   (
     {
       className,
+      containerClassName,
       type = "text",
       error,
       leftIcon,
@@ -36,7 +39,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
         : "h-10 text-sm px-3";
 
     return (
-      <div className={cn("relative", className)}>
+      <div className={cn("relative", containerClassName)}>
         {leftIcon && (
           <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2">
             {leftIcon}
@@ -65,7 +68,8 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             // Icon paddings go AFTER sizeClasses so they can override px
             sizeClasses,
             leftIcon && "pl-[34px]",
-            rightIcon && "pr-[34px]"
+            rightIcon && "pr-[34px]",
+            className
           )}
         />
 

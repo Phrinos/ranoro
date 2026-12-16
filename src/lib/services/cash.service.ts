@@ -1,9 +1,8 @@
 // src/lib/services/cash.service.ts
 // Libro de caja (cashDrawerTransactions). D25: un movimiento nunca se borra ni se edita; se corrige con un
 // contra-asiento (`postReversal`): otro movimiento con el sentido contrario y `reversalOf` apuntando al original.
-import { collection, doc, getDoc, runTransaction, serverTimestamp, setDoc, type DocumentReference } from 'firebase/firestore';
+import { collection, doc, runTransaction, serverTimestamp, setDoc, type DocumentReference } from 'firebase/firestore';
 import { db } from '../firebaseClient';
-import type { InitialCashBalance, MonthlyBalances } from "@/types";
 import { cleanObjectForFirestore } from '../forms';
 import type { CashOrigin, CashTxLike } from '../finance-metrics';
 import { buildReversalData, CashError, reversalDocId, type CashActor, type ReversalContext } from '../finance-reversal';
@@ -86,39 +85,8 @@ const postReversal = async (originalId: string, ctx: ReversalContext): Promise<s
   return revRef.id;
 };
 
-// ── Saldo inicial y balances ─────────────────────────────────────────────────
-const getInitialBalance = async (): Promise<InitialCashBalance | null> => {
-  const docSnap = await getDoc(doc(db, 'cashDrawerState', 'initialBalance'));
-  return docSnap.exists() ? docSnap.data() as InitialCashBalance : null;
-};
-
-const setInitialBalance = async (balance: number, userId: string, userName: string): Promise<void> => {
-  await setDoc(doc(db, 'cashDrawerState', 'initialBalance'), {
-    balance,
-    date: new Date().toISOString(),
-    setByUserId: userId,
-    setByUserName: userName,
-  }, { merge: true });
-};
-
-const getMonthlyBalances = async (monthId: string): Promise<MonthlyBalances | null> => {
-  const docSnap = await getDoc(doc(db, 'monthlyBalances', monthId));
-  return docSnap.exists() ? { id: docSnap.id, ...docSnap.data() } as MonthlyBalances : null;
-};
-
-const setMonthlyBalances = async (monthId: string, balances: Omit<MonthlyBalances, 'id' | 'lastUpdated'>): Promise<void> => {
-  await setDoc(doc(db, 'monthlyBalances', monthId), cleanObjectForFirestore({
-    ...balances,
-    lastUpdated: new Date().toISOString(),
-  }), { merge: true });
-};
-
 export const cashService = {
   addManualTransaction,
   postReversal,
   reversalRef,
-  getInitialBalance,
-  setInitialBalance,
-  getMonthlyBalances,
-  setMonthlyBalances,
 };

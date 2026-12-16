@@ -91,7 +91,7 @@ export function CategoryDialog({ open, onOpenChange, category, usedCount = 0, on
                   <FormLabel>Nombre *</FormLabel>
                   <FormControl>
                     <Input
-                      className="bg-white border-slate-200 h-10"
+                      containerClassName="bg-white border-slate-200 h-10"
                       placeholder={type === "service" ? "Ej: Diagnóstico, Afinación…" : "Ej: Aceites, Filtros…"} {...field} />
                   </FormControl>
                   <FormMessage />

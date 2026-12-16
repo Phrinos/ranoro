@@ -18,20 +18,15 @@ for (const group of PERMISSION_GROUPS) {
   }
 }
 
+// Solo ids viejos de `appRoles` que SÍ dan algo hoy. Un id guardado que ya no existe (dashboard:view, reports:*,
+// admin:view_audit, audits:view…) se descarta solo: no hace falta una entrada vacía.
 const LEGACY_ID_MAP: Record<string, readonly string[]> = {
   ...RETIRED_FLEET_PERMISSIONS,
-  // Sin pantalla que los evalúe (SHARED-02): se quitaron del catálogo y no dan nada.
-  'dashboard:view': [],
-  'admin:view_audit': [],
-  'reports:view': [],
-  'reports:export': [],
-  'reports:view_payroll': [],
   'services:view_history': ['services:view'],
   'inventory:manage': ['inventory:view', 'inventory:create', 'inventory:edit', 'inventory:delete'],
   'inventory:view_public_info': ['inventory:view'],
   'finances:view_report': ['finances:view'],
   'personnel:manage': ['admin:manage_users_roles'],
-  'audits:view': [],
   'ticket_config:manage': ['admin:settings'],
   'workshop:manage': ['admin:settings'],
 };

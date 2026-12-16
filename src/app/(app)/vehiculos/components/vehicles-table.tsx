@@ -272,7 +272,7 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
               placeholder="Buscar por placa, propietario, teléfono o modelo…"
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
-              className="h-10 pl-10 pr-9 bg-white shadow-xs border-slate-200 rounded-xl focus-visible:ring-primary/20"
+              containerClassName="h-10 pl-10 pr-9 bg-white shadow-xs border-slate-200 rounded-xl focus-visible:ring-primary/20"
             />
             {searchTerm && (
               <button type="button" aria-label="Limpiar búsqueda" onClick={() => setSearchTerm('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 transition-colors">

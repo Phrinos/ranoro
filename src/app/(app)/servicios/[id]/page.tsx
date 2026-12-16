@@ -1057,14 +1057,12 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
         lockItems={isClosed || technicianMode}
         showProfit={abilities.viewProfits}
         isReadOnly={isReadOnly}
-        currentUser={currentUser}
         activeTab={activeTab}
         onTabChange={setActiveTab}
         isChecklistWizardOpen={isChecklistWizardOpen}
         setIsChecklistWizardOpen={setIsChecklistWizardOpen}
         autosaveStatus={autosave.status}
         lastSavedAt={autosave.lastSavedAt}
-        hasUnsavedChanges={autosave.hasUnsavedChanges}
         isSaving={savesInFlight > 0}
         bodyworkMeta={bodyworkMeta}
         canManagePromise={canManagePromise && isEditMode}

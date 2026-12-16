@@ -71,7 +71,7 @@ export function StockAdjustDialog({ open, onOpenChange, item, onConfirm }: Props
                 <FormLabel>Conteo físico *</FormLabel>
                 <FormControl>
                   <Input
-                    type="number" step="any" min="0" className="h-10"
+                    type="number" step="any" min="0" containerClassName="h-10"
                     name={field.name} ref={field.ref} onBlur={field.onBlur} onChange={field.onChange}
                     value={String(field.value ?? "")}
                   />

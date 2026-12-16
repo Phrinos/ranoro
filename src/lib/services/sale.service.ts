@@ -21,7 +21,7 @@ import { db } from '../firebaseClient';
 import type { SaleReceipt } from '@/types';
 import { cleanObjectForFirestore } from '../forms';
 import { logAudit } from './admin.service';
-import { hasActiveInvoice } from './service.service';
+import { hasActiveInvoice, isBeingInvoiced } from './service.service';
 import { classifyCashTx, commissionRate, paymentsCommission, type CashOrigin } from '../finance-metrics';
 import { buildReversalData, reversalDocId, type CashActor } from '../finance-reversal';
 import { formatMXN, round2, toNumber } from '../money';
@@ -54,15 +54,6 @@ export const creditFeeCashId = (saleId: string, index: number) => `${saleId}__ab
 
 /** Llave de un intento de abono: el diálogo la genera una vez y la reusa en cada reintento (no hay lectura). */
 const newPaymentRequestId = (): string => doc(collection(db, 'cashDrawerTransactions')).id;
-
-// El portal pone `invoicingLockAt` (hora del servidor) mientras Facturapi timbra; con margen sobre su TTL de 90 s por si
-// el reloj de la caja va adelantado.
-const INVOICING_LOCK_MS = 5 * 60_000;
-const isBeingInvoiced = (data: Loose, now: Date): boolean => {
-  const lock = data.invoicingLockAt as { toMillis?: () => number } | null | undefined;
-  const ms = typeof lock?.toMillis === 'function' ? lock.toMillis() : 0;
-  return ms > 0 && now.getTime() - ms < INVOICING_LOCK_MS;
-};
 
 function requireActor(actor: CashActor | null | undefined): CashActor {
   if (!actor?.id) throw new PosError('NO_ACTOR', 'No hay sesión activa.');

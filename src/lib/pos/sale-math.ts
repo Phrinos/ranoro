@@ -3,7 +3,7 @@
 // cliente (D19). Sin Firestore, para probarlas y reusarlas en el servicio, el formulario y el ticket.
 import { PAYMENT_METHODS, type PaymentMethod } from '@/types';
 import { parseAnyDate } from '../date-mx';
-import { isCountedSale, isOfferedPaymentMethod, saleMetrics, type CostLookup } from '../finance-metrics';
+import { isCountedSale, saleMetrics, type CostLookup } from '../finance-metrics';
 import { round2, splitIva, toNumber } from '../money';
 import { PosError } from './errors';
 
@@ -21,9 +21,6 @@ export const isWalkInCustomer = (name: unknown): boolean => {
   const n = normalizeText(name);
   return n === '' || n === normalizeText(WALK_IN_CUSTOMER);
 };
-
-/** D25: sin plazos de 9 a 24 MSI. */
-export const POS_PAYMENT_METHODS: readonly PaymentMethod[] = PAYMENT_METHODS.filter(isOfferedPaymentMethod);
 
 /** Cómo se abona a un crédito: lo que entra a caja el día del abono. */
 export const CREDIT_PAYMENT_METHODS = ['Efectivo', 'Tarjeta', 'Transferencia'] as const;
@@ -64,7 +61,7 @@ export interface SettledPayments {
   creditAmount: number;
 }
 
-const OFFERED = new Set<string>(POS_PAYMENT_METHODS);
+const OFFERED = new Set<string>(PAYMENT_METHODS);
 
 /**
  * Valida y asienta los pagos de una venta. Faltante → PAYMENT_MISMATCH. Un excedente solo se acepta si cabe en el

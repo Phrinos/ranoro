@@ -75,7 +75,7 @@ export function BillingForm({ onSubmit, initialValues, serverErrors, submitting 
             <FormItem>
               <FormLabel>RFC</FormLabel>
               <FormControl>
-                <Input {...field} className="uppercase" maxLength={13} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="XAXX010101000" />
+                <Input {...field} containerClassName="uppercase" maxLength={13} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="XAXX010101000" />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -89,7 +89,7 @@ export function BillingForm({ onSubmit, initialValues, serverErrors, submitting 
             <FormItem>
               <FormLabel>Nombre o razón social</FormLabel>
               <FormControl>
-                <Input {...field} className="uppercase" maxLength={254} autoComplete="organization" autoCapitalize="characters" />
+                <Input {...field} containerClassName="uppercase" maxLength={254} autoComplete="organization" autoCapitalize="characters" />
               </FormControl>
               <FormDescription>
                 Tal como aparece en tu Constancia de Situación Fiscal, sin el régimen societario (por ejemplo, sin &quot;S.A. de C.V.&quot;).

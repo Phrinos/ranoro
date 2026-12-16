@@ -43,13 +43,10 @@ function probe(overrides: Partial<AccessProbe> = {}): AccessProbe & { refreshTok
 }
 
 describe('session-guard: solo un dato definitivo expulsa (AUTH-01, AUTH-24)', () => {
-  it('cierre diario: solo vence la sesión de un día anterior que no se inició hoy', () => {
-    expect(isStaleSession(null, '2026-12-15', '2026-12-14')).toBe(false);
-    expect(isStaleSession('2026-12-15', '2026-12-15', '2026-12-14')).toBe(false);
-    expect(isStaleSession('2026-12-14', '2026-12-15', '2026-12-14')).toBe(true);
-    expect(isStaleSession('2026-12-14', '2026-12-15', null)).toBe(true);
-    // Entró directo por /login hoy con un día viejo guardado: no se le saca justo después de entrar.
-    expect(isStaleSession('2026-12-14', '2026-12-15', '2026-12-15')).toBe(false);
+  it('cierre diario: vence la sesión cuyo día guardado en este equipo es anterior', () => {
+    expect(isStaleSession(null, '2026-12-15')).toBe(false);
+    expect(isStaleSession('2026-12-15', '2026-12-15')).toBe(false);
+    expect(isStaleSession('2026-12-14', '2026-12-15')).toBe(true);
   });
 
   it('una lectura de caché nunca expulsa, ni vacía ni archivada', () => {
@@ -198,7 +195,7 @@ describe('menú: catálogo, ítem activo e inicio por rol (SHARED-20, SHARED-05)
   });
 
   it('lo mecánico sale solo con el flag (D13) y Facturación avisa la pausa (D16)', () => {
-    const ids = (flags: NavFlags) => visibleNavSections(ALL, flags).flatMap((s) => s.items.map((i) => i.id));
+    const ids = (flags: NavFlags) => visibleNavSections(ALL, flags, 'Superadministrador').flatMap((s) => s.items.map((i) => i.id));
     expect(ids(OFF)).not.toContain('precios');
     expect(ids({ ...OFF, mecanica: true })).toContain('precios');
     const facturacion = items.find((i) => i.id === 'facturacion')!;
@@ -208,17 +205,28 @@ describe('menú: catálogo, ítem activo e inicio por rol (SHARED-20, SHARED-05)
 
   it('el Técnico ve solo el taller, sin tablero ni dinero, y su inicio es Órdenes', () => {
     const perms = permissionsFor({ role: 'Tecnico' }, [{ id: 't', name: 'Tecnico', permissions: TECNICO_PROD } as AppRole]);
-    const sections = visibleNavSections(perms, OFF);
+    const sections = visibleNavSections(perms, OFF, 'Tecnico');
     expect(sections.map((s) => s.id)).toEqual(['taller']);
-    expect(sections[0].items.map((i) => i.id)).toEqual(['ordenes', 'cotizaciones', 'historial', 'solicitudes', 'agenda']);
-    expect(homeHref(perms, OFF)).toBe('/servicios?tab=activos');
+    expect(sections[0].items.map((i) => i.id)).toEqual(['ordenes', 'cotizaciones', 'historial', 'agenda']);
+    expect(homeHref(perms, OFF, 'Tecnico')).toBe('/servicios?tab=activos');
+  });
+
+  it('«Solicitudes» solo la ve el staff: el Técnico tiene services:view y no la ve (Corte 11)', () => {
+    const ids = (role: string) => visibleNavSections(new Set(['services:view']), OFF, role).flatMap((sec) => sec.items.map((i) => i.id));
+    expect(ids('Superadministrador')).toContain('solicitudes');
+    expect(ids('Asesor')).toContain('solicitudes');
+    expect(ids('Técnico')).not.toContain('solicitudes');
+    expect(ids('Tecnico')).not.toContain('solicitudes');
+    expect(visibleNavSections(new Set(['services:view']), OFF, undefined).flatMap((sec) => sec.items.map((i) => i.id))).not.toContain('solicitudes');
+    const gate = read('src/app/(app)/solicitudes/page.tsx');
+    expect(gate).toMatch(/quoteInboxAbilities\(permissions, currentUser\?\.role\);\s*if \(!abilities\.view\) return <QuoteStaffOnly \/>/);
   });
 
   it('inicio: tablero con finances:view; si no, el primero de su menú; sin módulos, null', () => {
-    expect(homeHref(ALL, OFF)).toBe('/dashboard');
-    expect(homeHref(new Set(['pos:create_sale', 'inventory:view']), OFF)).toBe('/punto-de-venta/nueva-venta');
-    expect(homeHref(new Set(['admin:settings']), OFF)).toBe('/opciones');
-    expect(homeHref(new Set(), OFF)).toBeNull();
+    expect(homeHref(ALL, OFF, 'Superadministrador')).toBe('/dashboard');
+    expect(homeHref(new Set(['pos:create_sale', 'inventory:view']), OFF, 'Asesor')).toBe('/punto-de-venta/nueva-venta');
+    expect(homeHref(new Set(['admin:settings']), OFF, 'Superadministrador')).toBe('/opciones');
+    expect(homeHref(new Set(), OFF, 'Asesor')).toBeNull();
   });
 
   it('cada ítem del menú y su página piden los mismos permisos', () => {

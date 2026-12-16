@@ -80,16 +80,6 @@ const onCollection = (collectionName: 'users' | 'inventoryItems' | 'fixedMonthly
     },
   );
 
-/** Costo actual por artículo de inventario (costPrice, o unitPrice en documentos viejos). */
-export function inventoryCostsFrom(docs: readonly DocWithId[]): Map<string, number> {
-  const map = new Map<string, number>();
-  for (const d of docs) {
-    const cost = Number(d.costPrice ?? d.unitPrice ?? 0);
-    map.set(d.id, Number.isFinite(cost) ? cost : 0);
-  }
-  return map;
-}
-
 // ── Cortes del día ───────────────────────────────────────────────────────────
 export interface ChannelSnapshot {
   income: number;

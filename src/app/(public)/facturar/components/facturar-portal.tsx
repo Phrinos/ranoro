@@ -300,7 +300,7 @@ export function FacturarPortal({ initialLink, initialFolio, initialTotal }: Fact
                 <FormItem>
                   <FormLabel>Folio</FormLabel>
                   <FormControl>
-                    <Input {...field} maxLength={60} autoComplete="off" autoCapitalize="characters" className="uppercase" />
+                    <Input {...field} maxLength={60} autoComplete="off" autoCapitalize="characters" containerClassName="uppercase" />
                   </FormControl>
                   <FormMessage />
                 </FormItem>

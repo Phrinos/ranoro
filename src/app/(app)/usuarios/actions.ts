@@ -2,6 +2,7 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
+import { FieldValue } from "firebase-admin/firestore";
 import { getAdminAuth, getAdminDb } from "@/lib/firebaseAdmin";
 import { FIXED_ROLES, type FixedRole } from "@/lib/roles";
 import { requireActionAuth } from "@/lib/server-auth";
@@ -20,18 +21,54 @@ export type SyncUserResult = { ok: true; uid: string } | { ok: false; error: str
 
 const errorCode = (err: unknown): string | undefined => (err as { code?: string } | null)?.code;
 
+type StandingPatch = { role: string } | { isArchived: boolean };
+type PreviousStanding = { role: string | null } | { isArchived: boolean };
+type GuardedWrite = { blocked: string } | { blocked: null; previous: PreviousStanding };
+
 /**
  * La misma guarda que la pantalla (AUTH-22), con lo que dice el servidor: nadie se archiva ni se quita el rol de
  * Superadministrador a sí mismo y siempre queda un Superadministrador activo. Lee rol y archivado de todos los usuarios
- * (son pocos). No cierra la carrera de dos Superadministradores que se quitan el rol a la vez: el rol lo escribe el
- * cliente y las reglas no pueden contar.
+ * (son pocos), y la comprobación y la escritura de `role` o `isArchived` van en UNA transacción del Admin SDK: dos
+ * Superadministradores que se quitan el rol o se archivan a la vez se serializan (la transacción se repite con los datos
+ * nuevos) y el segundo ya no pasa. El efecto en Auth NO va dentro: un callback que se repite ya lo habría aplicado aunque
+ * el reintento termine bloqueado (los dos quedaban deshabilitados en Auth). Lo aplica quien llama, solo tras el commit,
+ * y con `previous` deshace la escritura si Auth falla. El cliente ya no escribe `role` ni `isArchived`.
  */
-async function guardOnServer(actorId: string, targetId: string, change: StandingChange): Promise<string | null> {
-  const snap = await getAdminDb().collection("users").select("role", "isArchived").get();
-  const users = snap.docs.map((d) => ({ id: d.id, role: d.get("role"), isArchived: d.get("isArchived") === true }));
-  const target = users.find((u) => u.id === targetId) ?? { id: targetId };
-  return guardUserChange({ actorId, target, users, change });
+async function guardedUserWrite(
+  actorId: string,
+  targetId: string,
+  change: StandingChange | null,
+  patch: StandingPatch,
+): Promise<GuardedWrite> {
+  const db = getAdminDb();
+  const ref = db.collection("users").doc(targetId);
+  return db.runTransaction(async (tx): Promise<GuardedWrite> => {
+    const snap = await tx.get(db.collection("users").select("role", "isArchived"));
+    const users: { id: string; role?: unknown; isArchived: boolean }[] = snap.docs.map((d) => ({
+      id: d.id,
+      role: d.get("role"),
+      isArchived: d.get("isArchived") === true,
+    }));
+    const target = users.find((u) => u.id === targetId) ?? { id: targetId, isArchived: false };
+    if (change) {
+      const blocked = guardUserChange({ actorId, target, users, change });
+      if (blocked) return { blocked };
+    }
+    const previous: PreviousStanding =
+      "role" in patch ? { role: typeof target.role === "string" ? target.role : null } : { isArchived: target.isArchived === true };
+    tx.set(ref, patch, { merge: true });
+    return { blocked: null, previous };
+  });
 }
+
+const restoreStanding = (targetId: string, previous: PreviousStanding) =>
+  getAdminDb()
+    .collection("users")
+    .doc(targetId)
+    .set("role" in previous ? { role: previous.role ?? FieldValue.delete() } : previous, { merge: true });
+
+const LEGACY_WITHOUT_AUTH =
+  "Este registro es heredado y no tiene cuenta de acceso. Pídele al administrador de sistemas que lo migre antes de editarlo.";
 
 /**
  * Crea o actualiza la cuenta de Firebase Auth y devuelve su UID. El acceso es con Google: al crear la contraseña es
@@ -54,22 +91,30 @@ export async function syncFirebaseAuthUser(params: SyncUserParams): Promise<Sync
   const duplicated: SyncUserResult = { ok: false, error: "Ya hay un usuario con ese correo." };
 
   if (id) {
-    const blocked = await guardOnServer(actor.uid, id, { kind: "role", role });
-    if (blocked) return { ok: false, error: blocked };
+    // Lo que Auth rechazaría se revisa antes de escribir el rol; lo que cambie entre medias lo deshace `previous`.
+    try {
+      await auth.getUser(id);
+    } catch (err) {
+      if (errorCode(err) === "auth/user-not-found") return { ok: false, error: LEGACY_WITHOUT_AUTH };
+      throw err;
+    }
+    try {
+      if ((await auth.getUserByEmail(email)).uid !== id) return duplicated;
+    } catch (err) {
+      if (errorCode(err) !== "auth/user-not-found") throw err;
+    }
+    const written = await guardedUserWrite(actor.uid, id, { kind: "role", role }, { role });
+    if (written.blocked !== null) return { ok: false, error: written.blocked };
     try {
       await auth.updateUser(id, { email, displayName: name });
-      return { ok: true, uid: id };
     } catch (err) {
+      await restoreStanding(id, written.previous);
       const code = errorCode(err);
-      if (code === "auth/user-not-found") {
-        return {
-          ok: false,
-          error: "Este registro es heredado y no tiene cuenta de acceso. Pídele al administrador de sistemas que lo migre antes de editarlo.",
-        };
-      }
+      if (code === "auth/user-not-found") return { ok: false, error: LEGACY_WITHOUT_AUTH };
       if (code === "auth/email-already-exists") return duplicated;
       throw err;
     }
+    return { ok: true, uid: id };
   }
 
   try {
@@ -102,9 +147,10 @@ export async function syncFirebaseAuthUser(params: SyncUserParams): Promise<Sync
 export type ArchiveAuthResult = { success: true } | { success: false; error: string };
 
 /**
- * Sincroniza el estado de archivo con Firebase Auth: deshabilita la cuenta y revoca sus refresh tokens cuando
- * archived === true. Antes aplica la guarda de último Superadministrador y de autoarchivo; si no pasa, no toca Auth y
- * devuelve el motivo (la pantalla tampoco escribe el archivado en Firestore).
+ * Sincroniza el estado de archivo con Firebase Auth: escribe `isArchived` en `users/{id}` en la misma transacción que la
+ * guarda de último Superadministrador y de autoarchivo y, tras el commit, deshabilita la cuenta y revoca sus refresh
+ * tokens cuando archived === true. Si la guarda no pasa, no toca Auth ni Firestore y devuelve el motivo; si Auth falla,
+ * deshace la escritura.
  */
 export async function setUserArchivedAuthAction(params: {
   idToken: string;
@@ -112,24 +158,24 @@ export async function setUserArchivedAuthAction(params: {
   archived: boolean;
 }): Promise<ArchiveAuthResult> {
   const actor = await requireActionAuth(params.idToken, { minRole: "superadmin" });
-  if (params.archived) {
-    const blocked = await guardOnServer(actor.uid, params.userId, { kind: "archive" });
-    if (blocked) return { success: false, error: blocked };
-  }
   const auth = getAdminAuth();
 
+  const written = await guardedUserWrite(
+    actor.uid,
+    params.userId,
+    params.archived ? { kind: "archive" } : null,
+    { isArchived: params.archived },
+  );
+  if (written.blocked !== null) return { success: false, error: written.blocked };
   try {
     await auth.updateUser(params.userId, { disabled: params.archived });
-    if (params.archived) {
-      await auth.revokeRefreshTokens(params.userId);
-    }
+    if (params.archived) await auth.revokeRefreshTokens(params.userId);
   } catch (err: unknown) {
-    const code = (err as { code?: string })?.code;
-    // Cuentas legacy cuyo doc ID en Firestore no corresponde a un UID en Auth
-    if (code !== "auth/user-not-found") {
-      throw err;
+    // Cuentas legacy cuyo doc ID en Firestore no corresponde a un UID en Auth: basta con el doc.
+    if (errorCode(err) !== "auth/user-not-found") {
+      await restoreStanding(params.userId, written.previous);
+      return { success: false, error: "No se pudo actualizar la cuenta de acceso; no se guardó ningún cambio. Vuelve a intentarlo." };
     }
   }
-
   return { success: true };
 }

@@ -133,6 +133,20 @@ describe.skipIf(!emulatorTestsEnabled)('saveService contra el emulador', () => {
   const getPublic = async (publicId: string) => (await admin.collection('publicServices').doc(publicId).get()).data() ?? {};
   const publicCopies = async (id: string) => (await admin.collection('publicServices').where('serviceId', '==', id).get()).size;
 
+  it('un documento de users sin name no truena el guardado al buscar al asesor por nombre', async () => {
+    const nameless = `${RUN}-sin-nombre`;
+    await admin.collection('users').doc(nameless).set({ role: 'Asesor', email: 'sin-nombre@ranoro.test' });
+    try {
+      const id = `${RUN}-getuser`;
+      const editor = new Editor(null, draft(id));
+      await editor.save('explicit');
+      await svc.updateService(id, { serviceAdvisorId: '', serviceAdvisorName: 'Nadie Existe' } as never);
+      expect((await getMain(id)).serviceAdvisorName).toBe('Nadie Existe');
+    } finally {
+      await admin.collection('users').doc(nameless).delete();
+    }
+  });
+
   it('SRV-V01 + SRV-31: un borrador guardado varias veces tiene una sola copia pública y conserva publicId y createdAt', async () => {
     const id = `${RUN}-v01`;
     const editor = new Editor(null, draft(id));

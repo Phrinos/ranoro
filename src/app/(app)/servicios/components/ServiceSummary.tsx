@@ -8,17 +8,8 @@ import { Card } from "@/components/ui/card";
 import { formatCurrency } from "@/lib/utils";
 import type { Payment } from "@/types";
 import { serviceMetrics } from "@/lib/finance-metrics";
-import { round2, splitIva } from "@/lib/money";
+import { parseMoney, round2, splitIva } from "@/lib/money";
 import { depositPaid } from "@/lib/bodywork-flow";
-
-const toNumber = (v: unknown): number => {
-  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
-  if (typeof v === "string") {
-    const n = Number(v.replace(/[^\d.-]/g, ""));
-    return Number.isFinite(n) ? n : 0;
-  }
-  return 0;
-};
 
 /**
  * Total, costo y pagos de la orden. Los pagos son de solo lectura: el editor no los guarda (saveService nunca escribe
@@ -34,7 +25,7 @@ export function ServiceSummary({ showProfit = false, savedPayments }: { showProf
   const status = useWatch({ control, name: "status" }) as string | undefined;
 
   const totalAmount = useMemo(
-    () => (items ?? []).reduce((s, i) => s + toNumber(i?.sellingPrice), 0),
+    () => (items ?? []).reduce((s, i) => s + parseMoney(i?.sellingPrice), 0),
     [items]
   );
 
@@ -44,8 +35,8 @@ export function ServiceSummary({ showProfit = false, savedPayments }: { showProf
     [totalAmount, items, watchedPayments]
   );
 
-  const payments = (watchedPayments ?? []).filter((p) => toNumber(p?.amount) !== 0);
-  const totalPaid = payments.reduce((sum, p) => sum + toNumber(p.amount), 0);
+  const payments = (watchedPayments ?? []).filter((p) => parseMoney(p?.amount) !== 0);
+  const totalPaid = payments.reduce((sum, p) => sum + parseMoney(p.amount), 0);
 
   const { net, iva } = splitIva(totalAmount);
   // Antes de entregar, con anticipo: lo que falta cobrar (D30). Entregada o cancelada, el total a secas.
@@ -106,7 +97,7 @@ export function ServiceSummary({ showProfit = false, savedPayments }: { showProf
                   {p.method || p.paymentMethod || "Pago"}
                   {p.folio ? ` · ${p.folio}` : ""}
                 </span>
-                <span className="font-medium tabular-nums">{formatCurrency(toNumber(p.amount))}</span>
+                <span className="font-medium tabular-nums">{formatCurrency(parseMoney(p.amount))}</span>
               </li>
             ))}
             <li className="flex justify-between gap-2 border-t pt-1 font-semibold">

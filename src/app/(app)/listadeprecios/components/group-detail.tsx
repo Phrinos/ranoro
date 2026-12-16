@@ -1,7 +1,7 @@
 // src/app/(app)/listadeprecios/components/group-detail.tsx
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,28 +10,37 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   PlusCircle, Trash2, Car, Wrench, Package,
   ChevronDown, ChevronUp, Save, ArrowLeft, Fuel,
 } from "lucide-react";
 import { formatCurrency, cn } from "@/lib/utils";
 import type { PricingGroup, VehiclePart, ServiceTemplate, ServiceComponent, OilType, PartTypeCatalogEntry, VehicleMatch } from "@/types";
-import { calcServicePrice, generateGroupName } from "../lib/pricing-calc";
+import { generateGroupName, tryCalcServicePrice } from "../lib/pricing-calc";
 import { nanoid } from "nanoid";
 
 const CURRENT_YEAR = new Date().getFullYear();
 const UNITS = ["pieza", "par", "juego", "kit", "litro"];
+// Valor del <Select>, nunca se guarda como typeName: el nombre escrito vive en typeName y la bandera aparte.
+const CUSTOM_TYPE = "__custom__";
 
 interface Props {
   group: PricingGroup;
   oils: OilType[];
   partTypes: PartTypeCatalogEntry[];
-  onSave: (updated: PricingGroup) => Promise<void>;
+  onSave: (updated: PricingGroup) => Promise<boolean>;
   onBack: () => void;
   canEdit: boolean;
 }
 
 export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBack, canEdit }: Props) {
   const [group, setGroup] = useState<PricingGroup>({ ...initialGroup });
+  const [savedGroup, setSavedGroup] = useState<PricingGroup>({ ...initialGroup });
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const dirty = useMemo(() => JSON.stringify(group) !== JSON.stringify(savedGroup), [group, savedGroup]);
   const [isSaving, setIsSaving] = useState(false);
   const [expandedServiceId, setExpandedServiceId] = useState<string | null>(null);
 
@@ -47,7 +56,15 @@ export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBa
 
   const handleSave = async () => {
     setIsSaving(true);
-    try { await onSave(group); } finally { setIsSaving(false); }
+    try {
+      if (await onSave(group)) setSavedGroup(group);
+    } finally { setIsSaving(false); }
+  };
+
+  // CAT-33: volver con cambios sin guardar pide confirmación.
+  const handleBack = () => {
+    if (dirty) setConfirmLeave(true);
+    else onBack();
   };
 
   // ── Vehicles section ───────────────────────────────────────────────
@@ -66,12 +83,14 @@ export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBa
   // ── Parts section ─────────────────────────────────────────────────
   const [addingPart, setAddingPart] = useState(false);
   const [newPart, setNewPart] = useState<Omit<VehiclePart, "id">>({ typeName: "", brand: "", partNumber: "", sku: "", cost: 0, price: 0, unit: "pieza" });
+  const [customType, setCustomType] = useState(false);
 
   const addPart = () => {
     if (!newPart.typeName.trim() || !newPart.brand.trim()) return;
     const part: VehiclePart = { ...newPart, id: nanoid(8) };
     updateGroup({ parts: [...(group.parts ?? []), part] });
     setNewPart({ typeName: "", brand: "", partNumber: "", sku: "", cost: 0, price: 0, unit: "pieza" });
+    setCustomType(false);
     setAddingPart(false);
   };
 
@@ -124,7 +143,7 @@ export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBa
       {/* Page header */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" onClick={onBack} className="h-9 w-9 rounded-xl">
+          <Button variant="ghost" size="icon" onClick={handleBack} aria-label="Volver" className="h-9 w-9 rounded-xl">
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>
@@ -156,7 +175,7 @@ export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBa
                   type="number" step="0.5" min="0"
                   value={group.oilCapacityLiters ?? ""}
                   onChange={e => updateGroup({ oilCapacityLiters: parseFloat(e.target.value) || 0 })}
-                  className="w-16 h-7 text-xs text-center bg-amber-50 border-amber-200 font-bold"
+                  containerClassName="w-16 h-7 text-xs text-center bg-amber-50 border-amber-200 font-bold"
                 />
                 <span className="text-xs text-amber-700 font-medium">litros de aceite</span>
               </div>
@@ -182,11 +201,11 @@ export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBa
           {addingVehicle && (
             <div className="border border-dashed rounded-xl p-3 bg-zinc-50 space-y-2 mt-2">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <div><Label className="text-[10px]">Marca *</Label><Input value={newVehicle.make} onChange={e => setNewVehicle(v => ({ ...v, make: e.target.value.toUpperCase() }))} className="h-8 text-xs bg-white uppercase" placeholder="NISSAN" /></div>
-                <div><Label className="text-[10px]">Modelo *</Label><Input value={newVehicle.model} onChange={e => setNewVehicle(v => ({ ...v, model: e.target.value.toUpperCase() }))} className="h-8 text-xs bg-white uppercase" placeholder="VERSA" /></div>
-                <div><Label className="text-[10px]">Desde</Label><Input type="number" value={newVehicle.yearFrom} onChange={e => setNewVehicle(v => ({ ...v, yearFrom: parseInt(e.target.value) || 2015 }))} className="h-8 text-xs bg-white" /></div>
-                <div><Label className="text-[10px]">Hasta</Label><Input type="number" value={newVehicle.yearTo} onChange={e => setNewVehicle(v => ({ ...v, yearTo: parseInt(e.target.value) || CURRENT_YEAR }))} className="h-8 text-xs bg-white" /></div>
-                <div className="col-span-2 sm:col-span-4"><Label className="text-[10px]">Motor (opcional)</Label><Input value={newVehicle.engine ?? ""} onChange={e => setNewVehicle(v => ({ ...v, engine: e.target.value }))} className="h-8 text-xs bg-white" placeholder="1.6L" /></div>
+                <div><Label className="text-[10px]">Marca *</Label><Input value={newVehicle.make} onChange={e => setNewVehicle(v => ({ ...v, make: e.target.value.toUpperCase() }))} containerClassName="h-8 text-xs bg-white uppercase" placeholder="NISSAN" /></div>
+                <div><Label className="text-[10px]">Modelo *</Label><Input value={newVehicle.model} onChange={e => setNewVehicle(v => ({ ...v, model: e.target.value.toUpperCase() }))} containerClassName="h-8 text-xs bg-white uppercase" placeholder="VERSA" /></div>
+                <div><Label className="text-[10px]">Desde</Label><Input type="number" value={newVehicle.yearFrom} onChange={e => setNewVehicle(v => ({ ...v, yearFrom: parseInt(e.target.value) || 2015 }))} containerClassName="h-8 text-xs bg-white" /></div>
+                <div><Label className="text-[10px]">Hasta</Label><Input type="number" value={newVehicle.yearTo} onChange={e => setNewVehicle(v => ({ ...v, yearTo: parseInt(e.target.value) || CURRENT_YEAR }))} containerClassName="h-8 text-xs bg-white" /></div>
+                <div className="col-span-2 sm:col-span-4"><Label className="text-[10px]">Motor (opcional)</Label><Input value={newVehicle.engine ?? ""} onChange={e => setNewVehicle(v => ({ ...v, engine: e.target.value }))} containerClassName="h-8 text-xs bg-white" placeholder="1.6L" /></div>
               </div>
               <div className="flex gap-2 justify-end">
                 <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setAddingVehicle(false)}>Cancelar</Button>
@@ -217,10 +236,10 @@ export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBa
             {addingService && (
               <div className="border border-dashed rounded-xl p-3 bg-zinc-50 space-y-2">
                 <p className="text-xs font-bold text-zinc-500">Nuevo Trabajo</p>
-                <Input value={newSvcName} onChange={e => setNewSvcName(e.target.value)} className="h-8 text-xs bg-white" placeholder="Afinación Menor, Cambio de Aceite…" />
+                <Input value={newSvcName} onChange={e => setNewSvcName(e.target.value)} containerClassName="h-8 text-xs bg-white" placeholder="Afinación Menor, Cambio de Aceite…" />
                 <div className="grid grid-cols-2 gap-2">
-                  <div><Label className="text-[10px]">Costo M.O.</Label><Input type="number" value={newSvcLaborCost} onChange={e => setNewSvcLaborCost(parseFloat(e.target.value) || 0)} className="h-8 text-xs bg-white" /></div>
-                  <div><Label className="text-[10px]">Precio M.O.</Label><Input type="number" value={newSvcLaborPrice} onChange={e => setNewSvcLaborPrice(parseFloat(e.target.value) || 0)} className="h-8 text-xs bg-white" /></div>
+                  <div><Label className="text-[10px]">Costo M.O.</Label><Input type="number" value={newSvcLaborCost} onChange={e => setNewSvcLaborCost(parseFloat(e.target.value) || 0)} containerClassName="h-8 text-xs bg-white" /></div>
+                  <div><Label className="text-[10px]">Precio M.O.</Label><Input type="number" value={newSvcLaborPrice} onChange={e => setNewSvcLaborPrice(parseFloat(e.target.value) || 0)} containerClassName="h-8 text-xs bg-white" /></div>
                 </div>
                 <div className="flex gap-2 justify-end">
                   <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setAddingService(false)}>Cancelar</Button>
@@ -236,8 +255,7 @@ export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBa
             {/* Service cards */}
             {(group.services ?? []).map(svc => {
               const isOpen = expandedServiceId === svc.id;
-              let priceResult = null;
-              try { priceResult = calcServicePrice(group, svc, oils); } catch {}
+              const priceResult = tryCalcServicePrice(group, svc, oils);
 
               return (
                 <div key={svc.id} className={cn("border rounded-xl overflow-hidden", isOpen && "shadow-md")}>
@@ -250,6 +268,9 @@ export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBa
                       <p className="font-bold text-sm">{svc.name}</p>
                       {priceResult && (
                         <p className="text-xs text-emerald-700 font-semibold">{formatCurrency(priceResult.totalPrice)} total</p>
+                      )}
+                      {priceResult?.hasMissing && (
+                        <p role="alert" className="text-xs font-semibold text-destructive">Trabajo inválido: falta un insumo o aceite; el total no es confiable.</p>
                       )}
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -264,8 +285,8 @@ export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBa
                   {isOpen && (
                     <div className="px-3 pb-3 pt-0 space-y-3 border-t bg-zinc-50/50">
                       <div className="grid grid-cols-2 gap-2 pt-2">
-                        <div><Label className="text-[10px]">Costo M.O.</Label><Input type="number" value={svc.laborCost} onChange={e => updateServiceField(svc.id, "laborCost", parseFloat(e.target.value) || 0)} className="h-8 text-xs bg-white" /></div>
-                        <div><Label className="text-[10px]">Precio M.O.</Label><Input type="number" value={svc.laborPrice} onChange={e => updateServiceField(svc.id, "laborPrice", parseFloat(e.target.value) || 0)} className="h-8 text-xs bg-white" /></div>
+                        <div><Label className="text-[10px]">Costo M.O.</Label><Input type="number" value={svc.laborCost} onChange={e => updateServiceField(svc.id, "laborCost", parseFloat(e.target.value) || 0)} containerClassName="h-8 text-xs bg-white" /></div>
+                        <div><Label className="text-[10px]">Precio M.O.</Label><Input type="number" value={svc.laborPrice} onChange={e => updateServiceField(svc.id, "laborPrice", parseFloat(e.target.value) || 0)} containerClassName="h-8 text-xs bg-white" /></div>
                       </div>
 
                       {/* Components */}
@@ -295,7 +316,7 @@ export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBa
                           <p className="font-bold text-emerald-800 text-[10px] uppercase tracking-wide">Desglose</p>
                           <div className="flex justify-between text-zinc-600"><span>Mano de obra</span><span>{formatCurrency(priceResult.laborPrice)}</span></div>
                           {priceResult.lines.map((l, i) => (
-                            <div key={i} className="flex justify-between text-zinc-600"><span className="truncate mr-2">{l.description}</span><span>{formatCurrency(l.total)}</span></div>
+                            <div key={i} className={cn("flex justify-between", l.missing ? "font-semibold text-destructive" : "text-zinc-600")}><span className="truncate mr-2">{l.description}</span><span>{l.missing ? "—" : formatCurrency(l.total)}</span></div>
                           ))}
                           <div className="flex justify-between font-bold text-emerald-900 border-t border-emerald-200 pt-1">
                             <span>Total al cliente</span><span className="text-sm">{formatCurrency(priceResult.totalPrice)}</span>
@@ -331,27 +352,33 @@ export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBa
                 <div>
                   <Label className="text-[10px]">Tipo de Insumo *</Label>
                   {partTypes.length > 0 ? (
-                    <Select value={newPart.typeName} onValueChange={v => {
+                    <Select value={customType ? CUSTOM_TYPE : newPart.typeName} onValueChange={v => {
+                      if (v === CUSTOM_TYPE) {
+                        setCustomType(true);
+                        setNewPart(p => ({ ...p, typeName: "" }));
+                        return;
+                      }
+                      setCustomType(false);
                       const pt = partTypes.find(p => p.name === v);
                       setNewPart(p => ({ ...p, typeName: v, unit: pt?.unit ?? "pieza" }));
                     }}>
                       <SelectTrigger className="h-8 text-xs bg-white"><SelectValue placeholder="Seleccionar tipo…" /></SelectTrigger>
                       <SelectContent>
                         {partTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}
-                        <SelectItem value="__custom__">Otro (escribir)</SelectItem>
+                        <SelectItem value={CUSTOM_TYPE}>Otro (escribir)</SelectItem>
                       </SelectContent>
                     </Select>
                   ) : (
-                    <Input value={newPart.typeName} onChange={e => setNewPart(p => ({ ...p, typeName: e.target.value }))} className="h-8 text-xs bg-white" placeholder="Bujía Cobre, Filtro de Aceite…" />
+                    <Input value={newPart.typeName} onChange={e => setNewPart(p => ({ ...p, typeName: e.target.value }))} containerClassName="h-8 text-xs bg-white" placeholder="Bujía Cobre, Filtro de Aceite…" />
                   )}
-                  {newPart.typeName === "__custom__" && (
-                    <Input className="h-8 text-xs bg-white mt-1" placeholder="Nombre del tipo…" onChange={e => setNewPart(p => ({ ...p, typeName: e.target.value }))} />
+                  {partTypes.length > 0 && customType && (
+                    <Input containerClassName="h-8 text-xs bg-white mt-1" placeholder="Nombre del tipo…" value={newPart.typeName} autoFocus onChange={e => setNewPart(p => ({ ...p, typeName: e.target.value }))} />
                   )}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <div><Label className="text-[10px]">Marca *</Label><Input value={newPart.brand} onChange={e => setNewPart(p => ({ ...p, brand: e.target.value }))} className="h-8 text-xs bg-white" placeholder="NGK" /></div>
-                  <div><Label className="text-[10px]">No. Parte</Label><Input value={newPart.partNumber} onChange={e => setNewPart(p => ({ ...p, partNumber: e.target.value }))} className="h-8 text-xs bg-white" placeholder="BKR6E" /></div>
-                  <div><Label className="text-[10px]">SKU interno</Label><Input value={newPart.sku} onChange={e => setNewPart(p => ({ ...p, sku: e.target.value }))} className="h-8 text-xs bg-white" /></div>
+                  <div><Label className="text-[10px]">Marca *</Label><Input value={newPart.brand} onChange={e => setNewPart(p => ({ ...p, brand: e.target.value }))} containerClassName="h-8 text-xs bg-white" placeholder="NGK" /></div>
+                  <div><Label className="text-[10px]">No. Parte</Label><Input value={newPart.partNumber} onChange={e => setNewPart(p => ({ ...p, partNumber: e.target.value }))} containerClassName="h-8 text-xs bg-white" placeholder="BKR6E" /></div>
+                  <div><Label className="text-[10px]">SKU interno</Label><Input value={newPart.sku} onChange={e => setNewPart(p => ({ ...p, sku: e.target.value }))} containerClassName="h-8 text-xs bg-white" /></div>
                   <div>
                     <Label className="text-[10px]">Unidad</Label>
                     <Select value={newPart.unit} onValueChange={v => setNewPart(p => ({ ...p, unit: v }))}>
@@ -359,12 +386,12 @@ export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBa
                       <SelectContent>{UNITS.map(u => <SelectItem key={u} value={u}>{u}</SelectItem>)}</SelectContent>
                     </Select>
                   </div>
-                  <div><Label className="text-[10px]">Costo</Label><Input type="number" value={newPart.cost} onChange={e => setNewPart(p => ({ ...p, cost: parseFloat(e.target.value) || 0 }))} className="h-8 text-xs bg-white" /></div>
-                  <div><Label className="text-[10px]">Precio</Label><Input type="number" value={newPart.price} onChange={e => setNewPart(p => ({ ...p, price: parseFloat(e.target.value) || 0 }))} className="h-8 text-xs bg-white" /></div>
+                  <div><Label className="text-[10px]">Costo</Label><Input type="number" value={newPart.cost} onChange={e => setNewPart(p => ({ ...p, cost: parseFloat(e.target.value) || 0 }))} containerClassName="h-8 text-xs bg-white" /></div>
+                  <div><Label className="text-[10px]">Precio</Label><Input type="number" value={newPart.price} onChange={e => setNewPart(p => ({ ...p, price: parseFloat(e.target.value) || 0 }))} containerClassName="h-8 text-xs bg-white" /></div>
                 </div>
                 <div className="flex gap-2 justify-end">
                   <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setAddingPart(false)}>Cancelar</Button>
-                  <Button size="sm" className="h-7 text-xs bg-primary text-white hover:bg-primary/90" onClick={addPart} disabled={!newPart.typeName.trim() || newPart.typeName === "__custom__" || !newPart.brand.trim()}>Agregar</Button>
+                  <Button size="sm" className="h-7 text-xs bg-primary text-white hover:bg-primary/90" onClick={addPart} disabled={!newPart.typeName.trim() || !newPart.brand.trim()}>Agregar</Button>
                 </div>
               </div>
             )}
@@ -394,14 +421,14 @@ export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBa
                           {part.sku && <p className="text-[10px] text-muted-foreground">SKU: {part.sku}</p>}
                         </td>
                         <td className="px-2 py-1.5">
-                          <Input value={part.brand} onChange={e => updatePartField(part.id, "brand", e.target.value)} className="h-6 text-xs bg-white border-zinc-200 mb-0.5" style={{ width: 70 }} />
-                          <Input value={part.partNumber ?? ""} onChange={e => updatePartField(part.id, "partNumber", e.target.value)} className="h-6 text-xs bg-white border-zinc-200" placeholder="Parte#" style={{ width: 80 }} />
+                          <Input value={part.brand} onChange={e => updatePartField(part.id, "brand", e.target.value)} containerClassName="h-6 text-xs bg-white border-zinc-200 mb-0.5" style={{ width: 70 }} />
+                          <Input value={part.partNumber ?? ""} onChange={e => updatePartField(part.id, "partNumber", e.target.value)} containerClassName="h-6 text-xs bg-white border-zinc-200" placeholder="Parte#" style={{ width: 80 }} />
                         </td>
                         <td className="px-2 py-1.5">
-                          <Input type="number" value={part.cost} onChange={e => updatePartField(part.id, "cost", parseFloat(e.target.value) || 0)} className="h-6 text-xs bg-white border-zinc-200 text-right" style={{ width: 65, marginLeft: "auto" }} />
+                          <Input type="number" value={part.cost} onChange={e => updatePartField(part.id, "cost", parseFloat(e.target.value) || 0)} containerClassName="h-6 text-xs bg-white border-zinc-200 text-right" style={{ width: 65, marginLeft: "auto" }} />
                         </td>
                         <td className="px-2 py-1.5">
-                          <Input type="number" value={part.price} onChange={e => updatePartField(part.id, "price", parseFloat(e.target.value) || 0)} className="h-6 text-xs bg-white border-zinc-200 text-right" style={{ width: 65, marginLeft: "auto" }} />
+                          <Input type="number" value={part.price} onChange={e => updatePartField(part.id, "price", parseFloat(e.target.value) || 0)} containerClassName="h-6 text-xs bg-white border-zinc-200 text-right" style={{ width: 65, marginLeft: "auto" }} />
                         </td>
                         <td className="px-1">
                           <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive" onClick={() => removePart(part.id)}>
@@ -417,6 +444,18 @@ export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBa
           </CardContent>
         </Card>
       </div>
+      <AlertDialog open={confirmLeave} onOpenChange={setConfirmLeave}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Salir sin guardar?</AlertDialogTitle>
+            <AlertDialogDescription>Este grupo tiene cambios sin guardar. Si sales ahora se pierden.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Seguir editando</AlertDialogCancel>
+            <AlertDialogAction onClick={onBack}>Salir sin guardar</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -435,8 +474,8 @@ function ComponentRow({ comp, parts, oils, oilCapacity, onChange, onRemove }: {
     const part = parts.find(p => p.id === comp.partId);
     return (
       <div className="flex items-center gap-1.5 bg-white border rounded-lg px-2 py-1.5 text-xs">
-        <span className="flex-1 font-medium">{part?.typeName ?? "—"} {part?.brand ?? ""}</span>
-        <Input type="number" min={1} value={comp.quantity ?? 1} onChange={e => onChange({ quantity: parseFloat(e.target.value) || 1 })} className="h-6 w-14 text-xs text-right bg-zinc-50" />
+        <span className={cn("flex-1 font-medium", !part && "text-destructive")}>{part ? `${part.typeName} ${part.brand}` : `Insumo faltante${comp.partName ? `: ${comp.partName}` : ""}`}</span>
+        <Input type="number" min={1} value={comp.quantity ?? 1} onChange={e => onChange({ quantity: parseFloat(e.target.value) || 1 })} containerClassName="h-6 w-14 text-xs text-right bg-zinc-50" />
         <span className="text-zinc-400">{part?.unit ?? "pza"}</span>
         {part && <span className="text-emerald-700 font-semibold w-16 text-right">{formatCurrency((comp.quantity ?? 1) * part.price)}</span>}
         <Button variant="ghost" size="icon" className="h-5 w-5 text-destructive shrink-0" onClick={onRemove}><Trash2 className="h-3 w-3" /></Button>
@@ -448,10 +487,10 @@ function ComponentRow({ comp, parts, oils, oilCapacity, onChange, onRemove }: {
     const qty = comp.useOilCapacity ? oilCapacity : (comp.oilQuantity ?? 1);
     return (
       <div className="flex items-center gap-1.5 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 text-xs">
-        <span className="flex-1 font-medium">{oil?.name ?? "—"} {oil?.brand ?? ""}</span>
+        <span className={cn("flex-1 font-medium", !oil && "text-destructive")}>{oil ? `${oil.name} ${oil.brand}` : `Aceite faltante${comp.oilName ? `: ${comp.oilName}` : ""}`}</span>
         {comp.useOilCapacity
           ? <span className="text-amber-700 font-semibold">{oilCapacity}L</span>
-          : <Input type="number" min={0.5} step={0.5} value={comp.oilQuantity ?? 1} onChange={e => onChange({ oilQuantity: parseFloat(e.target.value) || 1 })} className="h-6 w-14 text-xs text-right bg-white" />
+          : <Input type="number" min={0.5} step={0.5} value={comp.oilQuantity ?? 1} onChange={e => onChange({ oilQuantity: parseFloat(e.target.value) || 1 })} containerClassName="h-6 w-14 text-xs text-right bg-white" />
         }
         {oil && <span className="text-emerald-700 font-semibold w-16 text-right">{formatCurrency(qty * oil.pricePerLiter)}</span>}
         <Button variant="ghost" size="icon" className="h-5 w-5 text-destructive shrink-0" onClick={onRemove}><Trash2 className="h-3 w-3" /></Button>
@@ -496,7 +535,7 @@ function AddComponentRow({ parts, oils, onAdd }: { parts: VehiclePart[]; oils: O
               <SelectTrigger className="h-7 text-xs bg-white flex-1"><SelectValue placeholder="Seleccionar…" /></SelectTrigger>
               <SelectContent>{parts.map(p => <SelectItem key={p.id} value={p.id}>{p.typeName} — {p.brand}</SelectItem>)}</SelectContent>
             </Select>
-            <Input type="number" min={1} value={qty} onChange={e => setQty(parseInt(e.target.value) || 1)} className="h-7 text-xs bg-white w-14 text-right" />
+            <Input type="number" min={1} value={qty} onChange={e => setQty(parseInt(e.target.value) || 1)} containerClassName="h-7 text-xs bg-white w-14 text-right" />
             <Button size="sm" className="h-7 text-xs bg-primary text-white hover:bg-primary/90" onClick={handleAdd} disabled={!selectedPartId}>Agregar</Button>
           </>
         )}
@@ -511,7 +550,7 @@ function AddComponentRow({ parts, oils, onAdd }: { parts: VehiclePart[]; oils: O
               <Switch checked={useOilCap} onCheckedChange={setUseOilCap} className="scale-75" />
               <span className="text-[10px] text-amber-700">Cap. motor</span>
             </div>
-            {!useOilCap && <Input type="number" min={0.5} step={0.5} value={qty} onChange={e => setQty(parseFloat(e.target.value) || 1)} className="h-7 text-xs bg-white w-14" />}
+            {!useOilCap && <Input type="number" min={0.5} step={0.5} value={qty} onChange={e => setQty(parseFloat(e.target.value) || 1)} containerClassName="h-7 text-xs bg-white w-14" />}
             <Button size="sm" className="h-7 text-xs bg-primary text-white hover:bg-primary/90" onClick={handleAdd} disabled={!selectedOilId}>Agregar</Button>
           </>
         )}

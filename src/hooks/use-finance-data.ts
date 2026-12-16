@@ -1,4 +1,4 @@
-// src/app/(app)/administracion/hooks/use-finance-data.ts
+// src/hooks/use-finance-data.ts
 "use client";
 
 import { useEffect, useMemo, useState } from "react";

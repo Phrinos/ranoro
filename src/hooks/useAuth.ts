@@ -3,10 +3,11 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, getDoc, getDocFromServer, onSnapshot, type DocumentSnapshot } from 'firebase/firestore';
-import { formatInTimeZone } from 'date-fns-tz';
 import { auth, db, clearFirestoreCache, flushPendingWrites } from '@/lib/firebaseClient';
 import type { User } from '@/types';
 import { AUTH_USER_LOCALSTORAGE_KEY } from '@/lib/constants/app';
+import { mxDayKey } from '@/lib/date-mx';
+import { LOGIN_DATE_KEY } from '@/lib/auth/session-day';
 import {
   ACCESS_DENIED_PATH,
   LOGIN_PATH,
@@ -20,19 +21,11 @@ import {
   type ProfileVerdict,
 } from '@/lib/auth/session-guard';
 
-const LOGIN_DATE_KEY = 'ranoro_login_date';
-const TZ = 'America/Mexico_City';
 const UNSYNCED_LOGOUT_MESSAGE =
   'Hay cambios que todavía no llegan al servidor (revisa la conexión). Si sales ahora se pierden. ¿Salir de todos modos?';
 
 function getTodayMxKey(): string {
-  return formatInTimeZone(new Date(), TZ, 'yyyy-MM-dd');
-}
-
-function mxDayKey(isoOrHttpDate: string | undefined): string | null {
-  if (!isoOrHttpDate) return null;
-  const date = new Date(isoOrHttpDate);
-  return Number.isNaN(date.getTime()) ? null : formatInTimeZone(date, TZ, 'yyyy-MM-dd');
+  return mxDayKey();
 }
 
 interface EndSessionOptions {
@@ -156,7 +149,9 @@ export function useAuth() {
           uidRef.current = null;
           if (destination) {
             // Otra pestaña salió, o Auth cerró la sesión porque la cuenta ya no entra, con la app abierta o cerrada (ver
-            // authEndedDestination). Se borra la caché igual que al salir.
+            // authEndedDestination). Se borra la caché igual que al salir. La cola de escrituras sin conexión de esa persona
+            // ya no se puede esperar (Firestore cambió de usuario antes de este aviso) y se pierde: se prefiere no dejar sus
+            // datos en la caché de un equipo que puede ser compartido (C1V-SEC-CACHE-01; acta 018).
             void endSession(destination, { signOut: false });
             return;
           }
@@ -166,7 +161,7 @@ export function useAuth() {
         }
 
         const todayKey = getTodayMxKey();
-        if (isStaleSession(readStorage(LOGIN_DATE_KEY), todayKey, mxDayKey(firebaseUser.metadata.lastSignInTime))) {
+        if (isStaleSession(readStorage(LOGIN_DATE_KEY), todayKey)) {
           void endSession(LOGIN_PATH, { keepUnsyncedWrites: true });
           return;
         }

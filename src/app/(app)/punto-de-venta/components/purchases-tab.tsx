@@ -300,7 +300,7 @@ export function PurchasesTab({ suppliers, items, categories }: Props) {
               placeholder="Buscar folio, proveedor o artículo…"
               value={search}
               onChange={(e) => resetPage(setSearch)(e.target.value)}
-              className="pl-8"
+              containerClassName="pl-8"
             />
           </div>
           <Select value={supplierFilter} onValueChange={resetPage(setSupplierFilter)}>

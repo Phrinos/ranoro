@@ -36,14 +36,14 @@ import {
   type ServicePayload,
   type ServiceWritePlan,
 } from '../service-record';
-import { inventoryService } from './inventory.service';
+import { vehicleService } from './vehicle.service';
 import { adminService, logAudit } from './admin.service';
 import { nanoid } from 'nanoid';
 import { generateTicketId } from '../utils';
 import { deliveryDatePatch, isMissingDeliveryDate } from '../service-delivery-date';
 import { classifyCashTx, commissionRate, isOfferedPaymentMethod, paymentsCommission, type CashOrigin } from '../finance-metrics';
 import { buildReversalData, reversalDocId, type CashActor } from '../finance-reversal';
-import { formatMXN, round2 } from '../money';
+import { formatMXN, parseMoney, round2 } from '../money';
 import { displayServiceFolio } from '../service-folio';
 import { bodyworkWriteExtras, deliveryStageExtras, type StageActor } from '../bodywork-order';
 import { serviceLineOf } from '../bodywork';
@@ -79,19 +79,12 @@ import {
   type PaintSupply,
 } from '../bodywork-flow';
 
-const toNumber = (v: any): number =>
-  typeof v === 'number'
-    ? (Number.isFinite(v) ? v : 0)
-    : typeof v === 'string'
-      ? (Number(v.replace(/[^\d.-]/g, '')) || 0)
-      : 0;
-
 // `totalCost` primero: es el que guarda el editor (Σ partidas) y el que se cobra. El `total` legacy solo si falta (SRV-25).
 const pickTotal = (o: any): number => {
   if (!o) return 0;
   const candidates = [o.totalCost, o.total, o.Total, o.serviceTotal];
   for (const c of candidates) {
-    const n = toNumber(c);
+    const n = parseMoney(c);
     if (n > 0) return n;
   }
   return 0;
@@ -115,7 +108,7 @@ async function denormalizeService(base: any): Promise<any> {
   // 1. Vehicle Denormalization
   let vehicle = serviceData.vehicle || null;
   if (!vehicle && serviceData.vehicleId) {
-    vehicle = (await inventoryService.getVehicleById(serviceData.vehicleId)) || null;
+    vehicle = (await vehicleService.getVehicleById(serviceData.vehicleId)) || null;
   }
   if (vehicle) {
     serviceData.vehicleIdentifier = buildVehicleIdentifier(vehicle);
@@ -135,7 +128,7 @@ async function denormalizeService(base: any): Promise<any> {
     if (name) {
       const users = await adminService.onUsersUpdatePromise();
       const normName = name.toLowerCase().trim();
-      return users.find((u) => u.name.toLowerCase().trim() === normName) || null;
+      return users.find((u) => typeof u.name === 'string' && u.name.toLowerCase().trim() === normName) || null;
     }
     return null;
   };
@@ -480,6 +473,15 @@ export const hasActiveInvoice = (record: Record<string, unknown>): boolean =>
   isNonEmptyString(record.invoicingAttemptKey) ||
   (isNonEmptyString(record.invoiceId) && !['canceled', 'cancelled', 'failed'].includes(String(record.invoiceStatus)));
 
+// El portal pone `invoicingLockAt` (hora del servidor) mientras Facturapi timbra; con margen sobre su TTL de 90 s por si
+// el reloj de la caja va adelantado.
+const INVOICING_LOCK_MS = 5 * 60_000;
+export const isBeingInvoiced = (record: Record<string, unknown>, now: Date): boolean => {
+  const lock = record.invoicingLockAt as { toMillis?: () => number } | null | undefined;
+  const ms = typeof lock?.toMillis === 'function' ? lock.toMillis() : 0;
+  return ms > 0 && now.getTime() - ms < INVOICING_LOCK_MS;
+};
+
 export interface CompleteServiceInput {
   serviceId: string;
   payments: ReadonlyArray<{ method?: unknown; amount?: unknown; folio?: unknown }>;
@@ -704,6 +706,9 @@ const cancelService = async (serviceId: string, input: CancelServiceInput): Prom
     }
     if (hasActiveInvoice(data)) {
       throw new ServiceOrderError('INVOICED', 'La orden tiene un CFDI vigente o en proceso: cancélalo o concílialo primero en Facturación.');
+    }
+    if (isBeingInvoiced(data, new Date(now))) {
+      throw new ServiceOrderError('INVOICED', 'El cliente está facturando esta orden en este momento. Espera unos minutos y vuelve a intentarlo.');
     }
     const wasDelivered = data.status === 'Entregado';
     if (wasDelivered && !input.allowDelivered) {

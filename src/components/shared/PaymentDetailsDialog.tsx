@@ -2,7 +2,7 @@
 // src/app/(app)/servicios/components/PaymentDetailsDialog.tsx
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { AlertTriangle } from "lucide-react";
@@ -18,6 +18,7 @@ import { parseISO } from 'date-fns';
 import { serviceLineOf } from '@/lib/bodywork';
 import { balanceDue, balancePaymentsOf, depositPaid } from '@/lib/bodywork-flow';
 import { useWorkshopConfig } from '@/lib/workshop/use-workshop-config';
+import { formatMXN, parseMoney } from '@/lib/money';
 
 interface PaymentDetailsDialogProps {
   open: boolean;
@@ -28,15 +29,6 @@ interface PaymentDetailsDialogProps {
   recordType: 'service' | 'sale';
   isCompletionFlow?: boolean;
 }
-
-const toNumber = (v: any): number =>
-  typeof v === 'number'
-    ? (Number.isFinite(v) ? v : 0)
-    : typeof v === 'string'
-      ? (Number(v.replace(/[^\d.-]/g, '')) || 0)
-      : 0;
-
-const currency = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
 
 const resolver = zodResolver(paymentDetailsSchema) as unknown as Resolver<PaymentDetailsFormValues>;
 
@@ -58,11 +50,11 @@ export function PaymentDetailsDialog({
   const { orderTotal, deposit, totalAmount } = useMemo(() => {
     if (!record) return { orderTotal: 0, deposit: 0, totalAmount: 0 };
     if (recordType === 'sale' && 'totalAmount' in record) {
-      const total = toNumber((record as SaleReceipt).totalAmount);
+      const total = parseMoney((record as SaleReceipt).totalAmount);
       return { orderTotal: total, deposit: 0, totalAmount: total };
     }
     const svc = record as ServiceRecord;
-    return { orderTotal: toNumber(svc.totalCost ?? 0), deposit: depositPaid(svc), totalAmount: balanceDue(svc) };
+    return { orderTotal: parseMoney(svc.totalCost ?? 0), deposit: depositPaid(svc), totalAmount: balanceDue(svc) };
   }, [record, recordType]);
   const negativeBalance = totalAmount < 0;
   // Sin saldo (el anticipo cubre todo, o una garantía en $0): se entrega sin capturar pagos.
@@ -123,16 +115,16 @@ export function PaymentDetailsDialog({
       ...values,
       payments: (values.payments || []).map(p => ({
         ...p,
-        amount: toNumber(p?.amount),
+        amount: parseMoney(p?.amount),
       })),
     };
 
     if (negativeBalance) return;
-    const totalPaid = normalized.payments.reduce((acc, p) => acc + toNumber(p?.amount), 0);
+    const totalPaid = normalized.payments.reduce((acc, p) => acc + parseMoney(p?.amount), 0);
     if (Math.abs(totalAmount - totalPaid) > 0.01) {
       toast({
         title: deposit > 0 ? "Los pagos deben sumar el saldo" : "El monto del pago no coincide",
-        description: `Pagado: ${currency.format(totalPaid)} / ${deposit > 0 ? 'Saldo' : 'Requerido'}: ${currency.format(toNumber(totalAmount))}`,
+        description: `Pagado: ${formatMXN(totalPaid)} / ${deposit > 0 ? 'Saldo' : 'Requerido'}: ${formatMXN(parseMoney(totalAmount))}`,
         variant: "destructive",
       });
       return;
@@ -173,7 +165,7 @@ export function PaymentDetailsDialog({
             {deposit > 0 ? (
               <>Se cobra el saldo: el total de la orden menos el anticipo.</>
             ) : (
-              <>Confirma los detalles del pago. Total a cobrar: <strong>{currency.format(toNumber(totalAmount))}</strong>.</>
+              <>Confirma los detalles del pago. Total a cobrar: <strong>{formatMXN(parseMoney(totalAmount))}</strong>.</>
             )}
           </DialogDescription>
         </DialogHeader>
@@ -181,15 +173,15 @@ export function PaymentDetailsDialog({
           <dl className="grid grid-cols-3 gap-2 rounded-md border bg-background p-3 text-center text-sm">
             <div className="min-w-0 space-y-1">
               <dt className="type-eyebrow">Total</dt>
-              <dd className="font-semibold tabular-nums">{currency.format(orderTotal)}</dd>
+              <dd className="font-semibold tabular-nums">{formatMXN(orderTotal)}</dd>
             </div>
             <div className="min-w-0 space-y-1">
               <dt className="type-eyebrow">Anticipo</dt>
-              <dd className="font-semibold tabular-nums">−{currency.format(deposit)}</dd>
+              <dd className="font-semibold tabular-nums">−{formatMXN(deposit)}</dd>
             </div>
             <div className="min-w-0 space-y-1">
               <dt className="type-eyebrow">Saldo</dt>
-              <dd className="type-figure text-lg">{currency.format(totalAmount)}</dd>
+              <dd className="type-figure text-lg">{formatMXN(totalAmount)}</dd>
             </div>
           </dl>
         )}
@@ -197,7 +189,7 @@ export function PaymentDetailsDialog({
           <p role="alert" className="flex items-start gap-2 rounded-md border border-warning/25 bg-warning-soft px-3 py-2 text-sm text-warning">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <span>
-            El anticipo ({currency.format(deposit)}) es mayor que el total de la orden ({currency.format(orderTotal)}). Corrige las
+            El anticipo ({formatMXN(deposit)}) es mayor que el total de la orden ({formatMXN(orderTotal)}). Corrige las
             piezas de la orden antes de entregarla.
             </span>
           </p>
@@ -209,7 +201,7 @@ export function PaymentDetailsDialog({
                 {nothingToCharge ? (
                   <p className="text-sm text-muted-foreground">No hay saldo por cobrar: la orden se entrega sin pagos nuevos.</p>
                 ) : !negativeBalance ? (
-                  <PaymentSection totalAmount={toNumber(totalAmount)} />
+                  <PaymentSection totalAmount={parseMoney(totalAmount)} />
                 ) : null}
                 {recordType === 'service' && isCompletionFlow && showMechanical && (
                   <NextServiceInfoCard

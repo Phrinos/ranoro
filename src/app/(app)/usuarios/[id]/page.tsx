@@ -19,6 +19,7 @@ import { getIdTokenOrThrow } from "@/lib/client-auth";
 import { isSuperAdminRole, ruleRoleOf } from "@/lib/roles";
 import { Button } from "@/components/ui/button";
 import { guardUserChange } from "../lib/user-rules";
+import { round2 } from '@/lib/money';
 
 const legacyNumber = (v: unknown): number | null => {
   const n = typeof v === "string" && v.trim() !== "" ? Number(v) : v;
@@ -27,8 +28,8 @@ const legacyNumber = (v: unknown): number | null => {
 
 // Sin doc hr (aún no corre la copia del runbook del Corte 20): el formulario parte del sueldo que sigue en el doc de
 // usuario, porque guardar escribe el hr y borra esos campos; sin esto, editar a alguien le borraría el sueldo.
-function legacyHr(user: { monthlySalary?: unknown; commissionRate?: unknown }): StaffHr | null {
-  const hr = { monthlySalary: legacyNumber(user.monthlySalary), commissionRate: legacyNumber(user.commissionRate) };
+function legacyHr(user: object): StaffHr | null {
+  const hr = { monthlySalary: legacyNumber(Reflect.get(user, "monthlySalary")), commissionRate: legacyNumber(Reflect.get(user, "commissionRate")) };
   return hr.monthlySalary === null && hr.commissionRate === null ? null : hr;
 }
 
@@ -162,7 +163,7 @@ function UsuarioDetailPageInner() {
           role: values.role,
           phone: values.phone,
           functions: values.functions ?? [],
-          hr: staffHrFromInput({ monthlySalary: values.monthlySalary, commissionRate: values.commissionRate }),
+          hr: staffHrFromInput({ monthlySalary: values.monthlySalary, commissionRate: values.commissionRate == null ? null : round2(values.commissionRate) }),
           hireDate: values.hireDate ? values.hireDate.toISOString() : undefined,
           signatureDataUrl: values.signatureDataUrl,
         },
@@ -205,7 +206,7 @@ function UsuarioDetailPageInner() {
         setIsSaving(false);
         return;
       }
-      await adminService.archiveUser(targetUser.id, archive, currentUser);
+      await adminService.logUserArchived(targetUser.id, archive, currentUser);
       toast({ title: archive ? "Usuario archivado" : "Usuario restaurado" });
       router.push("/usuarios");
     } catch (error) {

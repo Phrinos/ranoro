@@ -60,7 +60,7 @@ export function RequirePermission({
   const requiredList = Array.isArray(permission) ? permission : [permission];
   const isSelf = Boolean(allowSelfUserId && currentUser?.id === allowSelfUserId);
   const allowed = isSelf || requiredList.some((p) => permissions.has(p));
-  const home = homeHref(permissions, config.features);
+  const home = homeHref(permissions, config.features, currentUser?.role);
   const here = `${pathname}${search?.toString() ? `?${search.toString()}` : ""}`;
   const willRedirect = ready && Boolean(currentUser) && !allowed && redirectToHome && home !== null && home !== here;
 

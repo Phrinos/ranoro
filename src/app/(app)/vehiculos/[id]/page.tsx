@@ -6,7 +6,7 @@ import Link from "next/link";
 import { notFound, useParams, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, Trash2, Loader2, Edit, ClipboardList, Car, Gauge, Calendar, Phone, ChevronRight, CheckCircle2, X, MessageCircle } from "lucide-react";
-import { inventoryService, serviceService } from "@/lib/services";
+import { vehicleService, serviceService } from "@/lib/services";
 import type { Vehicle, ServiceRecord, NextServiceInfo } from "@/types";
 import { useToast } from "@/hooks/use-toast";
 import { VehicleDialog } from "../components/vehicle-dialog";
@@ -104,7 +104,7 @@ function VehicleDetail() {
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
 
-    inventoryService
+    vehicleService
       .getVehicleById(vehicleId)
       .then((found) => {
         if (cancelled) return;
@@ -114,7 +114,7 @@ function VehicleDetail() {
         }
         setVehicle(found);
         setLoadState("ready");
-        unsubscribe = inventoryService.onVehicleDocUpdate(vehicleId, (live) => {
+        unsubscribe = vehicleService.onVehicleDocUpdate(vehicleId, (live) => {
           if (!cancelled && live) setVehicle(live);
         });
       })
@@ -137,7 +137,7 @@ function VehicleDetail() {
   const handleSaveEditedVehicle = async (formData: VehicleFormValues) => {
     if (!canManage) throw new VehicleRuleError("No tienes permiso para editar vehículos.");
     if (!vehicle) throw new VehicleRuleError("El vehículo no está cargado; recarga la página.");
-    const updated = await inventoryService.saveVehicle(formData, vehicle.id);
+    const updated = await vehicleService.saveVehicle(formData, vehicle.id);
     setVehicle(updated);
     toast({ title: "Vehículo actualizado" });
   };
@@ -149,7 +149,7 @@ function VehicleDetail() {
       return;
     }
     try {
-      await inventoryService.deleteVehicle(vehicle.id);
+      await vehicleService.deleteVehicle(vehicle.id);
       toast({ title: "Vehículo eliminado" });
       router.push("/vehiculos");
     } catch (error) {

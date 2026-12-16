@@ -88,7 +88,6 @@ export interface ServiceEditorProps {
   onOpenNewVehicleDialog: (vehicle?: Partial<Vehicle> | null) => void;
   onNewInventoryItemCreated: (values: InventoryItemFormValues) => Promise<InventoryItem>;
   isReadOnly?: boolean;
-  currentUser?: User | null;
   activeTab?: string;
   onTabChange?: (v: string) => void;
   isChecklistWizardOpen?: boolean;
@@ -96,7 +95,6 @@ export interface ServiceEditorProps {
   // Autosave props
   autosaveStatus?: AutosaveStatus;
   lastSavedAt?: Date | null;
-  hasUnsavedChanges?: boolean;
   /** Hay un guardado en vuelo o en fila (autoguardado incluido): «Guardar» y «Entregar y Cobrar» esperan. */
   isSaving?: boolean;
   /** Carrocería: promesa y bitácoras tal como están en Firestore (no son campos del formulario). */
@@ -132,14 +130,12 @@ export function ServiceEditor({
   onOpenNewVehicleDialog,
   onNewInventoryItemCreated,
   isReadOnly,
-  currentUser,
   activeTab = "jobs",
   onTabChange,
   isChecklistWizardOpen = false,
   setIsChecklistWizardOpen,
   autosaveStatus,
   lastSavedAt,
-  hasUnsavedChanges,
   isSaving = false,
   bodyworkMeta = {},
   canManagePromise = false,
@@ -291,7 +287,6 @@ export function ServiceEditor({
               canChangeStatus={canChangeStatus}
               autosaveStatus={autosaveStatus}
               lastSavedAt={lastSavedAt}
-              hasUnsavedChanges={hasUnsavedChanges}
               savedRecord={savedRecord}
             />
           </Card>
@@ -434,8 +429,6 @@ export function ServiceEditor({
                   <ServiceItemsEditor
                     inventoryItems={inventoryItems}
                     serviceTypes={serviceTypes}
-                    technicians={technicians}
-                    mode="service"
                     onNewInventoryItemCreated={onNewInventoryItemCreated}
                     categories={categories}
                     suppliers={suppliers}

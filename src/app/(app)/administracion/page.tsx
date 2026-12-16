@@ -2,7 +2,7 @@
 "use client";
 import { RequirePermission } from "@/components/auth/RequirePermission";
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { withSuspense } from "@/lib/withSuspense";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";

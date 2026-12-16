@@ -12,6 +12,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage, FormDes
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DatePicker } from '@/components/ui/date-picker';
+import { round2 } from '@/lib/money';
 
 interface UserFormProps {
   id?: string;
@@ -35,7 +36,8 @@ export function UserForm({ id, initialData, initialHr, lockRole = false, disable
       role: ruleRoleOf(initialData?.role) ?? undefined,
       functions: initialData?.functions ?? [],
       monthlySalary: initialHr?.monthlySalary ?? undefined,
-      commissionRate: initialHr?.commissionRate ?? undefined,
+      // El seed guardó float32 (0.10000000149011612): se muestra y se vuelve a guardar a centésimas.
+      commissionRate: initialHr?.commissionRate == null ? undefined : round2(initialHr.commissionRate),
       hireDate: initialData?.hireDate ? new Date(initialData.hireDate) : undefined,
       signatureDataUrl: initialData?.signatureDataUrl ?? undefined,
     },

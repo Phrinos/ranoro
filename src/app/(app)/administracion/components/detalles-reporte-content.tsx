@@ -482,7 +482,7 @@ export function DetallesReporteContent({ rows, meta, dateRange, onDateRangeChang
             </Select>
             <div className="relative flex-1 min-w-[160px]">
               <Search className="absolute left-2.5 top-3 h-4 w-4 text-subtle-foreground" aria-hidden />
-              <Input placeholder="Buscar por concepto, notas o método…" aria-label="Buscar movimientos" className="pl-8" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <Input placeholder="Buscar por concepto, notas o método…" aria-label="Buscar movimientos" containerClassName="pl-8" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
             <div className="flex items-center gap-2">
               <Checkbox id="show-linked" checked={showLinked} onCheckedChange={(v) => setShowLinked(v === true)} />

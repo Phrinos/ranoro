@@ -45,7 +45,6 @@ interface StatusControlsCardProps {
   canChangeStatus?: boolean;
   autosaveStatus?: AutosaveStatus;
   lastSavedAt?: Date | null;
-  hasUnsavedChanges?: boolean;
   /**
    * La orden como está en Firestore (null en un borrador): en carrocería decide qué estados se ofrecen, igual que el
    * guardado (`bodyworkTransitionError`).
@@ -63,7 +62,6 @@ export function StatusControlsCard({
   canChangeStatus = true,
   autosaveStatus = "idle",
   lastSavedAt = null,
-  hasUnsavedChanges = false,
   savedRecord = null,
 }: StatusControlsCardProps) {
   const { control, watch, setValue } = useFormContext<ServiceFormValues>();
@@ -220,7 +218,6 @@ export function StatusControlsCard({
             <AutosaveIndicator
               status={autosaveStatus}
               lastSavedAt={lastSavedAt}
-              hasUnsavedChanges={hasUnsavedChanges}
             />
             <div className="ml-auto flex flex-wrap justify-end gap-2">
               <Button
@@ -295,7 +292,7 @@ export function StatusControlsCard({
                 aria-label="Hora de la cita"
                 value={apptTimeStr}
                 onChange={(e) => setApptTimeStr(e.target.value)}
-                className="text-base tabular-nums"
+                containerClassName="text-base tabular-nums"
               />
             </div>
 

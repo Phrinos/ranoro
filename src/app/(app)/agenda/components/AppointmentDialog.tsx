@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Loader2, Search, Car, FileText, Check, CalendarIcon, Clock, AlertCircle, Edit3, User as UserIcon, Phone, Tag, XCircle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { usePermissions } from "@/hooks/usePermissions";
-import { inventoryService } from "@/lib/services";
+import { vehicleService } from "@/lib/services";
 import { agendaService } from "@/lib/services/agenda.service";
 import type { Vehicle, Appointment, ServiceRecord } from "@/types";
 import { APPOINTMENT_SLOTS, appointmentParts, isAppointmentDay, slotLabel } from "@/lib/appointment-slots";
@@ -170,7 +170,7 @@ export function AppointmentDialog({
 
       if (appointment.vehicleId && appointment.vehicleId !== TEMPORAL_VEHICLE_ID) {
         setLoadingVehicle(true);
-        inventoryService
+        vehicleService
           .getVehicleById(appointment.vehicleId)
           .then((v) => {
             if (cancelled) return;
@@ -372,7 +372,7 @@ export function AppointmentDialog({
                  value={dateStr}
                  onChange={(e) => setDateStr(e.target.value)}
                  aria-describedby={dayClosed ? "appt-date-closed" : undefined}
-                 className="h-12 rounded-xl bg-slate-50 border-slate-200 cursor-pointer font-bold text-slate-700"
+                 containerClassName="h-12 rounded-xl bg-slate-50 border-slate-200 cursor-pointer font-bold text-slate-700"
                />
                {dayClosed && (
                  <p id="appt-date-closed" className="text-[11px] font-semibold text-amber-700">
@@ -465,7 +465,7 @@ export function AppointmentDialog({
                             void handleSearch(true);
                           }
                         }}
-                        className="font-mono font-bold text-lg uppercase pl-12 h-14 rounded-xl bg-slate-50 border-slate-200 focus-visible:ring-primary/20"
+                        containerClassName="font-mono font-bold text-lg uppercase pl-12 h-14 rounded-xl bg-slate-50 border-slate-200 focus-visible:ring-primary/20"
                         maxLength={12}
                         autoComplete="off"
                       />
@@ -549,26 +549,26 @@ export function AppointmentDialog({
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div className="space-y-1.5">
                       <Label htmlFor="appt-temp-make" className="text-[10px] font-bold text-amber-800/70 uppercase tracking-widest">Marca</Label>
-                      <Input id="appt-temp-make" className="h-10 bg-white border-amber-200/50" placeholder="Ej. Nissan" value={tempMake} onChange={e => setTempMake(e.target.value)} />
+                      <Input id="appt-temp-make" containerClassName="h-10 bg-white border-amber-200/50" placeholder="Ej. Nissan" value={tempMake} onChange={e => setTempMake(e.target.value)} />
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="appt-temp-model" className="text-[10px] font-bold text-amber-800/70 uppercase tracking-widest">Modelo</Label>
-                      <Input id="appt-temp-model" className="h-10 bg-white border-amber-200/50" placeholder="Ej. Sentra" value={tempModel} onChange={e => setTempModel(e.target.value)} />
+                      <Input id="appt-temp-model" containerClassName="h-10 bg-white border-amber-200/50" placeholder="Ej. Sentra" value={tempModel} onChange={e => setTempModel(e.target.value)} />
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="appt-temp-year" className="text-[10px] font-bold text-amber-800/70 uppercase tracking-widest">Año</Label>
-                      <Input id="appt-temp-year" className="h-10 bg-white border-amber-200/50" placeholder="Ej. 2018" value={tempYear} onChange={e => setTempYear(e.target.value)} maxLength={4} inputMode="numeric" />
+                      <Input id="appt-temp-year" containerClassName="h-10 bg-white border-amber-200/50" placeholder="Ej. 2018" value={tempYear} onChange={e => setTempYear(e.target.value)} maxLength={4} inputMode="numeric" />
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
                       <Label htmlFor="appt-temp-name" className="text-[10px] font-bold text-amber-800/70 uppercase tracking-widest flex items-center gap-1.5"><UserIcon className="h-3 w-3" /> Nombre del cliente</Label>
-                      <Input id="appt-temp-name" className="h-10 bg-white border-amber-200/50" placeholder="Nombre completo" value={tempName} onChange={e => setTempName(e.target.value)} />
+                      <Input id="appt-temp-name" containerClassName="h-10 bg-white border-amber-200/50" placeholder="Nombre completo" value={tempName} onChange={e => setTempName(e.target.value)} />
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="appt-temp-phone" className="text-[10px] font-bold text-amber-800/70 uppercase tracking-widest flex items-center gap-1.5"><Phone className="h-3 w-3" /> Teléfono</Label>
-                      <Input id="appt-temp-phone" className="h-10 bg-white border-amber-200/50" placeholder="10 dígitos" value={tempPhone} onChange={e => setTempPhone(e.target.value)} inputMode="tel" />
+                      <Input id="appt-temp-phone" containerClassName="h-10 bg-white border-amber-200/50" placeholder="10 dígitos" value={tempPhone} onChange={e => setTempPhone(e.target.value)} inputMode="tel" />
                     </div>
                   </div>
                  </div>

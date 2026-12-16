@@ -4,8 +4,9 @@ import { Wordmark } from "@/components/brand/wordmark";
 import { Button } from "@/components/ui/button";
 
 /**
- * Llega aquí quien entró con Google sin perfil en `users` o con el perfil archivado (useAuth ya cerró su sesión).
- * Sin redirección automática: la persona decide cuándo volver a intentar (WCAG 2.2.1).
+ * Llega aquí quien no puede entrar: sin perfil en `users`, con el perfil archivado, o con una sesión que Auth cerró (cuenta
+ * deshabilitada, sesiones revocadas, almacenamiento del navegador borrado). useAuth no distingue cuál fue, así que el
+ * texto no afirma ninguna causa. Sin redirección automática: la persona decide cuándo volver a intentar (WCAG 2.2.1).
  */
 export default function AccesoDenegadoPage() {
   return (
@@ -25,8 +26,9 @@ export default function AccesoDenegadoPage() {
               <div>
                 <h1 className="text-xl font-bold tracking-tight">Acceso denegado</h1>
                 <p className="mt-2 leading-relaxed text-muted-foreground">
-                  Tu cuenta de Google no está dada de alta en el personal del taller, o fue dada de baja. Si eres parte
-                  del equipo, pide al administrador que te dé acceso y vuelve a intentarlo.
+                  No pudimos mantener tu sesión abierta con esta cuenta. Puede que se haya cerrado por seguridad o que la
+                  cuenta ya no tenga acceso. Intenta entrar de nuevo; si sigue igual, pide al administrador que revise
+                  tu acceso.
                 </p>
               </div>
             </div>

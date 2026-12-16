@@ -240,7 +240,7 @@ export function InventoryTab({ items, archivedItems, categories, suppliers }: Pr
               placeholder="Buscar nombre, SKU, marca…"
               value={search}
               onChange={(e) => { setSearch(e.target.value); resetPage(); }}
-              className="pl-9 h-10 bg-white border-slate-200"
+              containerClassName="pl-9 h-10 bg-white border-slate-200"
             />
           </div>
 

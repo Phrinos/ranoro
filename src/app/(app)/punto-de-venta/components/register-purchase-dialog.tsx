@@ -271,7 +271,7 @@ export function RegisterPurchaseDialog({ open, onOpenChange, suppliers, items, c
                                   inputMode="decimal"
                                   aria-label={`Cantidad de ${field.itemName}`}
                                   aria-invalid={!!errors.items?.[index]?.quantity}
-                                  className="h-8 px-1 text-center text-xs"
+                                  containerClassName="h-8 px-1 text-center text-xs"
                                   disabled={isSubmitting}
                                   {...form.register(`items.${index}.quantity`, { setValueAs: numberOrNaN })}
                                 />
@@ -282,7 +282,7 @@ export function RegisterPurchaseDialog({ open, onOpenChange, suppliers, items, c
                                   inputMode="decimal"
                                   aria-label={`Costo unitario de ${field.itemName}`}
                                   aria-invalid={!!errors.items?.[index]?.purchasePrice}
-                                  className="h-8 px-1 text-right text-xs"
+                                  containerClassName="h-8 px-1 text-right text-xs"
                                   disabled={isSubmitting}
                                   {...form.register(`items.${index}.purchasePrice`, { setValueAs: numberOrNaN })}
                                 />
@@ -294,7 +294,7 @@ export function RegisterPurchaseDialog({ open, onOpenChange, suppliers, items, c
                                   aria-label={`Nuevo precio de venta de ${field.itemName} (vacío conserva el actual)`}
                                   aria-invalid={!!errors.items?.[index]?.sellingPrice}
                                   placeholder={current ? current.salePrice.toFixed(2) : "Actual"}
-                                  className="h-8 px-1 text-right text-xs"
+                                  containerClassName="h-8 px-1 text-right text-xs"
                                   disabled={isSubmitting}
                                   {...form.register(`items.${index}.sellingPrice`, { setValueAs: numberOrUndefined })}
                                 />
@@ -468,7 +468,7 @@ export function RegisterPurchaseDialog({ open, onOpenChange, suppliers, items, c
                               min="0"
                               inputMode="decimal"
                               placeholder="Opcional"
-                              className="text-right"
+                              containerClassName="text-right"
                               name={field.name}
                               ref={field.ref}
                               onBlur={field.onBlur}
@@ -494,7 +494,7 @@ export function RegisterPurchaseDialog({ open, onOpenChange, suppliers, items, c
                               min="0"
                               inputMode="decimal"
                               placeholder="Opcional"
-                              className="text-right"
+                              containerClassName="text-right"
                               name={field.name}
                               ref={field.ref}
                               onBlur={field.onBlur}

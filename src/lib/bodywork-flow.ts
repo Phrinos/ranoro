@@ -7,10 +7,11 @@
 // servidor, las pantallas y las pruebas. La mecánica (con el flag encendido) sigue su flujo de antes: nada de aquí la
 // toca.
 import { serviceLineOf } from './bodywork';
+import { DEPOSIT } from './constants/business';
 import { round2, toNumber } from './money';
 
-/** D30: el anticipo es el 50 % del total de la orden, fijo; el asesor no lo cambia. */
-export const DEPOSIT_RATE = 0.5;
+/** D30: el anticipo es un porcentaje fijo del total de la orden (fuente: business.ts); el asesor no lo cambia. */
+export const DEPOSIT_RATE = DEPOSIT.percent / 100;
 
 /** Cómo se cobra el anticipo: dinero que entra a caja ese día (sin crédito ni plazos). */
 export const DEPOSIT_PAYMENT_METHODS = ['Efectivo', 'Tarjeta', 'Transferencia'] as const;

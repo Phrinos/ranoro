@@ -1,7 +1,7 @@
 // src/app/(app)/administracion/cortes/page.tsx
 "use client";
 
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { RequirePermission } from "@/components/auth/RequirePermission";
 import { withSuspense } from "@/lib/withSuspense";
@@ -14,7 +14,7 @@ import { ArrowLeft, CheckCircle2, RotateCcw } from "lucide-react";
 import { formatDayKey, formatMx, monthOptions, parseAnyDate } from "@/lib/date-mx";
 import { round2 } from "@/lib/money";
 import { isCutClosed, type DailyCut } from "@/lib/services/finance.service";
-import { useDailyCutsInMonth } from "../hooks/use-finance-data";
+import { useDailyCutsInMonth } from "@/hooks/use-finance-data";
 import { DataStatus } from "../components/data-status";
 import { NetAmount, StatCard, signTone } from "@/components/finance/figures";
 

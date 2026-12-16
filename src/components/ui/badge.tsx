@@ -40,7 +40,7 @@ export interface BadgeProps
 }
 
 function Badge({ className, variant, children, ...props }: BadgeProps) {
-  if (!children) {
+  if (children === null || children === undefined || children === false || children === "") {
     return null
   }
 

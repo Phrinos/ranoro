@@ -25,7 +25,7 @@ import { Label } from "@/components/ui/label";
 import { Search, MoreHorizontal, Pencil, Trash2, Car, PlusCircle, ChevronRight, Fuel } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import type { PricingGroup, OilType } from "@/types";
-import { calcServicePrice, generateGroupName } from "../lib/pricing-calc";
+import { tryCalcServicePrice, generateGroupName } from "../lib/pricing-calc";
 
 const CURRENT_YEAR = new Date().getFullYear();
 
@@ -82,7 +82,8 @@ export function VehiclesListTab({ groups, oils, onOpen, onCreate, onDelete, canC
     if (!g.services?.length) return null;
     const prices: number[] = [];
     for (const svc of g.services) {
-      try { prices.push(calcServicePrice(g, svc, oils).totalPrice); } catch {}
+      const result = tryCalcServicePrice(g, svc, oils);
+      if (result) prices.push(result.totalPrice);
     }
     if (!prices.length) return null;
     return [Math.min(...prices), Math.max(...prices)];
@@ -94,7 +95,7 @@ export function VehiclesListTab({ groups, oils, onOpen, onCreate, onDelete, canC
         <div className="flex items-center gap-3 flex-wrap">
           <div className="relative flex-1 min-w-48 max-w-sm">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input placeholder="Buscar por marca, modelo…" value={search} onChange={e => setSearch(e.target.value)} className="pl-9 bg-white" />
+            <Input placeholder="Buscar por marca, modelo…" value={search} onChange={e => setSearch(e.target.value)} containerClassName="pl-9 bg-white" />
           </div>
           {canCreate && (
             <Button className="bg-primary text-white hover:bg-primary/90 gap-2" onClick={() => setNewGroupOpen(true)}>
@@ -239,27 +240,27 @@ export function VehiclesListTab({ groups, oils, onOpen, onCreate, onDelete, canC
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs">Marca *</Label>
-                <Input value={nMake} onChange={e => setNMake(e.target.value.toUpperCase())} className="bg-white uppercase" placeholder="NISSAN" />
+                <Input value={nMake} onChange={e => setNMake(e.target.value.toUpperCase())} containerClassName="bg-white uppercase" placeholder="NISSAN" />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Modelo *</Label>
-                <Input value={nModel} onChange={e => setNModel(e.target.value.toUpperCase())} className="bg-white uppercase" placeholder="VERSA" />
+                <Input value={nModel} onChange={e => setNModel(e.target.value.toUpperCase())} containerClassName="bg-white uppercase" placeholder="VERSA" />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Año desde</Label>
-                <Input type="number" value={nYearFrom} onChange={e => setNYearFrom(parseInt(e.target.value) || 2015)} className="bg-white" />
+                <Input type="number" value={nYearFrom} onChange={e => setNYearFrom(parseInt(e.target.value) || 2015)} containerClassName="bg-white" />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Año hasta</Label>
-                <Input type="number" value={nYearTo} onChange={e => setNYearTo(parseInt(e.target.value) || CURRENT_YEAR)} className="bg-white" />
+                <Input type="number" value={nYearTo} onChange={e => setNYearTo(parseInt(e.target.value) || CURRENT_YEAR)} containerClassName="bg-white" />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Motor <span className="text-muted-foreground">(opcional)</span></Label>
-                <Input value={nEngine} onChange={e => setNEngine(e.target.value)} className="bg-white" placeholder="1.6L" />
+                <Input value={nEngine} onChange={e => setNEngine(e.target.value)} containerClassName="bg-white" placeholder="1.6L" />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs flex items-center gap-1"><Fuel className="h-3.5 w-3.5 text-amber-500" /> Litros de aceite</Label>
-                <Input type="number" step="0.5" min="0" value={nOilCap} onChange={e => setNOilCap(parseFloat(e.target.value) || 0)} className="bg-white" />
+                <Input type="number" step="0.5" min="0" value={nOilCap} onChange={e => setNOilCap(parseFloat(e.target.value) || 0)} containerClassName="bg-white" />
               </div>
             </div>
           </div>

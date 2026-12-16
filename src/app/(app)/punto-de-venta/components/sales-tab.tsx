@@ -290,7 +290,7 @@ export function SalesTab({ costs }: SalesTabProps) {
               aria-label="Buscar por folio o cliente"
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-              className="pl-8"
+              containerClassName="pl-8"
             />
           </div>
           <div className="flex gap-2 flex-wrap items-center">

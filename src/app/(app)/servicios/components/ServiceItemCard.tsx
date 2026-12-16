@@ -7,7 +7,6 @@ import type { ServiceFormValues } from "@/schemas/service-form";
 import type {
   InventoryItem,
   ServiceTypeRecord,
-  User,
 } from "@/types";
 import { Button } from "@/components/ui/button";
 import { FormField, FormItem } from "@/components/ui/form";
@@ -21,17 +20,8 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { usePermissions } from "@/hooks/usePermissions";
 import { useAuthContext } from "@/lib/contexts/auth-context";
 import { serviceAbilities } from "@/lib/service-permissions";
-import { round2, splitIva } from "@/lib/money";
+import { parseMoney, round2, splitIva } from "@/lib/money";
 import { ServiceSuppliesArray } from "./ServiceSuppliesArray";
-
-const toNumber = (v: unknown): number => {
-  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
-  if (typeof v === "string") {
-    const n = Number(String(v).replace(/[^\d.-]/g, ""));
-    return Number.isFinite(n) ? n : 0;
-  }
-  return 0;
-};
 
 interface ServiceItemCardProps {
   serviceIndex: number;
@@ -41,8 +31,6 @@ interface ServiceItemCardProps {
   onToggleCollapse?: () => void;
   inventoryItems: InventoryItem[];
   serviceTypes: ServiceTypeRecord[];
-  technicians: User[];
-  mode: "service" | "quote";
   onNewInventoryItemCreated: (formData: InventoryItemFormValues) => Promise<InventoryItem>;
   categories: any[];
   suppliers: any[];
@@ -56,8 +44,6 @@ export function ServiceItemCard({
   onToggleCollapse,
   inventoryItems,
   serviceTypes,
-  technicians,
-  mode,
   onNewInventoryItemCreated,
   categories,
   suppliers,
@@ -74,11 +60,11 @@ export function ServiceItemCard({
   const suppliesUsed = useWatch({ control, name: `serviceItems.${serviceIndex}.suppliesUsed` }) as any[] | undefined;
 
   const { totalCostOfSupplies, profit } = useMemo(() => {
-    const price = toNumber(sellingPrice);
+    const price = parseMoney(sellingPrice);
     const supplies = Array.isArray(suppliesUsed) ? suppliesUsed : [];
     const suppliesCost = supplies.reduce((sum, s) => {
-      const unit = toNumber((s as any)?.unitPrice);
-      const qty = toNumber((s as any)?.quantity);
+      const unit = parseMoney((s as any)?.unitPrice);
+      const qty = parseMoney((s as any)?.quantity);
       return sum + unit * qty;
     }, 0);
     // Utilidad sin IVA (D25), igual que serviceMetrics: precio sin IVA − insumos.
@@ -111,7 +97,7 @@ export function ServiceItemCard({
             </p>
           )}
           <p className="pt-1.5">
-            <span className="type-figure text-xl text-foreground">{formatCurrency(toNumber(sellingPrice))}</span>
+            <span className="type-figure text-xl text-foreground">{formatCurrency(parseMoney(sellingPrice))}</span>
           </p>
         </div>
         {!isReadOnly && (

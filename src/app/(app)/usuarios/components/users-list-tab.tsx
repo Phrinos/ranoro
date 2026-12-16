@@ -49,7 +49,7 @@ export function UsersListTab({ users, currentUser }: Props) {
             placeholder="Buscar por nombre, rol o correo…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="pl-8"
+            containerClassName="pl-8"
           />
         </div>
         <div className="flex w-full gap-2 sm:w-auto">

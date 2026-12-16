@@ -1,7 +1,7 @@
 // src/app/(app)/administracion/components/resumen-mensual-tab.tsx
 "use client";
 
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -10,7 +10,7 @@ import { formatCurrency, cn } from "@/lib/utils";
 import { monthOptions, mxMonthRange } from "@/lib/date-mx";
 import { summarizeDepositCash, summarizeMonth } from "@/lib/finance-reports";
 import { StatCard, signTone } from "@/components/finance/figures";
-import { combineMeta, useFixedExpenses, usePayrollRows, useRangeDocs, useReportServices } from "../hooks/use-finance-data";
+import { combineMeta, useFixedExpenses, usePayrollRows, useRangeDocs, useReportServices } from "@/hooks/use-finance-data";
 import { DataStatus } from "./data-status";
 
 interface Line {

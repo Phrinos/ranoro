@@ -45,9 +45,21 @@ export default tseslint.config(
       ...nextPlugin.configs['core-web-vitals'].rules,
       '@next/next/no-img-element': 'off',
 
-      // React Hooks
+      // React Hooks (v7). Fuera por ahora, medidas el 15-dic-2026: set-state-in-effect (24), refs (11),
+      // incompatible-library (11) y preserve-manual-memoization (1); se encienden al refactorizar esos efectos (acta 018).
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
+      'react-hooks/static-components': 'error',
+      'react-hooks/use-memo': 'error',
+      'react-hooks/void-use-memo': 'error',
+      'react-hooks/immutability': 'error',
+      'react-hooks/globals': 'error',
+      'react-hooks/error-boundaries': 'error',
+      'react-hooks/purity': 'error',
+      'react-hooks/set-state-in-render': 'error',
+      'react-hooks/unsupported-syntax': 'warn',
+      'react-hooks/config': 'error',
+      'react-hooks/gating': 'error',
 
       // TypeScript
       '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
@@ -69,24 +81,25 @@ export default tseslint.config(
   },
 
   // ── Archivos Node / config / Firebase Admin ───────────────────────────────
+  // El paquete raíz es "type": "module": sus configs y scripts son ESM. functions/ es CommonJS.
   {
     files: [
       '**/next.config.*',
       '**/postcss.config.*',
-      '**/tailwind.config.*',
       '**/eslint.config.*',
-      '**/prettier.config.*',
       'scripts/**/*.{js,ts}',
-      'src/functions/**/*.{js,ts}',
       'src/lib/firebaseAdmin.{js,ts}',
     ],
     languageOptions: {
       globals: { ...globals.node },
-      sourceType: 'script',
     },
     rules: {
       'no-undef': 'off',
     },
+  },
+  {
+    files: ['functions/eslint.config.js'],
+    languageOptions: { sourceType: 'commonjs' },
   },
 
   // ── Shadcn Command: atributos cmdk-* ─────────────────────────────────────

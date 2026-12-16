@@ -316,8 +316,8 @@ export const TicketContent = React.forwardRef<HTMLDivElement, TicketContentProps
               <div className="text-center">
                 {listedPayments.map((p, index) => (
                   <p key={index}>
-                    {p.method}: {formatCurrency(p.amount)}
-                    {p.folio && ` (Folio: ${p.folio})`}
+                    {textOf(p.method)}: {formatCurrency(toNumber(p.amount))}
+                    {textOf(p.folio) && ` (Folio: ${textOf(p.folio)})`}
                   </p>
                 ))}
               </div>

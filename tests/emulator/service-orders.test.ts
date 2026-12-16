@@ -3,6 +3,7 @@
 // Server Actions). Ver tests/emulator/support/env.ts para correrlo.
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { doc, setDoc, updateDoc } from 'firebase/firestore';
+import { Timestamp } from 'firebase-admin/firestore';
 import { emulatorTestsEnabled } from './support/env';
 
 vi.mock('server-only', () => ({}));
@@ -239,6 +240,17 @@ describe.skipIf(!emulatorTestsEnabled)('órdenes: cobro, cancelación, folio y p
     const invoiced = await seedOrder('cfdi', { status: 'Entregado', invoiceId: 'inv_123', invoiceStatus: 'valid' });
     expect(await svc.cancelService(invoiced, { reason: 'x', actor: ACTOR, allowDelivered: true }).catch(codeOf)).toBe('INVOICED');
     expect((await getMain(invoiced)).status).toBe('Entregado');
+  });
+
+  it('BILL-04: mientras el cliente factura (candado invoicingLockAt vigente) la orden no se cancela; vencido el candado, sí', async () => {
+    const locked = await seedOrder('candado', { invoicingLockAt: Timestamp.now() });
+    expect(await svc.cancelService(locked, { reason: 'x', actor: ACTOR, allowDelivered: false }).catch(codeOf)).toBe('INVOICED');
+    expect((await getMain(locked)).status).toBe('En Taller');
+
+    const expired = await seedOrder('candado-vencido', { invoicingLockAt: Timestamp.fromMillis(Date.now() - 10 * 60_000) });
+    const outcome = await svc.cancelService(expired, { reason: 'x', actor: ACTOR, allowDelivered: false });
+    expect(outcome.alreadyCancelled).toBe(false);
+    expect((await getMain(expired)).status).toBe('Cancelado');
   });
 
   it('SRV-V03: en una orden entregada el guardado no reescribe trabajos, total ni estado (los devuelve en plan.locked)', async () => {

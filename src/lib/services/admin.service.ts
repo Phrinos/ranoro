@@ -179,7 +179,8 @@ const saveUser = async (input: SaveUserInput, isNew: boolean, adminUser: User): 
     if (!isSuperAdminRole(adminUser.role)) throw new Error("Solo un Superadministrador puede guardar usuarios.");
     if (!FIXED_ROLES.includes(input.role)) throw new Error("El rol debe ser Superadministrador, Asesor o Técnico.");
 
-    const { id: userId, hr, ...userData } = input;
+    // Al editar, `role` lo escribe el servidor junto con la guarda de último Superadministrador (syncFirebaseAuthUser).
+    const { id: userId, hr, role, ...userData } = input;
     const hrError = staffHrError(hr);
     if (hrError) throw new Error(hrError);
     const cleanedData = cleanObjectForFirestore(userData);
@@ -190,7 +191,7 @@ const saveUser = async (input: SaveUserInput, isNew: boolean, adminUser: User): 
     try {
         const batch = writeBatch(db);
         if (isNew) {
-            batch.set(userRef, { ...cleanedData, createdAt: serverTimestamp() });
+            batch.set(userRef, { ...cleanedData, role, createdAt: serverTimestamp() });
         } else {
             batch.set(userRef, { ...cleanedData, monthlySalary: deleteField(), commissionRate: deleteField() }, { merge: true });
         }
@@ -216,27 +217,20 @@ const saveUser = async (input: SaveUserInput, isNew: boolean, adminUser: User): 
 };
 
 /**
- * Archives or un-archives a user in Firestore.
- * @param userId - The ID of the user to archive/un-archive.
- * @param archive - Boolean indicating whether to archive (true) or un-archive (false).
- * @param adminUser - The administrator performing the action.
+ * Deja constancia en la bitácora de que se archivó o restauró a un usuario. El estado `isArchived` lo escribe el
+ * servidor (setUserArchivedAuthAction) en la misma transacción que la guarda de último Superadministrador.
  */
-const archiveUser = async (userId: string, archive: boolean, adminUser: User): Promise<void> => {
+const logUserArchived = async (userId: string, archive: boolean, adminUser: User): Promise<void> => {
     if (!db) throw new Error("Database not initialized.");
-    const userDocRef = doc(db, 'users', userId);
-    
     try {
-        const userDoc = await getDoc(userDocRef);
+        const userDoc = await getDoc(doc(db, 'users', userId));
         const userName = userDoc.exists() ? userDoc.data().name : `ID ${userId}`;
-
-        await updateDoc(userDocRef, { isArchived: archive });
-
         const action = archive ? 'Archivar' : 'Restaurar';
         const description = `${archive ? 'Archivó' : 'Restauró'} al usuario "${userName}".`;
         await logAudit(action, description, { entityType: 'Usuario', entityId: userId, userId: adminUser.id, userName: adminUser.name });
     } catch (error) {
-        console.error(`Error archiving user ${userId}:`, error instanceof Error ? error.message : String(error));
-        throw new Error(`Failed to archive user. ${error instanceof Error ? error.message : ''}`, { cause: error });
+        console.error(`Error logging archive of ${userId}:`, error instanceof Error ? error.message : String(error));
+        throw new Error(`Failed to log archive. ${error instanceof Error ? error.message : ''}`, { cause: error });
     }
 };
 
@@ -302,7 +296,7 @@ export const adminService = {
     saveUser,
     getStaffHr,
     onStaffHrUpdate,
-    archiveUser,
+    logUserArchived,
     saveRolePermissions,
     deleteRole,
     logAudit,

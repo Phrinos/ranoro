@@ -1,7 +1,7 @@
 // src/app/(app)/dashboard/page.tsx
 "use client";
 
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, CalendarCheck, Layers, Package, Plus, Receipt, RefreshCw, Wallet } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -18,8 +18,8 @@ import { formatDayKey, formatMonthKey, mxDayKey, mxDayRange, mxMonthKey, mxMonth
 import { useWorkshopConfig } from '@/lib/workshop/use-workshop-config';
 import { cn, formatCurrency } from '@/lib/utils';
 import type { InventoryItem, ServiceRecord } from '@/types';
-import { inventoryCostsFrom } from '@/lib/services/finance.service';
-import { combineMeta, useInventoryDocs, useRangeDocs, useReportServices } from '../administracion/hooks/use-finance-data';
+import { inventoryCostsFrom } from '@/lib/money-helpers';
+import { combineMeta, useInventoryDocs, useRangeDocs, useReportServices } from '@/hooks/use-finance-data';
 import { DashboardCharts } from './components/DashboardCharts';
 import { PromisesPanel, StagePanel } from './components/workshop-panels';
 

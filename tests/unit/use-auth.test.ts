@@ -202,3 +202,26 @@ describe('useAuth: a dónde termina cada fin de sesión', () => {
     expect(h.signOut).not.toHaveBeenCalled();
   });
 });
+
+describe('useAuth: sesión que Auth ya cerró', () => {
+  it('sin sesión de Auth pero con el día guardado: borra la caché sin esperar una cola que ya no es suya', async () => {
+    store.set(MARKER, '2026-12-15');
+    mount();
+    h.authCallback?.(null);
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith('/acceso-denegado'));
+    expect(h.flushPendingWrites).not.toHaveBeenCalled();
+    expect(h.clearFirestoreCache).toHaveBeenCalledTimes(1);
+    expect(h.signOut).not.toHaveBeenCalled();
+  });
+});
+
+describe('useAuth: el cierre diario usa el día guardado en este equipo', () => {
+  it('la misma cuenta entró hoy en otro equipo (lastSignInTime de hoy) y aquí quedó el día de ayer → /login', async () => {
+    store.set(MARKER, '2000-01-01');
+    mount();
+    h.authCallback?.(user({ metadata: { lastSignInTime: new Date().toUTCString() } }));
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith('/login'));
+    expect(h.flushPendingWrites).toHaveBeenCalledTimes(1);
+    expect(h.signOut).toHaveBeenCalledTimes(1);
+  });
+});

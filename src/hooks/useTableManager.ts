@@ -4,6 +4,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { isWithinInterval, isValid, startOfDay, endOfDay, compareAsc, compareDesc } from 'date-fns';
 import { parseDate } from '@/lib/forms';
+import { clampPage, isDateSortKey } from '@/lib/table-manager';
 
 interface DateRange {
     from: Date | undefined;
@@ -20,6 +21,8 @@ interface UseTableManagerOptions<T> {
   itemsPerPage?: number;
   initialDateRange?: DateRange;
   minSearchLength?: number;
+  /** Claves de orden que son fechas; por omisión las de las listas de órdenes (serviceDate, deliveryDateTime). */
+  dateSortKeys?: readonly string[];
 }
 
 const getNestedValue = (obj: any, path: string) =>
@@ -40,6 +43,7 @@ export function useTableManager<T extends Record<string, any>>({
   itemsPerPage = 20,
   initialDateRange,
   minSearchLength = 0,
+  dateSortKeys,
 }: UseTableManagerOptions<T>) {
   const [searchTerm, setSearchTerm] = useState('');
   const [sortOption, setSortOption] = useState<string>(initialSortOption);
@@ -118,7 +122,7 @@ export function useTableManager<T extends Record<string, any>>({
       const isAsc = dir === 'asc';
       
       data.sort((a, b) => {
-        const isDateKey = sortKey.toLowerCase().includes('date') || sortKey.toLowerCase().includes('at');
+        const isDateKey = isDateSortKey(sortKey, dateSortKeys);
 
         if (isDateKey) {
             const da = getSortDate(a, sortKey);
@@ -151,7 +155,7 @@ export function useTableManager<T extends Record<string, any>>({
     }
 
     return data;
-  }, [initialData, searchTerm, sortOption, dateRange, otherFilters, searchKeys, dateFilterKey, minSearchLength]);
+  }, [initialData, searchTerm, sortOption, dateRange, otherFilters, searchKeys, dateFilterKey, minSearchLength, dateSortKeys]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -160,13 +164,19 @@ export function useTableManager<T extends Record<string, any>>({
   const totalItems = fullFilteredData.length;
   const totalPages = Math.ceil(totalItems / itemsPerPage);
 
-  const paginatedData = useMemo(() => {
-    const startIndex = (currentPage - 1) * itemsPerPage;
-    return fullFilteredData.slice(startIndex, startIndex + itemsPerPage);
-  }, [fullFilteredData, currentPage, itemsPerPage]);
+  const page = clampPage(currentPage, totalPages);
 
-  const goToNextPage = () => setCurrentPage(p => Math.min(p + 1, totalPages));
-  const goToPreviousPage = () => setCurrentPage(p => Math.max(1, p - 1));
+  useEffect(() => {
+    setCurrentPage(p => clampPage(p, totalPages));
+  }, [totalPages]);
+
+  const paginatedData = useMemo(() => {
+    const startIndex = (page - 1) * itemsPerPage;
+    return fullFilteredData.slice(startIndex, startIndex + itemsPerPage);
+  }, [fullFilteredData, page, itemsPerPage]);
+
+  const goToNextPage = () => setCurrentPage(p => Math.min(clampPage(p, totalPages) + 1, totalPages));
+  const goToPreviousPage = () => setCurrentPage(p => Math.max(1, clampPage(p, totalPages) - 1));
 
   return {
     searchTerm,
@@ -180,15 +190,15 @@ export function useTableManager<T extends Record<string, any>>({
     paginatedData,
     filteredData: paginatedData,
     fullFilteredData,
-    currentPage,
+    currentPage: page,
     totalPages,
     totalItems,
     goToNextPage,
     goToPreviousPage,
-    canGoNext: currentPage < totalPages,
-    canGoPrevious: currentPage > 1,
+    canGoNext: page < totalPages,
+    canGoPrevious: page > 1,
     minSearchLength,
     isSearchActive: searchTerm.trim().length >= Math.max(1, minSearchLength),
-    paginationSummary: `Mostrando ${paginatedData.length > 0 ? (currentPage - 1) * itemsPerPage + 1 : 0} a ${Math.min(currentPage * itemsPerPage, totalItems)} de ${totalItems} resultados`,
+    paginationSummary: `Mostrando ${paginatedData.length > 0 ? (page - 1) * itemsPerPage + 1 : 0} a ${Math.min(page * itemsPerPage, totalItems)} de ${totalItems} resultados`,
   };
 }

@@ -3,7 +3,7 @@
 Sistema de gestión para un **taller mecánico en Aguascalientes, México** (Ranoro). Next.js 16 (App Router) + Firebase. Este archivo es la capa de **dominio**; las convenciones generales (idioma, estilo, árbol-siempre-verde, patrones Firestore/Next, secretos) viven en las convenciones globales y NO se repiten aquí. Historia de cortes: `docs/historial/INDEX.md` (abre solo el acta que necesites).
 
 ## Stack y deploy
-- **Frontend:** Next.js 16 App Router (`src/app`), TypeScript strict, shadcn/ui + Radix, Tailwind, React Hook Form + Zod, framer-motion. Paquete npm se llama `ranoro`.
+- **Frontend:** Next.js 16 App Router (`src/app`), TypeScript strict, shadcn/ui + Radix, Tailwind, React Hook Form + Zod. Paquete npm se llama `ranoro`.
 - **Backend:** Firebase. Firestore (rules en `firestore.rules`, indexes en `firestore.indexes.json`), Storage (`storage.rules`), Cloud Functions de cron en `functions/` (codebase `backend`, Node 24). `functions/lib/` NO se versiona: lo compila el `predeploy` de `firebase.json` (acta 001).
 - **Hosting del Next:** **Firebase App Hosting** (`apphosting.yaml`, `maxInstances: 2`; la revisa el Corte 14 del plan durango-carroceria). App Hosting **reconstruye y despliega el front automáticamente con cada `git push` a `main`**. Proyecto Firebase: `ranoro-jm8l0` (`.firebaserc`).
 - **OJO — sin `hosting` en `firebase.json`:** el bloque legacy (rewrite `** → nextServer`, una function que no existe) se quitó; `functions/src/index.ts` exporta crons y la callable `forceGenerateDashboardStats`, y el front lo sirve App Hosting. `firebase.json` › functions › `ignore` excluye llaves y `.env*` del paquete de deploy (`functions/` guarda una llave local ignorada por git). **Nunca** agregues `hosting` a un deploy.

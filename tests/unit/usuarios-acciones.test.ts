@@ -9,28 +9,78 @@ interface StoredUser {
 
 const h = vi.hoisted(() => ({
   actor: { uid: 'super-a', role: 'Superadministrador', isService: false },
+  /** Si se define, decide quién actúa según el idToken (para dos Superadministradores a la vez). */
+  actorByToken: null as Record<string, string> | null,
   users: [] as StoredUser[],
+  /** Cola que serializa las transacciones, como Firestore (un conflicto repite la transacción con datos nuevos). */
+  txQueue: Promise.resolve() as Promise<unknown>,
+  txCount: 0,
+  /** Concurrencia optimista como el Admin SDK: el callback corre sin bloqueo y se repite si otro commit llegó antes. */
+  optimistic: false,
+  version: 0,
+  directWrites: 0,
   profileGet: vi.fn(),
   auth: {
     createUser: vi.fn(),
+    getUser: vi.fn(),
     getUserByEmail: vi.fn(),
     updateUser: vi.fn(),
     revokeRefreshTokens: vi.fn(),
   },
 }));
 
-vi.mock('@/lib/server-auth', () => ({ requireActionAuth: vi.fn(async () => h.actor) }));
+vi.mock('@/lib/server-auth', () => ({
+  requireActionAuth: vi.fn(async (token: string) =>
+    h.actorByToken ? { ...h.actor, uid: h.actorByToken[token] } : h.actor,
+  ),
+}));
 vi.mock('@/lib/firebaseAdmin', () => ({
   getAdminAuth: () => h.auth,
   getAdminDb: () => ({
     collection: () => ({
-      doc: () => ({ get: h.profileGet }),
+      doc: (id: string) => ({
+        id,
+        get: h.profileGet,
+        set: async (patch: Partial<StoredUser>) => void Object.assign(h.users.find((u) => u.id === id) ?? {}, patch),
+      }),
       select: () => ({
         get: async () => ({
           docs: h.users.map((u) => ({ id: u.id, get: (field: keyof StoredUser) => u[field] })),
         }),
       }),
     }),
+    runTransaction: async <T,>(fn: (tx: unknown) => Promise<T>): Promise<T> => {
+      if (h.optimistic) {
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          h.txCount += 1;
+          const start = h.version;
+          const writes: [string, Partial<StoredUser>][] = [];
+          const result = await fn({
+            get: (query: { get: () => Promise<unknown> }) => query.get(),
+            set: (ref: { id: string }, patch: Partial<StoredUser>) => void writes.push([ref.id, patch]),
+          });
+          await Promise.resolve();
+          if (h.version !== start) continue;
+          for (const [id, patch] of writes) Object.assign(h.users.find((u) => u.id === id) ?? {}, patch);
+          if (writes.length > 0) h.version += 1;
+          return result;
+        }
+        throw Object.assign(new Error('aborted'), { code: 'aborted' });
+      }
+      const run = h.txQueue.then(() => {
+        h.txCount += 1;
+        const tx = {
+          get: (query: { get: () => Promise<unknown> }) => query.get(),
+          set: (ref: { id: string }, patch: Partial<StoredUser>) => {
+            const user = h.users.find((u) => u.id === ref.id);
+            if (user) Object.assign(user, patch);
+          },
+        };
+        return fn(tx);
+      });
+      h.txQueue = run.catch(() => undefined);
+      return run;
+    },
   }),
 }));
 
@@ -51,12 +101,18 @@ function orphan(providerIds: string[], disabled = false) {
 beforeEach(() => {
   vi.clearAllMocks();
   h.actor.uid = 'super-a';
+  h.actorByToken = null;
+  h.txCount = 0;
+  h.optimistic = false;
+  h.version = 0;
   h.users = [
     { id: 'super-a', role: 'Superadministrador' },
     { id: 'super-b', role: 'Superadministrador' },
     { id: 'tec', role: 'Tecnico' },
   ];
   h.auth.updateUser.mockResolvedValue({});
+  h.auth.getUser.mockResolvedValue({});
+  h.auth.getUserByEmail.mockImplementation(async (email: string) => ({ uid: email.split('@')[0] }));
   h.auth.revokeRefreshTokens.mockResolvedValue(undefined);
 });
 
@@ -165,5 +221,87 @@ describe('guardas en el servidor: cambiar el rol', () => {
   it('editar sin cambiar el rol, o cambiar el de otro rol, pasa', async () => {
     await expect(edit('super-a', 'Superadministrador')).resolves.toEqual({ ok: true, uid: 'super-a' });
     await expect(edit('tec', 'Asesor')).resolves.toEqual({ ok: true, uid: 'tec' });
+  });
+});
+
+describe('guardas en el servidor: la comprobación y la escritura van juntas', () => {
+  const archiveAs = (token: string, userId: string) =>
+    setUserArchivedAuthAction({ idToken: token, userId, archived: true });
+  const demoteAs = (token: string, id: string) =>
+    syncFirebaseAuthUser({ idToken: token, id, email: `${id}@taller.test`, name: id, role: 'Asesor' });
+
+  it('dos Superadministradores que se archivan a la vez no dejan cero activos', async () => {
+    h.users = [
+      { id: 'super-a', role: 'Superadministrador' },
+      { id: 'super-b', role: 'Superadministrador' },
+    ];
+    h.actorByToken = { 'tok-a': 'super-a', 'tok-b': 'super-b' };
+    const results = await Promise.all([archiveAs('tok-a', 'super-b'), archiveAs('tok-b', 'super-a')]);
+    expect(results.filter((r) => r.success)).toHaveLength(1);
+    expect(h.users.filter((u) => u.role === 'Superadministrador' && !u.isArchived)).toHaveLength(1);
+  });
+
+  it('dos Superadministradores que se quitan el rol a la vez no dejan cero', async () => {
+    h.users = [
+      { id: 'super-a', role: 'Superadministrador' },
+      { id: 'super-b', role: 'Superadministrador' },
+    ];
+    h.actorByToken = { 'tok-a': 'super-a', 'tok-b': 'super-b' };
+    const results = await Promise.all([demoteAs('tok-a', 'super-b'), demoteAs('tok-b', 'super-a')]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(h.users.filter((u) => u.role === 'Superadministrador')).toHaveLength(1);
+  });
+
+  it('archivar y cambiar el rol escriben en el servidor dentro de una transacción', async () => {
+    await archiveAs('t', 'tec');
+    expect(h.users.find((u) => u.id === 'tec')?.isArchived).toBe(true);
+    await demoteAs('t', 'tec');
+    expect(h.users.find((u) => u.id === 'tec')?.role).toBe('Asesor');
+    expect(h.txCount).toBe(2);
+  });
+
+  it('con reintentos de la transacción, el que pierde no deja deshabilitada ninguna cuenta en Auth', async () => {
+    h.optimistic = true;
+    h.users = [
+      { id: 'super-a', role: 'Superadministrador' },
+      { id: 'super-b', role: 'Superadministrador' },
+    ];
+    h.actorByToken = { 'tok-a': 'super-a', 'tok-b': 'super-b' };
+    const disabled = new Map<string, boolean>();
+    h.auth.updateUser.mockImplementation(async (uid: string, patch: { disabled?: boolean }) => {
+      if (patch.disabled !== undefined) disabled.set(uid, patch.disabled);
+      return {};
+    });
+    const results = await Promise.all([archiveAs('tok-a', 'super-b'), archiveAs('tok-b', 'super-a')]);
+    expect(h.txCount).toBeGreaterThan(2);
+    expect(results.filter((r) => r.success)).toHaveLength(1);
+    expect(h.users.filter((u) => !u.isArchived)).toHaveLength(1);
+    expect(['super-a', 'super-b'].filter((id) => disabled.get(id) !== true)).toHaveLength(1);
+  });
+
+  it('si Auth falla después de escribir, se deshace la escritura', async () => {
+    h.auth.updateUser.mockRejectedValueOnce(Object.assign(new Error('caída'), { code: 'auth/internal-error' }));
+    const result = await archiveAs('t', 'tec');
+    expect(result.success).toBe(false);
+    expect(h.users.find((u) => u.id === 'tec')?.isArchived).toBe(false);
+  });
+
+  it('un correo de otra cuenta se rechaza antes de escribir el rol', async () => {
+    h.auth.getUserByEmail.mockResolvedValueOnce({ uid: 'otra-cuenta' });
+    await expect(demoteAs('t', 'tec')).resolves.toEqual({ ok: false, error: 'Ya hay un usuario con ese correo.' });
+    expect(h.txCount).toBe(0);
+    expect(h.users.find((u) => u.id === 'tec')?.role).toBe('Tecnico');
+  });
+
+  it('un registro heredado sin cuenta de Auth no escribe el rol', async () => {
+    h.auth.getUser.mockRejectedValueOnce(Object.assign(new Error('no'), { code: 'auth/user-not-found' }));
+    const result = await demoteAs('t', 'tec');
+    expect(result.ok).toBe(false);
+    expect(h.txCount).toBe(0);
+  });
+
+  it('una guarda que bloquea no escribe nada', async () => {
+    await archiveAs('t', 'super-a');
+    expect(h.users.find((u) => u.id === 'super-a')?.isArchived).toBeUndefined();
   });
 });

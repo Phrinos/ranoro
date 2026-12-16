@@ -5,7 +5,7 @@ import { posFormSchema } from '@/schemas/pos-form-schema';
 import { paymentDetailsSchema } from '@/schemas/payment-details-form-schema';
 
 const LARGOS = ['Tarjeta 9 MSI', 'Tarjeta 12 MSI', 'Tarjeta 18 MSI', 'Tarjeta 24 MSI'] as const;
-const MENSAJE = 'Ese plazo ya no se ofrece: solo 3 y 6 MSI.';
+const MENSAJE = 'Elige un método de pago válido (a meses, solo 3 y 6 MSI).';
 
 const venta = (method: string) => ({
   items: [{ inventoryItemId: 'inv-1', itemName: 'Pieza', quantity: 1, unitPrice: 100, totalPrice: 100 }],
@@ -15,8 +15,9 @@ const cobro = (method: string) => ({ payments: [{ method, amount: 100, folio: 'F
 const mensajes = (r: { success: boolean; error?: { issues: { message: string }[] } }) => r.error?.issues.map((i) => i.message) ?? [];
 
 describe('D25: los plazos de 9 a 24 MSI ya no entran por ningún formulario de cobro', () => {
-  it('isOfferedPaymentMethod: fuera solo los plazos sin tasa', () => {
-    expect(PAYMENT_METHODS.filter(isOfferedPaymentMethod)).toEqual(PAYMENT_METHODS.filter((m) => !(LARGOS as readonly string[]).includes(m)));
+  it('PAYMENT_METHODS ya no lista los plazos sin tasa, y isOfferedPaymentMethod sigue rechazándolos', () => {
+    expect(PAYMENT_METHODS.filter((m) => (LARGOS as readonly string[]).includes(m))).toEqual([]);
+    expect(LARGOS.filter(isOfferedPaymentMethod)).toEqual([]);
   });
 
   it.each(LARGOS)('%s se rechaza en el POS y en el cobro de órdenes', (method) => {

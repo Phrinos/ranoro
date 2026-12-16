@@ -11,12 +11,13 @@ import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { addDays } from 'date-fns';
-import type { Vehicle, InventoryItem, SupplyStatus } from '../../src/types';
+import type { Vehicle, InventoryItem } from '../../src/types';
+import type { SupplyStatus } from '../../src/lib/bodywork-flow';
 import { WORKSHOP_DEFAULTS } from '../../src/lib/workshop/config.ts';
 import { getBodyPanel, getTreatment } from '../../src/lib/bodywork.ts';
 import type { BodyPanelId, BodyworkStageId, TreatmentId } from '../../src/lib/bodywork';
 import { PROMO } from '../../src/lib/constants/business.ts';
-import { round2 } from '../../src/lib/money.ts';
+import { IVA_RATE, round2 } from '../../src/lib/money.ts';
 import { hrDocPath } from '../../src/lib/hr.ts';
 import type * as BodyworkFlow from '../../src/lib/bodywork-flow';
 import type * as BodyworkOrder from '../../src/lib/bodywork-order';
@@ -231,7 +232,7 @@ const afinacion = { id: 'emu-item-afinacion', name: 'Afinación mayor', itemName
 
 function servicio(id: string, folio: string, v: Vehicle, status: string, subStatus: string, fechas: Record<string, string>, items: typeof aceite[], extra: Record<string, unknown> = {}) {
   const total = items.reduce((s, it) => s + it.sellingPrice * it.quantity, 0);
-  const subTotal = Math.round((total / 1.16) * 100) / 100;
+  const subTotal = round2(total / (1 + IVA_RATE));
   const costo = items.reduce((s, it) => s + it.suppliesUsed.reduce((c, su) => c + su.unitPrice * su.quantity, 0), 0);
   const datos = {
     folio,
@@ -320,13 +321,13 @@ const VENTAS = [
 ];
 for (const [i, s] of VENTAS.entries()) {
   const total = s.items.reduce((a, it) => a + it.qty * it.unit, 0);
-  const subTotal = total / 1.16;
+  const subTotal = round2(total / (1 + IVA_RATE));
   const fecha = iso(0, s.hora);
   poner('sales', s.id, {
     saleDate: fecha,
     items: s.items.map((it) => ({ itemId: it.inv, inventoryItemId: it.inv, itemName: it.nombre, quantity: it.qty, total: it.qty * it.unit, isService: false })),
     subTotal,
-    tax: total - subTotal,
+    tax: round2(total - subTotal),
     totalAmount: total,
     payments: [{ method: s.metodo, amount: total, folio: `EMU-V-000${i + 1}` }],
     customerName: 'Cliente Mostrador',
@@ -389,7 +390,6 @@ poner('cashDrawerTransactions', 'emu-cash-svc-mixto-comision', {
   concept: 'Comisión Terminal (Tarjeta) - Servicio #EMU-0006',
   userId: asesor.uid, userName: asesor.name, relatedType: 'Servicio', relatedId: 'emu-svc-entregado-mixto', paymentMethod: 'Tarjeta', ...meta,
 });
-poner('cashDrawerState', 'initialBalance', { balance: 1000, date: iso(-1, '08:00'), setByUserId: AUTHOR_UID, setByUserName: AUTHOR_NAME, ...meta });
 
 // ── Carrocería: una orden en cada fase antes y después del ingreso (Corte 21: D8, D30–D32) ──────────────────────
 // Cotización → valoración → Autorizado (anticipo) → pintura y piezas → ingreso propuesto → confirmado → En Taller

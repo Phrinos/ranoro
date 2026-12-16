@@ -1,7 +1,7 @@
 // src/app/(app)/administracion/components/corte-diario-tab.tsx
 "use client";
 
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ import { financeService, isCutClosed } from "@/lib/services/finance.service";
 import { useAuthContext } from "@/lib/contexts/auth-context";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useToast } from "@/hooks/use-toast";
-import { useCashDay, useDailyCut, combineMeta } from "../hooks/use-finance-data";
+import { useCashDay, useDailyCut, combineMeta } from "@/hooks/use-finance-data";
 import { DailyCutDialog } from "./dialogs/daily-cut-dialog";
 import { ReasonDialog } from "./dialogs/reason-dialog";
 import { DataStatus } from "./data-status";

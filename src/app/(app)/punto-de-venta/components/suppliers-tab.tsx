@@ -125,7 +125,7 @@ export function SuppliersTab({ suppliers }: Props) {
         <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
           <div className="relative flex-1 min-w-[200px]">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input aria-label="Buscar proveedor" placeholder="Buscar nombre, contacto, RFC…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-8" />
+            <Input aria-label="Buscar proveedor" placeholder="Buscar nombre, contacto, RFC…" value={search} onChange={(e) => setSearch(e.target.value)} containerClassName="pl-8" />
           </div>
           {canManage && (
             <Button onClick={openNew} className="w-full sm:w-auto">

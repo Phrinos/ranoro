@@ -5,28 +5,11 @@ import type { PromiseLogEntry } from "@/lib/service-promise";
 import type { StageLogEntry } from "@/lib/bodywork-order";
 import type { AppointmentKind, PaintSupply, SupplyStatus } from "@/lib/bodywork-flow";
 
-export type { BodyPanelId, BodyworkStageId, ServiceLine, ServiceSubStatus, TreatmentId, PromiseLogEntry, StageLogEntry };
-export type { AppointmentKind, PaintSupply, SupplyStatus };
-
-// ✅ Roles: tu UI compara contra "Superadministrador" y también tienes data legacy "superadmin"
-export type AppRoleName =
-  | "Superadministrador"
-  | "Administrador"
-  | "Supervisor"
-  | "Asesor"
-  | "Recepcionista"
-  | "Técnico"
-  | "Cajero"
-  | "Usuario"
-  // legacy si existe en data vieja:
-  | "Admin"
-  | "superadmin"
-  | "admin"
-  | "user";
+export type { AppointmentKind };
 
 export type AppRole = {
   id: string;
-  name: AppRoleName | string;
+  name: string;
   permissions: string[];
 };
 
@@ -37,10 +20,6 @@ export type PaymentMethod =
   | "Tarjeta MSI" // legacy support
   | "Tarjeta 3 MSI"
   | "Tarjeta 6 MSI"
-  | "Tarjeta 9 MSI"
-  | "Tarjeta 12 MSI"
-  | "Tarjeta 18 MSI"
-  | "Tarjeta 24 MSI"
   | "Transferencia"
   | "Transferencia/Contadora"
   | "Crédito";
@@ -49,10 +28,6 @@ export const PAYMENT_METHODS = [
   "Tarjeta",
   "Tarjeta 3 MSI",
   "Tarjeta 6 MSI",
-  "Tarjeta 9 MSI",
-  "Tarjeta 12 MSI",
-  "Tarjeta 18 MSI",
-  "Tarjeta 24 MSI",
   "Transferencia",
   "Transferencia/Contadora",
   "Crédito",
@@ -206,30 +181,20 @@ export type SaleReceipt = {
   totalAmount: number;
   totalCost?: number;
   items: SaleLineItem[];
-  payments?: any[];
-  [k: string]: any;
-};
-
-export type TicketType = ServiceRecord | SaleReceipt;
-
-// ✅ Cash drawer types
-export type CashDrawerTransactionType =
-  | "Entrada"
-  | "Salida"
-  | "Venta"
-  | "Servicio"
-  | "in"
-  | "out";
-
-export type CashDrawerTransaction = {
-  id: string;
-  date: string;
-  type: CashDrawerTransactionType;
-  amount: number;
-  note?: string;
-  userId?: string;
-  userName?: string;
-  [k: string]: any;
+  subTotal?: number;
+  tax?: number;
+  payments?: Payment[];
+  customerName?: string;
+  customerPhone?: string;
+  saleDate?: string;
+  status?: string;
+  creditAmount?: number;
+  creditPaid?: number;
+  creditPayments?: Array<{ amount?: number }>;
+  creditStatus?: string;
+  costBasis?: "frozen";
+  cashReceived?: number;
+  changeGiven?: number;
 };
 
 // ✅ AuditLog
@@ -308,14 +273,7 @@ export interface InventoryItem {
   rendimiento?: number;
   itemName?: string;
   inventoryItemId?: string;
-}
-
-export interface MonthlyFixedExpense {
-  id: string;
-  name: string;
-  amount: number;
-  date: string;
-  category?: string;
+  isArchived?: boolean;
 }
 
 export interface User {
@@ -323,22 +281,11 @@ export interface User {
   name: string;
   role: string;
   isArchived?: boolean;
-  monthlySalary?: number;
-  commissionRate?: number;
   phone?: string;
   functions?: string[];
   hireDate?: string;
   signatureDataUrl?: string;
   email?: string;
-}
-
-export interface Personnel {
-  id: string;
-  name: string;
-  role: string;
-  isArchived?: boolean;
-  standardHoursPerDay?: number;
-  monthlySalary?: number;
 }
 
 // Los docs viejos de `vehicles` pueden traer campos de la flotilla retirada: la app ya no los lee ni los escribe
@@ -466,33 +413,3 @@ export type PayableAccount = {
   paidAmount?: number;
   supplier?: Supplier;
 };
-
-export interface NavigationEntry {
-  path?: string;
-  isActive?: boolean;
-  label?: string;
-  icon?: React.ElementType;
-  groupTag?: string;
-  permissions?: string[];
-}
-
-export interface Area {
-  id: string;
-  name: string;
-}
-
-export interface InitialCashBalance {
-  id: string;
-  amount: number;
-  timestamp: string;
-}
-
-export interface MonthlyBalances {
-  id: string; // ej. "2026-04"
-  cashTotal: number;
-  cardTotal: number;
-  transferTotal: number;
-  lastUpdated: string;
-  updatedBy: string;
-}
-

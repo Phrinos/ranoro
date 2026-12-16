@@ -404,7 +404,7 @@ export function HistoryList({
           placeholder="Buscar por folio, placa, nombre, vehículo…"
           value={tm.searchTerm}
           onChange={(e) => tm.onSearchTermChange(e.target.value)}
-          className="w-full min-w-0 lg:flex-1"
+          containerClassName="w-full min-w-0 lg:flex-1"
           leftIcon={<Search className="h-4 w-4 text-subtle-foreground" aria-hidden />}
           rightIcon={
             tm.searchTerm ? (

@@ -10,8 +10,8 @@ import {
 } from "@/lib/date-mx";
 import { buildMovementRows, summarizeDepositCash } from "@/lib/finance-reports";
 import { round2 } from "@/lib/money";
-import { inventoryCostsFrom } from "@/lib/services/finance.service";
-import { combineMeta, useInventoryDocs, useRangeDocs, useReportServices } from "../hooks/use-finance-data";
+import { inventoryCostsFrom } from "@/lib/money-helpers";
+import { combineMeta, useInventoryDocs, useRangeDocs, useReportServices } from "@/hooks/use-finance-data";
 import { ManualCashDialog } from "./dialogs/manual-cash-dialog";
 import { DetallesReporteContent, type PickerRange } from "./detalles-reporte-content";
 

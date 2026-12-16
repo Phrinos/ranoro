@@ -70,7 +70,7 @@ export function QuotesList({ vehicles, personnel, currentUser, onView }: QuotesL
           placeholder="Buscar por placa, cliente..."
           value={tm.searchTerm}
           onChange={(e) => tm.onSearchTermChange(e.target.value)}
-          className="w-full sm:max-w-sm sm:flex-1"
+          containerClassName="w-full sm:max-w-sm sm:flex-1"
           leftIcon={<Search className="h-4 w-4 text-subtle-foreground" aria-hidden />}
           rightIcon={
             tm.searchTerm ? (

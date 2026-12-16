@@ -17,7 +17,7 @@ export function commissionRate(method: unknown): number {
   return 0;
 }
 
-/** D25: los plazos de 9 a 24 MSI ya no se ofrecen; siguen en PAYMENT_METHODS solo para leer lo histórico. */
+/** D25: de 9 a 24 MSI ya no se ofrecen; los documentos viejos aún los traen como texto y aquí se rechazan (sin tasa). */
 export const isOfferedPaymentMethod = (method: unknown): boolean =>
   !String(method ?? '').includes('MSI') || commissionRate(method) > 0;
 

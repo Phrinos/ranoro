@@ -82,7 +82,7 @@ function PriceInput({ label, field, required }: { label: string; field: Controll
         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-bold">$</span>
         <Input
           type="number" step="0.01" min="0"
-          className="bg-white border-slate-200 h-10 pl-7 text-right font-mono tabular-nums"
+          containerClassName="bg-white border-slate-200 h-10 pl-7 text-right font-mono tabular-nums"
           name={field.name}
           ref={field.ref}
           onBlur={field.onBlur}
@@ -287,7 +287,7 @@ export function ItemDialog({ open, onOpenChange, item, categories, suppliers = [
                           <FormItem>
                             <FormLabel className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Marca</FormLabel>
                             <FormControl>
-                              <Input className={iCls} placeholder="Castrol, Bosch…" {...field} />
+                              <Input containerClassName={iCls} placeholder="Castrol, Bosch…" {...field} />
                             </FormControl>
                           </FormItem>
                         )} />
@@ -295,7 +295,7 @@ export function ItemDialog({ open, onOpenChange, item, categories, suppliers = [
                           <FormItem>
                             <FormLabel className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Nombre *</FormLabel>
                             <FormControl>
-                              <Input className={iCls} placeholder="Ej: Aceite 5W30" {...field} />
+                              <Input containerClassName={iCls} placeholder="Ej: Aceite 5W30" {...field} />
                             </FormControl>
                             <FormMessage />
                           </FormItem>
@@ -306,7 +306,7 @@ export function ItemDialog({ open, onOpenChange, item, categories, suppliers = [
                         <FormItem>
                           <FormLabel className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Nombre del Servicio *</FormLabel>
                           <FormControl>
-                            <Input className={iCls} placeholder="Ej: Cambio de aceite, Afinación…" {...field} />
+                            <Input containerClassName={iCls} placeholder="Ej: Cambio de aceite, Afinación…" {...field} />
                           </FormControl>
                           <FormMessage />
                         </FormItem>
@@ -333,7 +333,7 @@ export function ItemDialog({ open, onOpenChange, item, categories, suppliers = [
                           <FormItem>
                             <FormLabel className="text-xs font-semibold text-slate-500 uppercase tracking-wide">SKU / Código</FormLabel>
                             <FormControl>
-                              <Input className={iCls} placeholder="SKU-001" {...field} />
+                              <Input containerClassName={iCls} placeholder="SKU-001" {...field} />
                             </FormControl>
                           </FormItem>
                         )} />
@@ -386,7 +386,7 @@ export function ItemDialog({ open, onOpenChange, item, categories, suppliers = [
                                 <label htmlFor="item-stock-readonly" className="text-xs font-semibold text-slate-500 uppercase tracking-wide block mb-1.5">
                                   Stock Actual
                                 </label>
-                                <Input id="item-stock-readonly" readOnly disabled value={String(item?.stock ?? 0)} className={iCls} />
+                                <Input id="item-stock-readonly" readOnly disabled value={String(item?.stock ?? 0)} containerClassName={iCls} />
                                 <p className="text-[11px] text-muted-foreground mt-1.5 leading-snug">
                                   Para corregir el stock usa “Ajustar stock” en Inventario.
                                 </p>
@@ -396,7 +396,7 @@ export function ItemDialog({ open, onOpenChange, item, categories, suppliers = [
                                 <FormItem>
                                   <FormLabel className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Stock Inicial</FormLabel>
                                   <FormControl>
-                                    <Input type="number" step="any" min="0" className={iCls} name={field.name} ref={field.ref} onBlur={field.onBlur} onChange={field.onChange} value={String(field.value ?? "")} />
+                                    <Input type="number" step="any" min="0" containerClassName={iCls} name={field.name} ref={field.ref} onBlur={field.onBlur} onChange={field.onChange} value={String(field.value ?? "")} />
                                   </FormControl>
                                   <FormMessage />
                                 </FormItem>
@@ -406,7 +406,7 @@ export function ItemDialog({ open, onOpenChange, item, categories, suppliers = [
                               <FormItem>
                                 <FormLabel className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Alerta Mínimo</FormLabel>
                                 <FormControl>
-                                  <Input type="number" step="any" min="0" className={iCls} name={field.name} ref={field.ref} onBlur={field.onBlur} onChange={field.onChange} value={String(field.value ?? "")} />
+                                  <Input type="number" step="any" min="0" containerClassName={iCls} name={field.name} ref={field.ref} onBlur={field.onBlur} onChange={field.onChange} value={String(field.value ?? "")} />
                                 </FormControl>
                                 <FormMessage />
                               </FormItem>

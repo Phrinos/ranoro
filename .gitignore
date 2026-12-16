@@ -52,6 +52,9 @@ firebase-admin-key.json
 *-key.json
 serviceAccount*.json
 
+# Caché del CLI de Firebase (la dejaba el hosting legacy; nunca va al repo)
+.firebase/
+
 # Emuladores locales y carriles (scripts/dev/carril.sh genera .env.development.local, ya ignorado arriba)
 firebase.carril.json
 ui-debug.log*

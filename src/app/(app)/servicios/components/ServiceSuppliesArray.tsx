@@ -3,7 +3,7 @@
 "use client";
 
 import React, { useState, useCallback } from 'react';
-import { useFormContext, useFieldArray, type Control } from 'react-hook-form';
+import { useFormContext, useFieldArray } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PlusCircle, Trash2, Minus, Plus, PackagePlus } from 'lucide-react';
@@ -168,7 +168,7 @@ export function ServiceSuppliesArray({
                   size="sm"
                   value={(supplyField as any).quantity ?? ''}
                   onChange={(e) => handleManualQuantitySet(supplyIndex, e.target.value)}
-                  className="w-14 shrink-0 [&_input]:px-1 [&_input]:text-center [&_input]:tabular-nums"
+                  containerClassName="w-14 shrink-0 [&_input]:px-1 [&_input]:text-center [&_input]:tabular-nums"
                   disabled={isReadOnly}
                   aria-label={`Cantidad de ${supplyName}`}
                 />

@@ -30,7 +30,7 @@ export const ContactoAdicionalCard: React.FC = () => {
               <FormControl>
                 <div className="relative">
                   <UserCircle className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground/60" />
-                  <Input className="pl-9 h-10" placeholder="Ej. Juan Pérez" {...field} value={field.value ?? ''} />
+                  <Input containerClassName="pl-9 h-10" placeholder="Ej. Juan Pérez" {...field} value={field.value ?? ''} />
                 </div>
               </FormControl>
               <FormMessage />
@@ -46,7 +46,7 @@ export const ContactoAdicionalCard: React.FC = () => {
               <FormControl>
                 <div className="relative">
                   <PhoneCall className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground/60" />
-                  <Input className="pl-9 h-10" placeholder="618 123 4567" {...field} value={field.value ?? ''} />
+                  <Input containerClassName="pl-9 h-10" placeholder="618 123 4567" {...field} value={field.value ?? ''} />
                 </div>
               </FormControl>
               <FormMessage />
@@ -62,7 +62,7 @@ export const ContactoAdicionalCard: React.FC = () => {
               <FormControl>
                 <div className="relative">
                   <Briefcase className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground/60" />
-                  <Input className="pl-9 h-10" placeholder="Gerente de Servicio, Jefe de Taller..." {...field} value={field.value ?? ''} />
+                  <Input containerClassName="pl-9 h-10" placeholder="Gerente de Servicio, Jefe de Taller..." {...field} value={field.value ?? ''} />
                 </div>
               </FormControl>
               <FormMessage />

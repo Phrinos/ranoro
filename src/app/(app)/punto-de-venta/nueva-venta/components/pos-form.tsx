@@ -16,7 +16,7 @@ import { formatCurrency, cn } from '@/lib/utils';
 import { PAYMENT_METHODS } from '@/types';
 import { round2, toNumber } from '@/lib/money';
 import {
-  POS_PAYMENT_METHODS, WALK_IN_CUSTOMER, needsPaymentFolio, saleLineTotal, saleTotals,
+  WALK_IN_CUSTOMER, needsPaymentFolio, saleLineTotal, saleTotals,
 } from '@/lib/pos/sale-math';
 import { useToast } from '@/hooks/use-toast';
 import { Label } from '@/components/ui/label';
@@ -101,7 +101,7 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
 
   const setMethod = (index: number, value: string) => {
     const method = PAYMENT_METHODS.find((m) => m === value);
-    if (!method || !POS_PAYMENT_METHODS.includes(method)) return;
+    if (!method) return;
     setValue(`payments.${index}.method`, method, { shouldDirty: true, shouldValidate: isSubmitted });
     if (!needsPaymentFolio(method)) setValue(`payments.${index}.folio`, '', { shouldValidate: isSubmitted });
   };
@@ -212,7 +212,7 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
                         </Button>
                         <Input
                           type="number" step="1" min="1" inputMode="numeric"
-                          className="w-14 h-7 text-center text-xs bg-white border-slate-200"
+                          containerClassName="w-14 h-7 text-center text-xs bg-white border-slate-200"
                           value={qty}
                           onChange={(e) => setQty(index, Number(e.target.value))}
                           aria-label={`Cantidad de ${itemName}`}
@@ -301,7 +301,7 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
                 autoComplete="off"
                 aria-invalid={!!errors.customerName}
                 aria-describedby={errors.customerName ? 'pos-customer-name-error' : undefined}
-                className="bg-white border-slate-200 h-10"
+                containerClassName="bg-white border-slate-200 h-10"
               />
               {errors.customerName?.message && (
                 <p id="pos-customer-name-error" className="mt-1 text-xs font-medium text-destructive">{errors.customerName.message}</p>
@@ -320,7 +320,7 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
                 placeholder="618 123 4567"
                 aria-invalid={!!errors.customerPhone}
                 aria-describedby={errors.customerPhone ? 'pos-customer-phone-error' : undefined}
-                className="bg-white border-slate-200 h-10"
+                containerClassName="bg-white border-slate-200 h-10"
               />
               {errors.customerPhone?.message && (
                 <p id="pos-customer-phone-error" className="mt-1 text-xs font-medium text-destructive">{errors.customerPhone.message}</p>
@@ -358,14 +358,14 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {POS_PAYMENT_METHODS.map((m) => (
+                        {PAYMENT_METHODS.map((m) => (
                           <SelectItem key={m} value={m}>{m}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
                     <Input
                       type="number" step="0.01" min="0" inputMode="decimal"
-                      className="w-28 h-9 bg-white border-slate-200 text-right tabular-nums"
+                      containerClassName="w-28 h-9 bg-white border-slate-200 text-right tabular-nums"
                       placeholder="Monto"
                       aria-label={`Monto del pago ${n}`}
                       aria-invalid={!!rowErrors?.amount}
@@ -388,7 +388,7 @@ export function PosForm({ onSaleComplete, onOpenAddItemDialog, stockOf }: PosFor
                         placeholder="Folio / referencia *"
                         aria-label={`Folio o referencia del pago ${n}`}
                         aria-invalid={!!rowErrors?.folio}
-                        className="h-8 text-sm bg-white border-slate-200"
+                        containerClassName="h-8 text-sm bg-white border-slate-200"
                       />
                       {rowErrors?.folio?.message && (
                         <p className="text-xs font-medium text-destructive">{rowErrors.folio.message}</p>

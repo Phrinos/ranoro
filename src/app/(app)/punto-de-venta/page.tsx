@@ -86,7 +86,7 @@ function PuntoDeVentaPageInner() {
               "shrink-0 flex-1 min-w-[90px] px-4 py-2.5 rounded-lg text-sm font-bold transition-all duration-200 whitespace-nowrap",
               activeTab === tab.value
                 ? "bg-red-700 text-white shadow-md scale-[1.02]"
-                : "text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5"
+                : "text-muted-foreground hover:text-foreground hover:bg-black/5"
             )}
           >
             {tab.label}

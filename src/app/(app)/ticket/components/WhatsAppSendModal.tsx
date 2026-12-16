@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { Icon } from "@iconify/react";
+import { WhatsAppIcon } from "@/components/shared/social-icons";
 import { Phone, Send, User } from "lucide-react";
 import { formatPhoneDisplay, normalizePhone, toWaMe } from "@/lib/constants/business";
 
@@ -107,7 +107,7 @@ export function WhatsAppSendModal({
       <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Icon icon="logos:whatsapp-icon" className="h-5 w-5" />
+            <WhatsAppIcon className="h-5 w-5" />
             Enviar por WhatsApp
           </DialogTitle>
           <DialogDescription>
@@ -160,7 +160,7 @@ export function WhatsAppSendModal({
                 <Input
                   type="tel"
                   placeholder="10 dígitos sin espacios"
-                  className="pl-9 text-sm"
+                  containerClassName="pl-9 text-sm"
                   value={manualPhone}
                   onChange={(e) => setManualPhone(e.target.value.replace(/\D/g, ""))}
                   onKeyDown={(e) => {

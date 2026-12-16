@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Wallet, CreditCard, Landmark, CheckCircle, DollarSign, PlusCircle, Trash2 } from "lucide-react";
 import type { Payment } from "@/types";
 import { Button } from "@/components/ui/button";
-import { formatCurrency } from "@/lib/utils";
+import { formatMXN, parseMoney } from "@/lib/money";
 
 const UI_METHODS = ["Efectivo", "Tarjeta", "Tarjeta MSI", "Transferencia", "Transferencia/Contadora", "Crédito"];
 const MSI_OPTIONS = ["3", "6"];
@@ -29,15 +29,6 @@ interface PaymentSectionProps {
   totalAmount?: number;
 }
 
-const toNumber = (v: unknown): number => {
-  if (v === null || v === undefined || v === '') return 0;
-  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
-  const s = String(v).trim();
-  if (s === '') return 0;
-  const n = parseFloat(s);
-  return Number.isFinite(n) ? n : 0;
-};
-
 export function PaymentSection({
   onOpenValidateDialog,
   validatedFolios = {},
@@ -50,14 +41,14 @@ export function PaymentSection({
   const watchedPayments = useWatch({ control, name: "payments" }) as Payment[] | undefined;
 
   const totalAmountLive = useMemo(
-    () => (items ?? []).reduce((s, i) => s + toNumber(i?.sellingPrice), 0),
+    () => (items ?? []).reduce((s, i) => s + parseMoney(i?.sellingPrice), 0),
     [items]
   );
 
-  const totalAmount = totalAmountLive > 0 ? totalAmountLive : toNumber(totalAmountProp);
+  const totalAmount = totalAmountLive > 0 ? totalAmountLive : parseMoney(totalAmountProp);
 
   const totalPaid = useMemo(
-    () => (watchedPayments ?? []).reduce((acc, p) => acc + toNumber(p?.amount), 0),
+    () => (watchedPayments ?? []).reduce((acc, p) => acc + parseMoney(p?.amount), 0),
     [watchedPayments]
   );
   
@@ -109,14 +100,14 @@ export function PaymentSection({
                                         {...formField}
                                         value={formField.value ?? ""}
                                         aria-label="Monto del pago"
-                                        className="pl-8 tabular-nums"
+                                        containerClassName="pl-8 tabular-nums"
                                         onChange={(e) => {
                                             const raw = e.target.value;
                                             formField.onChange(raw === "" ? undefined : raw);
                                         }}
                                         onBlur={(e) => {
                                             const raw = e.target.value;
-                                            formField.onChange(raw === "" ? undefined : toNumber(raw));
+                                            formField.onChange(raw === "" ? undefined : parseMoney(raw));
                                         }}
                                         />
                                     </FormControl>
@@ -252,11 +243,11 @@ export function PaymentSection({
 
                     <div className="flex justify-between border-t pt-2 font-semibold">
                         <span>Total Pagado:</span>
-                        <span className="tabular-nums">{formatCurrency(totalPaid)}</span>
+                        <span className="tabular-nums">{formatMXN(totalPaid)}</span>
                     </div>
                     <div className={remaining > 0 ? "flex justify-between font-semibold text-warning" : "flex justify-between font-semibold text-muted-foreground"}>
                         <span>Faltante por Pagar:</span>
-                        <span className="tabular-nums">{formatCurrency(remaining)}</span>
+                        <span className="tabular-nums">{formatMXN(remaining)}</span>
                     </div>
                     </div>
                     <FormMessage />

@@ -42,8 +42,6 @@ function contentSecurityPolicy() {
       "https://firestore.googleapis.com",
       "https://firebasestorage.googleapis.com",
       `https://us-central1-${FIREBASE_PROJECT_ID}.cloudfunctions.net`,
-      // @iconify/react pide el ícono de WhatsApp de la vista previa del ticket; se va cuando ese ícono sea un SVG local.
-      "https://api.iconify.design",
       ...(emu ? [emu.auth, emu.firestore, emu.storage] : []),
     ],
     // www.google.com: mapa embebido de /ubicacion. El authDomain (o el emulador de Auth): iframe de signInWithPopup.

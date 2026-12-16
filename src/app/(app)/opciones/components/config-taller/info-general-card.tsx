@@ -47,7 +47,7 @@ function ProfileTextField({
               {IconComponent && <IconComponent className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground/60" />}
               <Input
                 type={type}
-                className={IconComponent ? 'pl-9 h-10' : 'h-10'}
+                containerClassName={IconComponent ? 'pl-9 h-10' : 'h-10'}
                 placeholder={placeholder}
                 {...field}
                 value={field.value ?? ''}
@@ -82,7 +82,7 @@ export const InfoGeneralCard: React.FC<InfoGeneralCardProps> = ({
 
       <CardContent className="space-y-6 pt-6">
         <div className="flex flex-col sm:flex-row gap-6 items-center sm:items-start p-4 rounded-xl border border-dashed border-border/60 bg-muted/20">
-          <div className="w-32 h-32 shrink-0 bg-white dark:bg-black rounded-2xl flex items-center justify-center border shadow-xs relative overflow-hidden group">
+          <div className="w-32 h-32 shrink-0 bg-white rounded-2xl flex items-center justify-center border shadow-xs relative overflow-hidden group">
             {watchedLogoUrl ? (
               <Image src={watchedLogoUrl} alt="Logo del Taller" fill style={{ objectFit: 'contain', padding: '8px' }} sizes="128px" className="transition-transform group-hover:scale-105 duration-300" />
             ) : (

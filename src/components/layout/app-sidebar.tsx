@@ -91,12 +91,12 @@ function NavPanel({
   const { config } = useWorkshopConfig();
   const flags: NavFlags = config.features;
 
-  const sections = useMemo(() => visibleNavSections(permissions, flags), [permissions, flags]);
+  const sections = useMemo(() => visibleNavSections(permissions, flags, currentUser.role), [permissions, flags, currentUser.role]);
   const activeId = useMemo(
     () => activeNavItemId(sections.flatMap((s) => s.items), pathname, search),
     [sections, pathname, search],
   );
-  const home = homeHref(permissions, flags) ?? "/dashboard";
+  const home = homeHref(permissions, flags, currentUser.role) ?? "/dashboard";
   const canCreateOrder = NEW_ORDER_ACTION.permissions.some((p) => permissions.has(p));
   const roleLabel = ruleRoleOf(currentUser.role) ?? "Rol no reconocido";
   const name = typeof currentUser.name === "string" && currentUser.name.trim() ? currentUser.name.trim() : "Mi cuenta";
@@ -213,7 +213,7 @@ function AppSidebarInner({ currentUser, onLogout }: AppSidebarProps) {
   const [open, setOpen] = useState(false);
   const { permissions } = usePermissionsState();
   const { config } = useWorkshopConfig();
-  const home = homeHref(permissions, config.features) ?? "/dashboard";
+  const home = homeHref(permissions, config.features, currentUser.role) ?? "/dashboard";
   const canCreateOrder = NEW_ORDER_ACTION.permissions.some((p) => permissions.has(p));
 
   return (

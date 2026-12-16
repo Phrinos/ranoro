@@ -34,6 +34,7 @@ function PersonalPageInner() {
   const activeTab = tabFromParam(searchParams.get("tab"), TAB_VALUES);
 
   const { staff, archivedStaff, hrById, isLoading, error, retry } = useStaffData();
+  const allStaff = React.useMemo(() => [...staff, ...archivedStaff], [staff, archivedStaff]);
 
   const handleTabChange = (tab: string) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -74,7 +75,7 @@ function PersonalPageInner() {
               <StaffListTab staff={staff} archivedStaff={archivedStaff} hrById={hrById} currentUser={currentUser} />
             </TabsContent>
             <TabsContent value="comisiones" className="mt-4">
-              <ComisionesContent allUsers={staff} hrById={hrById} />
+              <ComisionesContent allUsers={allStaff} hrById={hrById} />
             </TabsContent>
           </>
         )}

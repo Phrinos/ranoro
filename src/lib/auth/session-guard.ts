@@ -88,12 +88,12 @@ export async function confirmAccess(probe: AccessProbe, firstError: unknown): Pr
 }
 
 /**
- * ¿La sesión es de un día anterior (cierre automático diario, CDMX)? `savedDay` es el día que se guardó al entrar a la
- * app y `lastSignInDay` el del último inicio de sesión en Auth: quien acaba de iniciar sesión hoy no se expulsa aunque
- * haya quedado guardado un día viejo (entró directo por /login sin pasar por la app).
+ * ¿La sesión es de un día anterior (cierre automático diario, CDMX)? `savedDay` es el día que se guardó EN ESTE EQUIPO
+ * al entrar a la app. `metadata.lastSignInTime` de Auth no sirve: es de la cuenta, y si la misma cuenta entró hoy en otro
+ * equipo la sesión de ayer de este no se cerraría.
  */
-export function isStaleSession(savedDay: string | null, todayDay: string, lastSignInDay: string | null): boolean {
-  return savedDay !== null && savedDay !== todayDay && lastSignInDay !== todayDay;
+export function isStaleSession(savedDay: string | null, todayDay: string): boolean {
+  return savedDay !== null && savedDay !== todayDay;
 }
 
 /** Espera antes del reintento número `attempt` (0, 1, 2…) de volver a escuchar el perfil. */

@@ -12,13 +12,14 @@ import {
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Car, Plus, Wrench } from "lucide-react";
-import type { InventoryItem, InventoryCategory, Supplier, ServiceTypeRecord, User } from "@/types";
+import type { InventoryItem, InventoryCategory, Supplier, ServiceTypeRecord } from "@/types";
 import type { ServiceFormValues, ServiceItem } from "@/schemas/service-form";
 import { FormField, FormItem } from "@/components/ui/form";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { nanoid } from "nanoid";
 import { serviceLineOf } from "@/lib/bodywork";
+import { parseMoney } from "@/lib/money";
 import { newBodyworkItem } from "../../lib/bodywork-items";
 
 const ServiceItemCard: any = React.lazy(() =>
@@ -33,21 +34,10 @@ const BodyworkItemCard = React.lazy(() =>
   }))
 );
 
-const toNumberLoose = (v: unknown): number => {
-  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
-  if (typeof v === "string") {
-    const n = Number(v.replace(/[^\d.-]/g, ""));
-    return Number.isFinite(n) ? n : 0;
-  }
-  return 0;
-};
-
 interface ServiceItemsEditorProps {
   isReadOnly?: boolean;
   inventoryItems: InventoryItem[];
   serviceTypes: ServiceTypeRecord[];
-  technicians: User[];
-  mode: "service" | "quote";
   onNewInventoryItemCreated: (formData: any) => Promise<InventoryItem>;
   categories: InventoryCategory[];
   suppliers: Supplier[];
@@ -57,8 +47,6 @@ export function ServiceItemsEditor({
   isReadOnly,
   inventoryItems,
   serviceTypes,
-  technicians,
-  mode,
   onNewInventoryItemCreated,
   categories,
   suppliers,
@@ -90,21 +78,21 @@ export function ServiceItemsEditor({
     let runningTotal = 0;
     stableItems.forEach((item: any, i) => {
       if (typeof item?.sellingPrice === "string") {
-        (setValue as any)(`serviceItems.${i}.sellingPrice`, toNumberLoose(item.sellingPrice), {
+        (setValue as any)(`serviceItems.${i}.sellingPrice`, parseMoney(item.sellingPrice), {
           shouldDirty: true,
           shouldValidate: false,
         });
       }
-      runningTotal += toNumberLoose(item?.sellingPrice);
+      runningTotal += parseMoney(item?.sellingPrice);
 
       (item?.suppliesUsed ?? []).forEach((s: any, j: number) => {
         if (typeof s?.unitCost === "string")
-          (setValue as any)(`serviceItems.${i}.suppliesUsed.${j}.unitCost`, toNumberLoose(s.unitCost), {
+          (setValue as any)(`serviceItems.${i}.suppliesUsed.${j}.unitCost`, parseMoney(s.unitCost), {
             shouldDirty: true,
             shouldValidate: false,
           });
         if (typeof s?.quantity === "string")
-          (setValue as any)(`serviceItems.${i}.suppliesUsed.${j}.quantity`, toNumberLoose(s.quantity), {
+          (setValue as any)(`serviceItems.${i}.suppliesUsed.${j}.quantity`, parseMoney(s.quantity), {
             shouldDirty: true,
             shouldValidate: false,
           });
@@ -152,8 +140,6 @@ export function ServiceItemsEditor({
                     onToggleCollapse={() => setEditingItemIndex(editingItemIndex === index ? null : index)}
                     inventoryItems={inventoryItems}
                     serviceTypes={serviceTypes}
-                    technicians={technicians}
-                    mode={mode}
                     onNewInventoryItemCreated={onNewInventoryItemCreated}
                     categories={categories}
                     suppliers={suppliers}

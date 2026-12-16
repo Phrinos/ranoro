@@ -257,4 +257,25 @@ describe('stampInvoice', () => {
     sat.create.mockReturnValueOnce(new Promise(() => {}));
     expect(await stampInvoice({ ...params(), timeoutMs: 10 })).toMatchObject({ ok: false, code: 'TIMEOUT' });
   });
+
+  it('un 400 del emisor (su configuración fiscal) no llega textual al público; el de un dato del receptor sí', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    sat.create.mockRejectedValueOnce(new FacturapiError({ message: 'La organización RANORO SA no tiene certificado CSD vigente', status: 400 } as never));
+    const issuer = await stampInvoice(params());
+    expect(issuer).toMatchObject({ ok: false, code: 'REJECTED' });
+    expect(JSON.stringify(issuer)).not.toMatch(/organizaci|CSD|RANORO/);
+    expect(log).toHaveBeenCalledWith('[facturapi] rechazo que no es del receptor:', 400, expect.stringContaining('CSD'));
+    // Citan un campo del receptor (RFC, legal_name) pero hablan del emisor: tampoco llegan textuales.
+    for (const message of ['El RFC del emisor no se encuentra en la LCO del SAT', 'The organization legal_name is required']) {
+      sat.create.mockRejectedValueOnce(new FacturapiError({ message, status: 400 } as never));
+      const leaked = await stampInvoice(params());
+      expect(leaked).toMatchObject({ ok: false, code: 'REJECTED' });
+      expect(JSON.stringify(leaked)).not.toMatch(/emisor|organization|LCO/);
+    }
+    for (const message of ['El código postal 99999 no existe', 'tax_system 601 no es válido para el RFC', 'El régimen fiscal no corresponde']) {
+      sat.create.mockRejectedValueOnce(new FacturapiError({ message, status: 422 } as never));
+      expect(await stampInvoice(params())).toEqual({ ok: false, code: 'REJECTED', message });
+    }
+    log.mockRestore();
+  });
 });

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { emulatorSettings } from "@/lib/emulators";
 import { auth, googleProvider } from "@/lib/firebaseClient";
 import { getSafeRedirectPath, signInErrorDestination } from "@/lib/auth/login-redirect";
+import { markSessionStart } from "@/lib/auth/session-day";
 import { EmulatorLoginForm } from "./EmulatorLoginForm";
 
 // Cerrar o bloquear la ventana de Google no es un error que haya que mostrar: la persona decidió no seguir.
@@ -50,7 +51,10 @@ function LoginActions() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const goNext = () => router.push(getSafeRedirectPath(searchParams.get("next")));
+  const goNext = () => {
+    markSessionStart();
+    router.push(getSafeRedirectPath(searchParams.get("next")));
+  };
 
   const handleGoogleLogin = async () => {
     if (isLoading) return;
