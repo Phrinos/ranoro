@@ -1,23 +1,31 @@
 rules_version = '2';
 
+// Mínimo privilegio por ruta, tipo y tamaño (Corte 15). Las pruebas viven en tests/emulator/storage-rules.test.ts.
+// Estas reglas leen Firestore (firestore.get/exists): en producción el agente de Storage necesita el rol
+// roles/firebaserules.firestoreServiceAgent (C1V-STO-IAM-01, ver el runbook del Corte 20).
+// El Admin SDK (Server Actions: «Cotiza con fotos» y su conversión) no pasa por aquí.
 service firebase.storage {
   match /b/{bucket}/o {
 
+    function userPath() {
+      return /databases/(default)/documents/users/$(request.auth.uid);
+    }
+
     function isActiveUser() {
       return request.auth != null
-        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
-        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('isArchived', false) != true;
+        && firestore.exists(userPath())
+        && firestore.get(userPath()).data.get('isArchived', false) != true;
     }
 
     function getUserRole() {
       return isActiveUser()
-        ? firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('role', '')
+        ? firestore.get(userPath()).data.get('role', '')
         : '';
     }
 
-    function isValidRole() {
-      let role = getUserRole();
-      return role == 'Superadministrador' || role == 'Asesor' || role == 'Técnico' || role == 'Tecnico';
+    // Los tres roles fijos (D26) por texto exacto; producción guarda 'Tecnico' sin acento.
+    function isAnyRole() {
+      return getUserRole() in ['Superadministrador', 'Asesor', 'Técnico', 'Tecnico'];
     }
 
     function isSuperAdmin() {
@@ -25,25 +33,45 @@ service firebase.storage {
     }
 
     function isStaff() {
-      let role = getUserRole();
-      return role == 'Superadministrador' || role == 'Asesor';
+      return getUserRole() in ['Superadministrador', 'Asesor'];
     }
 
-    // Fotos de servicios: visibles en el portal público del cliente; solo personal
-    // activo con rol válido puede subir imágenes de hasta 10 MB.
+    // Solo fotos rasterizadas: ni SVG (lleva scripts) ni otros tipos que el navegador ejecute.
+    function isPhoto(maxBytes) {
+      return request.resource.size > 0
+        && request.resource.size < maxBytes
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    function isSafeName(name) {
+      return name.matches('[A-Za-z0-9][A-Za-z0-9._-]{0,159}');
+    }
+
+    // Fotos de las órdenes. El portal del cliente y la app las muestran con la URL de descarga (lleva token); quien
+    // tiene la ruta exacta la puede bajar, pero nadie fuera del personal lista una carpeta. Subir encima de una
+    // existente también es `create` en Storage: `resource == null` lo impide (PhotoUploader: `<epoch>_<nombre>.jpg`).
     match /service-photos/{serviceId}/{fileName} {
-      allow read: if true;
-      allow write: if isValidRole()
-                   && request.resource.size < 10 * 1024 * 1024
-                   && request.resource.contentType.matches('image/.*');
+      allow get: if true;
+      allow list: if isAnyRole();
+      allow create: if isAnyRole()
+        && resource == null
+        && serviceId.matches('[A-Za-z0-9_-]{1,64}')
+        && isSafeName(fileName)
+        && isPhoto(10 * 1024 * 1024);
+      allow update: if false;
+      allow delete: if isSuperAdmin();
     }
 
-    // Logos del taller: públicos (tickets/landing); solo Superadministrador activo.
+    // Logos del taller: públicos (tickets y sitio); solo el Superadministrador los sube.
     match /workshop-logos/{fileName} {
-      allow read: if true;
-      allow write: if isSuperAdmin()
-                   && request.resource.size < 5 * 1024 * 1024
-                   && request.resource.contentType.matches('image/.*');
+      allow get: if true;
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin()
+        && resource == null
+        && isSafeName(fileName)
+        && isPhoto(5 * 1024 * 1024);
+      allow update: if false;
+      allow delete: if isSuperAdmin();
     }
 
     // «Cotiza con fotos» (Corte 11): las sube el servidor con el Admin SDK; solo el staff (Superadministrador y Asesor)

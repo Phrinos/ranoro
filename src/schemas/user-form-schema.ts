@@ -8,8 +8,8 @@ export const userFormSchema = z.object({
   phone: z.string().optional(),
   role: z.enum(FIXED_ROLES, { message: "Debe seleccionar un rol." }),
   functions: z.array(z.string()).default([]),
-  monthlySalary: z.coerce.number().optional(),
-  commissionRate: z.coerce.number().optional(),
+  monthlySalary: z.coerce.number().min(0, "El sueldo no puede ser negativo.").optional(),
+  commissionRate: z.coerce.number().min(0, "La comisión es un porcentaje de 0 a 100.").max(100, "La comisión es un porcentaje de 0 a 100.").optional(),
   hireDate: z.date().optional(),
   signatureDataUrl: z.string().optional(),
 });

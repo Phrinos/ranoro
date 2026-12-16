@@ -184,16 +184,35 @@ async function cortesYGastos() {
   imprimir('frequency', freq);
   imprimir('estado', activo);
 
-  const usuarios = await db.collection('users').select('isArchived', 'monthlySalary', 'hireDate').get();
-  let conSueldo = 0, conSueldoArchivados = 0, conHireDate = 0;
-  for (const d of usuarios.docs) {
+  // Sueldo (D26): la fuente es users/{uid}/private/hr; el campo viejo del doc de usuario se mide para el runbook
+  // (scripts/migrar-sueldos-hr.ts lo copia antes del ship y lo borra después).
+  const usuarios = await db.collection('users').select('isArchived', 'monthlySalary', 'commissionRate', 'hireDate').get();
+  const hrSnaps = usuarios.empty ? [] : await db.getAll(...usuarios.docs.map((d) => d.ref.collection('private').doc('hr')));
+  let conSueldo = 0, conSueldoArchivados = 0, conHireDate = 0, conCamposViejos = 0;
+  let conHr = 0, hrActivosConSueldo = 0, hrArchivadosConSueldo = 0, viejoSinHr = 0, viejoDistintoDeHr = 0;
+  usuarios.docs.forEach((d, i) => {
     const u = d.data();
     const sueldo = Number(u.monthlySalary) > 0;
     if (sueldo && !u.isArchived) conSueldo++;
     if (sueldo && u.isArchived) conSueldoArchivados++;
     if (u.hireDate) conHireDate++;
-  }
-  console.log(`users: ${usuarios.size} · activos con sueldo: ${conSueldo} · archivados con sueldo: ${conSueldoArchivados} · con hireDate: ${conHireDate}`);
+    const viejo = u.monthlySalary !== undefined || u.commissionRate !== undefined;
+    if (viejo) conCamposViejos++;
+    const hr = hrSnaps[i]?.exists ? hrSnaps[i].data() : undefined;
+    if (hr) {
+      conHr++;
+      if (Number(hr.monthlySalary) > 0) {
+        if (u.isArchived) hrArchivadosConSueldo++;
+        else hrActivosConSueldo++;
+      }
+    }
+    if (viejo && !hr) viejoSinHr++;
+    if (viejo && hr && ((u.monthlySalary ?? null) !== (hr.monthlySalary ?? null) || (u.commissionRate ?? null) !== (hr.commissionRate ?? null))) viejoDistintoDeHr++;
+  });
+  console.log(`users: ${usuarios.size} · con hireDate: ${conHireDate}`);
+  console.log(`  campo viejo (users.monthlySalary/commissionRate): con alguno ${conCamposViejos} · activos con sueldo ${conSueldo} · archivados con sueldo ${conSueldoArchivados}`);
+  console.log(`  private/hr: docs ${conHr} · activos con sueldo ${hrActivosConSueldo} · archivados con sueldo ${hrArchivadosConSueldo}`);
+  console.log(`  campo viejo sin hr: ${viejoSinHr} · campo viejo distinto del hr: ${viejoDistintoDeHr}`);
 }
 
 console.log(`medir-finanzas → ${destino}\n`);

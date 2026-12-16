@@ -8,7 +8,7 @@ import { registerHooks } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { Timestamp, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { addDays } from 'date-fns';
 import type { Vehicle, InventoryItem, SupplyStatus } from '../../src/types';
@@ -17,6 +17,7 @@ import { getBodyPanel, getTreatment } from '../../src/lib/bodywork.ts';
 import type { BodyPanelId, BodyworkStageId, TreatmentId } from '../../src/lib/bodywork';
 import { PROMO } from '../../src/lib/constants/business.ts';
 import { round2 } from '../../src/lib/money.ts';
+import { hrDocPath } from '../../src/lib/hr.ts';
 import type * as BodyworkFlow from '../../src/lib/bodywork-flow';
 import type * as BodyworkOrder from '../../src/lib/bodywork-order';
 import type * as BusinessDays from '../../src/lib/business-days';
@@ -79,10 +80,11 @@ function poner(coleccion: string, id: string, data: Record<string, unknown>) {
 }
 
 // ── Usuarios ──────────────────────────────────────────────────────────────────
+// Sueldo y comisión (porcentaje 0–100) van en users/{uid}/private/hr (D26), nunca en el doc de usuario.
 const USUARIOS = [
   { uid: 'emu-superadmin', email: 'superadmin@ranoro.test', name: 'Sara Superadmin (EMU)', role: 'Superadministrador', functions: ['admin'], monthlySalary: 0, commissionRate: 0 },
-  { uid: 'emu-asesor', email: 'asesor@ranoro.test', name: 'Alberto Asesor (EMU)', role: 'Asesor', functions: ['asesor'], monthlySalary: 9000, commissionRate: 0.05 },
-  { uid: 'emu-tecnico', email: 'tecnico@ranoro.test', name: 'Tomás Técnico (EMU)', role: 'Técnico', functions: ['tecnico'], monthlySalary: 8000, commissionRate: 0.1 },
+  { uid: 'emu-asesor', email: 'asesor@ranoro.test', name: 'Alberto Asesor (EMU)', role: 'Asesor', functions: ['asesor'], monthlySalary: 9000, commissionRate: 5 },
+  { uid: 'emu-tecnico', email: 'tecnico@ranoro.test', name: 'Tomás Técnico (EMU)', role: 'Técnico', functions: ['tecnico'], monthlySalary: 8000, commissionRate: 10 },
 ];
 const asesor = USUARIOS[1];
 const tecnico = USUARIOS[2];
@@ -114,11 +116,17 @@ for (const u of USUARIOS) {
     phone: '4490000000',
     functions: u.functions,
     hireDate: dia(-400),
-    monthlySalary: u.monthlySalary,
-    commissionRate: u.commissionRate,
     createdAt: iso(-400, '09:00'),
     ...meta,
   });
+  lote.set(db.doc(hrDocPath(u.uid)), {
+    monthlySalary: u.monthlySalary,
+    commissionRate: u.commissionRate,
+    updatedAt: FieldValue.serverTimestamp(),
+    updatedByUid: AUTHOR_UID,
+    updatedByName: AUTHOR_NAME,
+  });
+  conteos['users/{uid}/private/hr'] = (conteos['users/{uid}/private/hr'] ?? 0) + 1;
 }
 
 // ── Roles (ids de src/lib/permissions.ts) ──────────────────────────────────────

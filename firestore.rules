@@ -1,23 +1,30 @@
 rules_version = '2';
 
+// Mínimo privilegio (Corte 15). La suite tests/emulator/firestore-rules.test.ts prueba cada regla en el emulador; las
+// listas de campos que repiten constantes de TypeScript las ata tests/unit/firestore-rules-sync.test.ts.
+// Las Server Actions y las Cloud Functions usan el Admin SDK y no pasan por aquí.
 service cloud.firestore {
   match /databases/{database}/documents {
 
     // ═══════════════════════════════════════════════════════════════════
-    // FUNCIONES DE AYUDA — Simples, sin lecturas extra innecesarias
+    // FUNCIONES DE AYUDA
     // ═══════════════════════════════════════════════════════════════════
 
     function isSignedIn() {
       return request.auth != null;
     }
 
+    function userPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
     function getUserData() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return get(userPath()).data;
     }
 
     function isActiveUser() {
       return isSignedIn()
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && exists(userPath())
         && getUserData().get('isArchived', false) != true;
     }
 
@@ -27,17 +34,13 @@ service cloud.firestore {
         : '';
     }
 
-    // Roles del sistema (producción usa 'Tecnico' sin acento; se aceptan ambas variantes):
-    //   'Superadministrador' — acceso total
-    //   'Asesor'             — operaciones del taller (ventas, servicios, inventario, vehículos, caja)
-    //   'Tecnico' / 'Técnico' — lectura operativa + actualizar campos operativos de servicios
-
+    // Roles fijos (D26, src/lib/roles.ts), por texto exacto. Producción guarda 'Tecnico' sin acento; se aceptan ambos.
+    // Cualquier otro texto de rol no da acceso a nada (C1V-RULES-TEC-01).
     function isSuperAdmin() {
       return getUserRole() == 'Superadministrador';
     }
 
     function isStaff() {
-      // Superadmin o Asesor — pueden leer y escribir en operaciones y finanzas
       return getUserRole() in ['Superadministrador', 'Asesor'];
     }
 
@@ -46,12 +49,81 @@ service cloud.firestore {
     }
 
     function isAnyRole() {
-      // Cualquier usuario activo con rol válido
-      return getUserRole() in ['Superadministrador', 'Asesor', 'Técnico', 'Tecnico'];
+      return isStaff() || isTechnician();
+    }
+
+    function isSelf(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Llaves que el cliente agrega o cambia (las que borra no cuentan).
+    function writtenKeys() {
+      let d = request.resource.data.diff(resource.data);
+      return d.addedKeys().union(d.changedKeys());
+    }
+
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
     }
 
     function areImmutableFieldsUnchanged(fields) {
-      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+      return !changedKeys().hasAny(fields);
+    }
+
+    function signedBy(field) {
+      return request.resource.data.get(field, '') == request.auth.uid;
+    }
+
+    // Una lista que solo crece por el final con una entrada firmada por quien escribe.
+    function appendsOneOwnEntry(field, uidKey) {
+      let before = resource.data.get(field, []);
+      let after = request.resource.data.get(field, []);
+      return after is list
+        && after.size() == before.size() + 1
+        && (before.size() == 0 || after[0:before.size()] == before)
+        && after[before.size()].get(uidKey, '') == request.auth.uid;
+    }
+
+    function isFinalStatus(status) {
+      return status in ['Entregado', 'Cancelado'];
+    }
+
+    // CFDI: los escribe solo el servidor (acta 014). Ningún cliente, ni el Superadministrador, los toca.
+    function invoiceFields() {
+      return [
+        'invoiceId', 'invoiceStatus', 'invoiceCancellationStatus', 'invoicedAt', 'invoiceIdempotencyKey',
+        'invoicingLockAt', 'invoicingAttemptKey', 'invoicingAttemptAt', 'failedInvoiceIds', 'canceledInvoiceIds',
+        'invoiceUrl', 'billingData'
+      ];
+    }
+
+    // Mismo criterio que hasActiveInvoice (src/lib/services/service.service.ts): CFDI vigente o intento sin confirmar.
+    function hasText(data, field) {
+      return data.get(field, null) is string && data.get(field, '').size() > 0;
+    }
+
+    function hasActiveInvoice(data) {
+      return hasText(data, 'invoicingAttemptKey')
+        || (hasText(data, 'invoiceId')
+            && !(data.get('invoiceStatus', '') in ['canceled', 'cancelled', 'failed']));
+    }
+
+    // Día de la Ciudad de México (UTC-6 fijo desde 2022) de un instante en milisegundos.
+    function mxDay(millis) {
+      return math.floor((millis - 21600000) / 86400000.0);
+    }
+
+    // `saleDate` se guarda como ISO UTC (cleanObjectForFirestore); las ventas viejas pueden traer Timestamp.
+    function isoMillis(iso) {
+      let p = iso.split('[-T:.Z]');
+      return timestamp.date(int(p[0]), int(p[1]), int(p[2])).toMillis()
+        + int(p[3]) * 3600000 + int(p[4]) * 60000 + int(p[5]) * 1000;
+    }
+
+    function isSaleFromTodayInMx(sale) {
+      let today = mxDay(request.time.toMillis());
+      return (sale.get('saleDate', null) is timestamp && mxDay(sale.saleDate.toMillis()) == today)
+        || (sale.get('saleDate', null) is string && mxDay(isoMillis(sale.saleDate)) == today);
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -60,23 +132,33 @@ service cloud.firestore {
 
     // ─── Usuarios y Roles ─────────────────────────────────────────────
     match /users/{userId} {
-      allow read: if isActiveUser();
+      // El directorio lo leen los tres roles; el propio usuario lee su doc aunque esté archivado o tenga un rol legado
+      // (AUTH-V03): así useAuth recibe un dato definitivo.
+      allow read: if isAnyRole() || isSelf(userId);
       allow create: if isSuperAdmin();
-      // Un usuario activo puede editar SU propio doc pero NUNCA campos privilegiados
-      // (role/sueldo/comisión/archivado/permisos/funciones): evita auto-promoción.
+      // El propio usuario solo cambia su teléfono y su firma (lista blanca: un campo nuevo nace protegido). Nombre, rol,
+      // estado, permisos y sueldo los cambia el Superadministrador.
       allow update: if isSuperAdmin() || (
         isActiveUser()
-        && request.auth.uid == userId
-        && areImmutableFieldsUnchanged([
-          'role',
-          'monthlySalary',
-          'commissionRate',
-          'isArchived',
-          'permissions',
-          'functions'
-        ])
+        && isSelf(userId)
+        && changedKeys().hasOnly(['phone', 'signatureDataUrl', 'updatedAt'])
       );
       allow delete: if isSuperAdmin();
+
+      // Sueldo y comisión (D26): fuera del doc de usuario, que lee todo el personal. Los lee el staff y el propio
+      // usuario; los escribe solo el Superadministrador.
+      match /private/{docId} {
+        allow read: if docId == 'hr' && (isStaff() || (isActiveUser() && isSelf(userId)));
+        allow create, update: if docId == 'hr' && isSuperAdmin()
+          && request.resource.data.keys().hasOnly(['monthlySalary', 'commissionRate', 'updatedAt', 'updatedByUid', 'updatedByName'])
+          && (request.resource.data.get('monthlySalary', null) == null
+              || (request.resource.data.monthlySalary is number && request.resource.data.monthlySalary >= 0))
+          && (request.resource.data.get('commissionRate', null) == null
+              || (request.resource.data.commissionRate is number
+                  && request.resource.data.commissionRate >= 0 && request.resource.data.commissionRate <= 100))
+          && signedBy('updatedByUid');
+        allow delete: if isSuperAdmin();
+      }
     }
 
     match /appRoles/{roleId} {
@@ -84,166 +166,279 @@ service cloud.firestore {
       allow write: if isSuperAdmin();
     }
 
-    match /workAreas/{id} {
-      allow read: if isActiveUser();
-      allow write: if isSuperAdmin();
+    // ─── Órdenes de servicio ──────────────────────────────────────────
+    // El Técnico guarda por la Server Action con lista blanca (acta 006); aquí solo le quedan campos operativos de una
+    // orden abierta, sin estado, dinero, anticipo, pintura, citas, fechas ni folio (SEC-V03, SRV-17, acta 021).
+    function technicianOrderFields() {
+      return ['subStatus', 'photoReports', 'safetyInspection', 'notes', 'updatedAt', 'lastTechnicianUpdateByUid'];
     }
 
-    // ─── Operaciones del Taller ───────────────────────────────────────
-    // Vehículos, Servicios, Inventario y Catálogos operativos:
-    // Usuarios activos pueden LEER; Staff (Super + Asesor) puede ESCRIBIR;
-    // Solo Super puede BORRAR datos sensibles.
+    // Con CFDI vigente la orden no cambia de estado ni de dinero (BILL-04).
+    function invoicedOrderLockedFields() {
+      return [
+        'status', 'payments', 'serviceItems', 'total', 'totalCost', 'totalAmount', 'subTotal', 'taxAmount',
+        'deliveryDateTime', 'paymentMethod', 'cardCommission', 'depositAmount', 'depositPaidAt', 'retainedDeposit',
+        'depositRefunded', 'cancellationReason', 'cancellationTimestamp', 'cancelledByUid', 'cancelledByName'
+      ];
+    }
 
-    match /vehicles/{id} {
-      allow read: if isActiveUser();
-      allow write: if isStaff();
+    // Un estado final no se reabre: Cancelado se queda; Entregado solo pasa a Cancelado («Cancelar orden»). Cancelar
+    // lleva motivo y la firma de quien cancela (cancelService), como en ventas.
+    function staffOrderStatusOk() {
+      let before = resource.data.get('status', '');
+      let after = request.resource.data.get('status', '');
+      return (before == after
+          || !isFinalStatus(before)
+          || (before == 'Entregado' && after == 'Cancelado'))
+        && (after != 'Cancelado' || before == 'Cancelado'
+          || (signedBy('cancelledByUid') && hasText(request.resource.data, 'cancellationReason')));
     }
 
     match /serviceRecords/{id} {
-      allow read: if isActiveUser();
-      allow create: if isStaff();
-      // Staff edita libre; un Técnico puede actualizar campos operativos pero
-      // NO montos, pagos, partidas, facturación ni cerrar/cancelar el servicio.
-      allow update: if isStaff() || (
-        isTechnician()
-        && areImmutableFieldsUnchanged([
-          'total',
-          'totalCost',
-          'totalAmount',
-          'payments',
-          'serviceItems',
-          'invoiceId',
-          'invoiceUrl',
-          'invoiceStatus',
-          'invoicedAt',
-          'billingData'
-        ])
-        && (
-          request.resource.data.get('status', '') == resource.data.get('status', '')
-          || !(request.resource.data.get('status', '') in ['Entregado', 'Cancelado'])
-        )
-      );
-      allow delete: if isSuperAdmin();
+      allow read: if isAnyRole();
+      allow create: if isStaff()
+        && !request.resource.data.keys().hasAny(invoiceFields())
+        && !isFinalStatus(request.resource.data.get('status', ''));
+      allow update: if (
+          isStaff()
+          && areImmutableFieldsUnchanged(invoiceFields())
+          && (!hasActiveInvoice(resource.data) || areImmutableFieldsUnchanged(invoicedOrderLockedFields()))
+          && (isSuperAdmin() || (
+            staffOrderStatusOk()
+            && (!hasText(resource.data, 'folio') || areImmutableFieldsUnchanged(['folio']))
+          ))
+        ) || (
+          isTechnician()
+          && !isFinalStatus(resource.data.get('status', ''))
+          && changedKeys().hasOnly(technicianOrderFields())
+          && signedBy('lastTechnicianUpdateByUid')
+        );
+      allow delete: if isSuperAdmin() && !hasActiveInvoice(resource.data);
+    }
+
+    // Copia pública para el portal /s/[id] (Corte 12). El id es el publicId aleatorio: quien tiene el enlace hace get;
+    // nadie lista sin ser staff. El portal ya lee en el servidor. El staff solo escribe la lista blanca de
+    // src/lib/public-service.ts (borrar sobrantes siempre se puede).
+    function publicServiceFields() {
+      return [
+        'folio', 'serviceLine', 'status', 'subStatus', 'bodyworkStage', 'promisedDeliveryDate', 'promisedBusinessDays',
+        'promiseStartedAt', 'customerName', 'serviceAdvisorName', 'serviceAdvisorSignatureDataUrl', 'vehicleIdentifier',
+        'serviceDate', 'receptionDateTime', 'deliveryDateTime', 'appointmentDateTime', 'appointmentStatus',
+        'appointmentKind', 'serviceItems', 'totalCost', 'depositAmount', 'depositPaidAt', 'recommendations',
+        'vehicleConditions', 'customerItems', 'fuelLevel', 'photoReports', 'customerSignatureReception',
+        'customerSignatureDelivery',
+        'mileage', 'nextServiceInfo', 'safetyInspection',
+        'serviceId', 'isPublic', 'createdAt', 'updatedAt'
+      ];
     }
 
     match /publicServices/{id} {
-      // Público por ID directo (clientes ven estado de su servicio en /s/[id]);
-      // listar toda la colección queda restringido a Staff para evitar enumerar PII.
       allow get: if true;
       allow list: if isStaff();
-      // Las firmas/citas del cliente se escriben vía Server Actions (Admin SDK),
-      // nunca desde el SDK del cliente: por eso el cliente no necesita escribir aquí.
-      allow create, update, delete: if isStaff();
+      allow create: if isStaff() && request.resource.data.keys().hasOnly(publicServiceFields());
+      allow update: if isStaff() && writtenKeys().hasOnly(publicServiceFields());
+      allow delete: if isSuperAdmin();
+    }
+
+    // ─── Punto de venta ───────────────────────────────────────────────
+    function saleCancelFields() {
+      return [
+        'status', 'cancellationReason', 'cancellationTimestamp', 'cancelledByUid', 'cancelledByName',
+        'cancellationReversals', 'creditStatus', 'stockNotRestored', 'updatedAt'
+      ];
+    }
+
+    // Con CFDI vigente la venta no cambia de estado ni de importes (los abonos sí siguen).
+    function invoicedSaleLockedFields() {
+      return [
+        'status', 'items', 'payments', 'subTotal', 'tax', 'totalAmount', 'totalCost', 'cardCommission', 'creditAmount',
+        'cancellationReason', 'cancellationTimestamp', 'cancelledByUid', 'cancelledByName'
+      ];
+    }
+
+    // Cancelar con motivo y contra-asiento (D25): el Asesor solo las ventas de hoy (día de CDMX); el Superadministrador
+    // cualquiera. Nunca con CFDI vigente.
+    function isSaleCancellation() {
+      return resource.data.get('status', '') != 'Cancelado'
+        && request.resource.data.status == 'Cancelado'
+        && changedKeys().hasOnly(saleCancelFields())
+        && request.resource.data.get('cancellationReason', '') is string
+        && request.resource.data.get('cancellationReason', '').size() > 0
+        && signedBy('cancelledByUid')
+        && (isSuperAdmin() || isSaleFromTodayInMx(resource.data));
+    }
+
+    // Abono a una venta a crédito (D19): una entrada más en creditPayments, firmada, sin pasarse del crédito.
+    // Abono (sale.service registerCreditPayment): una entrada nueva, positiva y firmada; `creditPaid` sube exactamente
+    // ese monto y no pasa del crédito; y en la misma transacción entra a caja su `<venta>__abono_<n>` por el mismo monto.
+    // Así la suma de `creditPayments` (lo que usa la app) no se separa de `creditPaid` ni de la caja.
+    function isCreditPayment(saleId) {
+      let n = resource.data.get('creditPayments', []).size();
+      let entry = request.resource.data.get('creditPayments', [])[n];
+      let cashPath = /databases/$(database)/documents/cashDrawerTransactions/$(saleId + '__abono_' + string(n));
+      return resource.data.get('status', '') != 'Cancelado'
+        && changedKeys().hasOnly(['creditPayments', 'creditPaid', 'creditStatus', 'lastCreditPaymentAt', 'updatedAt'])
+        && appendsOneOwnEntry('creditPayments', 'userId')
+        && entry.get('amount', 0) is number
+        && entry.amount > 0
+        && entry.get('id', '') == saleId + '__abono_' + string(n)
+        && request.resource.data.get('creditPaid', null) is number
+        && math.abs(request.resource.data.creditPaid - (resource.data.get('creditPaid', 0) + entry.amount)) <= 0.01
+        && request.resource.data.creditPaid <= resource.data.get('creditAmount', 0) + 0.01
+        && existsAfter(cashPath)
+        && getAfter(cashPath).data.get('type', '') == 'Entrada'
+        && math.abs(getAfter(cashPath).data.get('amount', 0) - entry.amount) <= 0.01;
     }
 
     match /sales/{id} {
       allow read: if isStaff();
-      allow create, update: if isStaff();
-      allow delete: if isSuperAdmin();
+      allow create: if isStaff()
+        && signedBy('registeredById')
+        && request.resource.data.get('status', '') == 'Completado'
+        && !request.resource.data.keys().hasAny(invoiceFields());
+      allow update: if isStaff()
+        && areImmutableFieldsUnchanged(invoiceFields())
+        && (!hasActiveInvoice(resource.data) || areImmutableFieldsUnchanged(invoicedSaleLockedFields()))
+        && (isSaleCancellation() || isCreditPayment(id) || isSuperAdmin());
+      allow delete: if isSuperAdmin() && !hasActiveInvoice(resource.data);
     }
 
-    match /inventory/{id} {
-      allow read: if isActiveUser();
-      allow create, update: if isStaff();
-      allow delete: if isSuperAdmin();
-    }
-
+    // ─── Inventario, compras y proveedores ────────────────────────────
     match /inventoryItems/{id} {
-      allow read: if isActiveUser();
+      allow read: if isAnyRole();
       allow create, update: if isStaff();
       allow delete: if isSuperAdmin();
     }
 
     match /inventoryCategories/{id} {
-      allow read: if isActiveUser();
+      allow read: if isAnyRole();
       allow write: if isStaff();
     }
 
+    // Bitácora de existencias: se agrega, no se reescribe.
     match /inventoryMovements/{id} {
-      allow read: if isActiveUser();
+      allow read: if isStaff();
       allow create: if isStaff();
       allow update, delete: if isSuperAdmin();
     }
 
     match /suppliers/{id} {
       allow read: if isStaff();
-      allow write: if isStaff();
+      allow create, update: if isStaff();
+      allow delete: if isSuperAdmin();
     }
 
+    // Una compra cancelada no se revive (solo el Superadministrador).
     match /purchases/{id} {
       allow read: if isStaff();
-      allow write: if isStaff();
+      allow create: if isStaff();
+      allow update: if isSuperAdmin()
+        || (isStaff() && (resource.data.get('status', '') != 'Cancelado' || areImmutableFieldsUnchanged(['status'])));
+      allow delete: if isSuperAdmin();
     }
 
     match /payableAccounts/{id} {
       allow read: if isStaff();
-      allow write: if isStaff();
+      allow create, update: if isStaff();
+      allow delete: if isSuperAdmin();
+    }
+
+    // ─── Vehículos y catálogos ────────────────────────────────────────
+    // Borrar un vehículo solo el Superadministrador (CAT-35); el servicio además lo bloquea si tiene órdenes o citas.
+    match /vehicles/{id} {
+      allow read: if isAnyRole();
+      allow create, update: if isStaff();
+      allow delete: if isSuperAdmin();
     }
 
     match /serviceTypes/{id} {
-      allow read: if isActiveUser();
+      allow read: if isAnyRole();
       allow write: if isSuperAdmin();
     }
 
-    match /masterCatalogData/{id} {
-      allow read: if isActiveUser();
-      allow write: if isStaff();
-    }
-
-    // ─── Directorio Vehicular ─────────────────────────────────────────
     match /vehicleData/{id} {
-      allow read: if isActiveUser();
-      allow write: if isStaff();
-    }
-
-    match /vehicleGroups/{id} {
-      allow read: if isActiveUser();
+      allow read: if isAnyRole();
       allow write: if isStaff();
     }
 
     match /pricingGroups/{id} {
-      allow read: if isActiveUser();
+      allow read: if isAnyRole();
       allow write: if isStaff();
     }
 
     match /oilsCatalog/{id} {
-      allow read: if isActiveUser();
+      allow read: if isAnyRole();
       allow write: if isStaff();
     }
 
     match /partTypesCatalog/{id} {
-      allow read: if isActiveUser();
+      allow read: if isAnyRole();
       allow write: if isStaff();
     }
 
-    // Flotilla retirada (dic-2026): drivers, rentalPayments, dailyRentalCharges, manualDebts, ownerWithdrawals,
-    // vehicleExpenses y fleetMonthlyBalances quedan sin regla propia y los cierra el deny-by-default del final.
-    // Sus datos se conservan y solo se leen con Admin SDK (scripts/exportar-y-borrar-flotilla.ts).
+    // Sin regla (deny-by-default), medido el 15-dic-2026: inventory, vehicleGroups, fixedExpenses y systemStats no
+    // existen en producción; workAreas (2 docs) y masterCatalogData (1 doc) no tienen lector ni escritor en el código.
+    // Flotilla retirada (acta 007): drivers, rentalPayments, dailyRentalCharges, manualDebts, ownerWithdrawals,
+    // vehicleExpenses y fleetMonthlyBalances. Solo de servidor: cfdiInvoices y rateLimits (acta 014),
+    // quoteRequestQuota (acta 011). Sus datos se conservan y solo los lee el Admin SDK.
 
-    // ─── Caja y Finanzas (solo Staff) ─────────────────────────────────
-    match /cashDrawerState/{id} {
-      allow read: if isStaff();
-      allow write: if isStaff();
-    }
-
+    // ─── Caja y finanzas (solo staff) ─────────────────────────────────
+    // Los movimientos son de solo alta: una reversa es un contra-asiento nuevo (D25). Quien escribe es quien firma,
+    // también en los anticipos `__deposit*` (acta 021). Corregir o borrar: solo el Superadministrador.
     match /cashDrawerTransactions/{id} {
       allow read: if isStaff();
-      allow write: if isStaff();
+      allow create: if isStaff()
+        && signedBy('userId')
+        && request.resource.data.get('type', '') in ['Entrada', 'Salida']
+        && request.resource.data.get('amount', -1) is number
+        && request.resource.data.amount >= 0
+        && request.resource.data.amount < 10000000;
+      allow update, delete: if isSuperAdmin();
+    }
+
+    // Sin escritor en la app hoy (cash.service sin llamadores): solo lectura para el staff.
+    match /cashDrawerState/{id} {
+      allow read: if isStaff();
+      allow write: if isSuperAdmin();
     }
 
     match /monthlyBalances/{id} {
       allow read: if isStaff();
-      allow write: if isStaff();
+      allow write: if isSuperAdmin();
+    }
+
+    // Corte del día (FIN-16): lo cierra quien firma; reabrir es del Superadministrador y volver a cerrar un corte
+    // reabierto guarda el cierre anterior en `history`.
+    function isDailyCutReclose() {
+      let before = resource.data.get('history', []);
+      let after = request.resource.data.get('history', []);
+      return resource.data.get('status', '') == 'reopened'
+        && request.resource.data.get('status', '') == 'closed'
+        && signedBy('closedBy')
+        && after is list
+        && after.size() == before.size() + 1
+        && (before.size() == 0 || after[0:before.size()] == before)
+        && after[before.size()].get('income', null) == resource.data.get('income', null)
+        && after[before.size()].get('expenses', null) == resource.data.get('expenses', null)
+        && after[before.size()].get('netBalance', null) == resource.data.get('netBalance', null)
+        && after[before.size()].get('transactionCount', null) == resource.data.get('transactionCount', null);
+    }
+
+    // El id es el día (YYYY-MM-DD, closeDailyCut): no se cierra un día que no ha llegado en CDMX.
+    function isPastOrTodayDayKey(dayKey) {
+      let p = dayKey.split('-');
+      return dayKey.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && timestamp.date(int(p[0]), int(p[1]), int(p[2])).toMillis() <= mxDay(request.time.toMillis()) * 86400000;
     }
 
     match /dailyCuts/{id} {
       allow read: if isStaff();
-      allow write: if isStaff();
-    }
-
-    match /fixedExpenses/{id} {
-      allow read: if isStaff();
-      allow write: if isSuperAdmin();
+      allow create: if isStaff()
+        && isPastOrTodayDayKey(id)
+        && signedBy('closedBy')
+        && request.resource.data.get('status', '') == 'closed';
+      allow update: if isSuperAdmin() || (isStaff() && isDailyCutReclose());
+      allow delete: if isSuperAdmin();
     }
 
     match /fixedMonthlyExpenses/{id} {
@@ -257,43 +452,40 @@ service cloud.firestore {
       allow write: if isSuperAdmin();
     }
 
-    // Los docs con secretos (Facturapi sk_live_, credenciales Baileys, webhookSecret)
-    // SOLO los lee/escribe Superadmin; el resto de settings sigue abierto a usuarios activos/staff.
+    // `billing` (Facturapi) y `whatsapp-agent` (credenciales del bridge, retirado) quedan fuera del comodín: solo el
+    // Admin SDK los lee. El resto (hoy solo workshopContact, contacto interno) es del Superadministrador; el staff lee
+    // workshopContact para la vista de solo lectura de Opciones › Mi Taller.
     match /settings/{id} {
-      allow read: if isSuperAdmin() || (isActiveUser() && !(id in ['billing', 'whatsapp-agent']));
-      allow write: if isSuperAdmin() || (isStaff() && !(id in ['billing', 'whatsapp-agent']));
+      allow read, write: if isSuperAdmin() && !(id in ['billing', 'whatsapp-agent']);
+      allow read: if id == 'workshopContact' && isStaff();
     }
 
     // ─── Auditoría ────────────────────────────────────────────────────
     match /auditLogs/{id} {
       allow read: if isSuperAdmin();
       // El actor debe ser quien firma la escritura: no se pueden forjar logs ajenos.
-      allow create: if isActiveUser() && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if false;   // Los logs son inmutables
+      allow create: if isAnyRole() && signedBy('userId');
+      allow update, delete: if false;
     }
 
     // ─── Sistema ──────────────────────────────────────────────────────
+    // dashboard_stats (KPIs de dinero) y contadores: los escriben solo las Cloud Functions y el servidor.
     match /system/{id} {
-      allow read: if isActiveUser();
-      allow write: if false;  // Solo Cloud Functions
-    }
-
-    match /systemStats/{id} {
-      allow read: if isActiveUser();
+      allow read: if isStaff();
       allow write: if false;
     }
 
     // ─── Citas ────────────────────────────────────────────────────────
     match /appointments/{id} {
-      allow read: if isActiveUser();
-      allow write: if isStaff();
+      allow read: if isAnyRole();
+      allow create, update: if isStaff();
+      allow delete: if isSuperAdmin();
     }
 
     // ─── «Cotiza con fotos» (Corte 11, D18) ──────────────────────────────
     // Las crea solo el servidor (Server Action pública con Admin SDK, zod, honeypot y cuota); el staff las lee y cambia
     // su estado a mano (nueva, contactada, descartada) con una entrada más en statusLog. «convertida», la orden ligada y
-    // el apartado de la conversión los escribe solo el servidor. Nadie las borra desde el cliente. La cuota del día
-    // (quoteRequestQuota) no tiene regla: la cierra el deny-by-default.
+    // el apartado de la conversión los escribe solo el servidor. Nadie las borra desde el cliente.
     match /quoteRequests/{id} {
       // La bitácora solo crece por el final: lo anterior queda igual y la entrada nueva es del propio usuario y del
       // estado al que cambia.
@@ -302,7 +494,7 @@ service cloud.firestore {
         let after = request.resource.data.statusLog;
         return after is list
           && after.size() == before.size() + 1
-          && after[0:before.size()] == before
+          && (before.size() == 0 || after[0:before.size()] == before)
           && after[before.size()].byUid == request.auth.uid
           && after[before.size()].status == request.resource.data.status;
       }

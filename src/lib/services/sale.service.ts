@@ -6,6 +6,7 @@
 import {
   collection,
   doc,
+  getDocFromServer,
   getDocs,
   increment,
   limit,
@@ -283,6 +284,15 @@ export const isSameMxDay = (value: unknown, now: Date = new Date()): boolean => 
   return !!d && mxDayKey(d) === mxDayKey(now);
 };
 
+const isPermissionDenied = (e: unknown): boolean =>
+  typeof e === 'object' && e !== null && (e as { code?: unknown }).code === 'permission-denied';
+
+/** La venta tal como está en el servidor (sin caché); null si no existe o no se pudo leer. */
+const readSaleFromServer = async (saleRef: DocumentReference): Promise<Loose | null> => {
+  const snap = await getDocFromServer(saleRef).catch(() => null);
+  return snap?.exists() ? (snap.data() as Loose) : null;
+};
+
 /**
  * Cancela una venta (POS-04, FIN-V03, BILL-04, D25): con motivo y autor, en una transacción. Cada cobro, comisión y
  * abono de caja recibe su contra-asiento (`<id>__rev`) con fecha de hoy y el stock descontado regresa una sola vez:
@@ -301,24 +311,27 @@ const cancelSale = async (saleId: string, input: CancelSaleInput): Promise<Cance
   const linked = await getDocs(query(collection(db, 'cashDrawerTransactions'), where('relatedId', '==', saleId)));
   const linkedIds = linked.docs.map((d) => d.id);
 
-  const outcome = await runTransaction(db, async (tx) => {
+  type CancelOutcome = { alreadyCancelled: boolean; reversals: number; stockNotRestored: string[]; data: Loose };
+  const cancelledOutcome = (data: Loose): CancelOutcome => {
+    // Mismo autor y motivo recién: es esta misma petición, cuyo commit se aplicó y cuya respuesta se perdió.
+    const own = isOwnRetry({ byUid: data.cancelledByUid, reason: data.cancellationReason, at: data.cancellationTimestamp }, actor.id, reason, now);
+    return {
+      alreadyCancelled: !own,
+      reversals: own ? toNumber(data.cancellationReversals) : 0,
+      stockNotRestored: own && Array.isArray(data.stockNotRestored) ? data.stockNotRestored.map(String) : [],
+      data,
+    };
+  };
+
+  const transaction = runTransaction(db, async (tx): Promise<CancelOutcome> => {
     const snap = await tx.get(saleRef);
     if (!snap.exists()) throw new PosError('NOT_FOUND', 'La venta ya no existe.');
     const data = snap.data() as Loose;
-    if (data.status === 'Cancelado') {
-      // Mismo autor y motivo recién: es esta misma petición, cuyo commit se aplicó y cuya respuesta se perdió.
-      const own = isOwnRetry({ byUid: data.cancelledByUid, reason: data.cancellationReason, at: data.cancellationTimestamp }, actor.id, reason, now);
-      return {
-        alreadyCancelled: !own,
-        reversals: own ? toNumber(data.cancellationReversals) : 0,
-        stockNotRestored: own && Array.isArray(data.stockNotRestored) ? data.stockNotRestored.map(String) : [],
-        data,
-      };
-    }
+    if (data.status === 'Cancelado') return cancelledOutcome(data);
     if (hasActiveInvoice(data)) throw new PosError('INVOICED', 'La venta tiene un CFDI vigente o en proceso: cancélalo o concílialo primero en Facturación.');
     if (isBeingInvoiced(data, now)) throw new PosError('INVOICED', 'El cliente está facturando esta venta en este momento. Espera unos minutos y vuelve a intentarlo.');
     if (!input.allowPastDays && !isSameMxDay(data.saleDate, now)) {
-      throw new PosError('NOT_ALLOWED', 'Solo las ventas de hoy se cancelan desde el punto de venta. Una de otro día la cancela quien puede revertir movimientos de caja.');
+      throw new PosError('NOT_ALLOWED', 'Solo las ventas de hoy se pueden cancelar. Una de otro día la cancela el Superadministrador.');
     }
 
     const ids = new Set(linkedIds);
@@ -390,6 +403,15 @@ const cancelSale = async (saleId: string, input: CancelSaleInput): Promise<Cance
     tx.update(saleRef, cleanObjectForFirestore(update));
     return { alreadyCancelled: false, reversals: reversals.length, stockNotRestored, data };
   });
+  // Dos cancelaciones a la vez de quien no es Superadministrador: las reglas evalúan la segunda contra la venta ya
+  // cancelada y la niegan con permission-denied, que la transacción no reintenta. Si al releerla ya está cancelada, es lo
+  // mismo que el reintento del Superadministrador: «ya estaba cancelada».
+  const outcome = await transaction.catch(async (e: unknown): Promise<CancelOutcome> => {
+    if (!isPermissionDenied(e)) throw e;
+    const fresh = await readSaleFromServer(saleRef);
+    if (fresh?.status !== 'Cancelado') throw e;
+    return cancelledOutcome(fresh);
+  });
 
   if (!outcome.alreadyCancelled) {
     const money = outcome.reversals ? `: ${outcome.reversals} contra-asiento${outcome.reversals === 1 ? '' : 's'} de caja` : '';
@@ -438,19 +460,25 @@ const registerCreditPayment = async (saleId: string, input: CreditPaymentInput):
   const saleRef = doc(db, 'sales', saleId);
   const nowIso = new Date().toISOString();
 
-  const result = await runTransaction(db, async (tx) => {
+  type CreditOutcome = { pending: number; status: CreditStatus; customer: string; alreadyRegistered: boolean; recorded: { amount: number; method: string } };
+  // Esta misma petición ya se guardó (respuesta perdida): se reporta y se audita lo que quedó, no lo que se reenvió.
+  const registeredOutcome = (data: Loose, prior: CreditPaymentRecord): CreditOutcome => {
+    const state = saleCreditState(data);
+    return { pending: state.pending, status: state.status as CreditStatus, customer: String(data.customerName ?? ''), alreadyRegistered: true, recorded: { amount: toNumber(prior.amount), method: String(prior.method) } };
+  };
+
+  let attemptedCount = -1;
+  const attempt = () => runTransaction(db, async (tx): Promise<CreditOutcome> => {
     const snap = await tx.get(saleRef);
     if (!snap.exists()) throw new PosError('NOT_FOUND', 'La venta ya no existe.');
     const data = snap.data() as Loose;
     if (data.status === 'Cancelado') throw new PosError('CANCELLED', 'La venta está cancelada.');
     const customer = String(data.customerName ?? '');
     const list = Array.isArray(data.creditPayments) ? (data.creditPayments as CreditPaymentRecord[]) : [];
+    attemptedCount = list.length;
     const state = saleCreditState(data);
     const prior = list.find((p) => p?.requestId === requestId);
-    if (prior) {
-      // Esta misma petición ya se guardó (respuesta perdida): se reporta y se audita lo que quedó, no lo que se reenvió.
-      return { pending: state.pending, status: state.status as CreditStatus, customer, alreadyRegistered: true, recorded: { amount: toNumber(prior.amount), method: String(prior.method) } };
-    }
+    if (prior) return registeredOutcome(data, prior);
     if (!(state.pending > 0)) throw new PosError('OVERPAID', 'Esta venta ya no tiene saldo pendiente.');
     if (amount > state.pending + 0.005) throw new PosError('OVERPAID', `El abono pasa del saldo pendiente (${formatMXN(state.pending)}).`);
 
@@ -496,6 +524,26 @@ const registerCreditPayment = async (saleId: string, input: CreditPaymentInput):
     }));
     return { pending: next.pending, status: next.status as CreditStatus, customer, alreadyRegistered: false, recorded: { amount, method: input.method as string } };
   });
+
+  // Dos abonos a la vez de quien no es Superadministrador: el segundo llega con el número de abono que ya ocupó el primero
+  // y las reglas lo niegan con permission-denied, que la transacción no reintenta. Se relee la venta: si este abono ya
+  // quedó, se responde como al reintento; si entró otro, se vuelve a intentar con el número siguiente.
+  const register = async (): Promise<CreditOutcome> => {
+    for (let tries = 0; ; tries++) {
+      try {
+        return await attempt();
+      } catch (e) {
+        if (!isPermissionDenied(e) || tries >= 2) throw e;
+        const fresh = await readSaleFromServer(saleRef);
+        const list = fresh && Array.isArray(fresh.creditPayments) ? (fresh.creditPayments as CreditPaymentRecord[]) : null;
+        const prior = list?.find((p) => p?.requestId === requestId);
+        if (fresh && prior) return registeredOutcome(fresh, prior);
+        if (!list || list.length === attemptedCount) throw e;
+      }
+    }
+  };
+  const result = await register();
+
 
   await logAudit('Pagar', `Registró un abono de ${formatMXN(result.recorded.amount)} (${result.recorded.method}) a la venta POS #${saleId} de ${result.customer || 'cliente'}. Saldo: ${formatMXN(result.pending)}.`, {
     entityType: 'Venta',

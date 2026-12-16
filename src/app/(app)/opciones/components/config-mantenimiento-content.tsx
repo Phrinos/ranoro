@@ -10,6 +10,7 @@ import {
   CalendarX2, PackageX, Scale, Ticket,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { useAuthContext } from '@/lib/contexts/auth-context';
 import { collection, getDocs, query, where, writeBatch, doc, type QueryDocumentSnapshot, type DocumentData } from "firebase/firestore";
 import { db } from "@/lib/firebaseClient";
 import { parseDate } from "@/lib/forms";
@@ -217,6 +218,7 @@ export function ConfigMantenimientoPageContent() {
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, ResultState>>({});
   const { toast } = useToast();
+  const { currentUser } = useAuthContext();
 
   const handleAction = async (actionId: string, actionFn: () => Promise<string>) => {
     setLoadingAction(actionId);
@@ -266,9 +268,13 @@ export function ConfigMantenimientoPageContent() {
       if (hasDeposit(s)) return null;
       const appointmentDate = parseDate(s.appointmentDateTime);
       if (!appointmentDate || !isBefore(appointmentDate, thirtyDaysAgo)) return null;
+      // firestore.rules: pasar a Cancelado lleva la firma de quien cancela.
       return {
         status: "Cancelado",
         cancellationReason: "Mantenimiento automático: Cita expirada",
+        cancellationTimestamp: new Date().toISOString(),
+        cancelledByUid: currentUser?.id ?? null,
+        cancelledByName: currentUser?.name ?? null,
       };
     });
 

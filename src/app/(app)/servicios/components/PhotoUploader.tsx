@@ -59,7 +59,8 @@ export function PhotoUploader({
     }
     try {
         const dataUrl = await optimizeImage(file, 1280);
-        const safeBase = file.name.replace(/\s+/g, "_").replace(/[^a-zA-Z0-9._-]/g, "");
+        // storage.rules acepta nombres de hasta 160 caracteres: el original se recorta.
+        const safeBase = file.name.replace(/\s+/g, "_").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 80);
         const fileName = `${Date.now()}_${safeBase}.jpg`;
         const photoRef = ref(storage, `service-photos/${serviceId}/${fileName}`);
 

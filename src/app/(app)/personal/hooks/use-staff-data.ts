@@ -3,11 +3,15 @@
 
 import { useState, useEffect, useMemo, useCallback } from "react";
 import type { User } from "@/types";
+import type { HrEntry } from "@/lib/hr";
 import { adminService } from "@/lib/services";
+import { useStaffHr } from "@/hooks/use-staff-hr";
 
 interface StaffData {
   staff: User[];
   archivedStaff: User[];
+  /** Sueldo y comisión por id (`private/hr`); `readable: false` se muestra como «—». */
+  hrById: ReadonlyMap<string, HrEntry>;
   isLoading: boolean;
   /** Solo mientras no hay datos: un error pasajero con la lista ya cargada se registra y se conserva la lista. */
   error: Error | null;
@@ -46,6 +50,8 @@ export function useStaffData(): StaffData {
 
   const staff = useMemo(() => users.filter((u) => !u.isArchived), [users]);
   const archivedStaff = useMemo(() => users.filter((u) => u.isArchived), [users]);
+  const userIds = useMemo(() => users.map((u) => u.id), [users]);
+  const { hrById, loaded: hrLoaded } = useStaffHr(userIds);
 
-  return { staff, archivedStaff, isLoading: !loaded && !error, error: loaded ? null : error, retry };
+  return { staff, archivedStaff, hrById, isLoading: (!loaded || !hrLoaded) && !error, error: loaded ? null : error, retry };
 }

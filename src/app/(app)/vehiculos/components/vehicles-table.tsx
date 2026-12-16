@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { vehicleAccess } from '@/lib/vehicles/permissions';
+import { useAuthContext } from '@/lib/contexts/auth-context';
 import {
   computeVehicleKpis,
   daysSinceService,
@@ -129,7 +130,8 @@ function SortHeader({ k, label, className, sortKey, sortDir, onSort }: SortHeade
 
 export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }: VehiclesTableProps) {
   const router = useRouter();
-  const { canManage, canDelete } = vehicleAccess(permissions);
+  const { currentUser } = useAuthContext();
+  const { canManage, canDelete } = vehicleAccess(permissions, currentUser?.role);
 
   // ── Search (en memoria: la página ya tiene toda la colección) ──
   const [searchTerm, setSearchTerm] = useState('');

@@ -15,6 +15,7 @@ import { formatCurrency, cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useAuthContext } from "@/lib/contexts/auth-context";
+import { isSuperAdminRole } from "@/lib/roles";
 import { inventoryService } from "@/lib/services/inventory.service";
 import { purchaseAmounts, isCountedPurchase } from "@/lib/finance-metrics";
 import { posErrorMessage, PosError } from "@/lib/pos/errors";
@@ -34,6 +35,8 @@ export function SuppliersTab({ suppliers }: Props) {
   const permissions = usePermissions();
   const { currentUser } = useAuthContext();
   const canManage = permissions.has("suppliers:manage");
+  // Borrar es solo del Superadministrador (firestore.rules); el Asesor edita.
+  const canDelete = canManage && isSuperAdminRole(currentUser?.role);
   const canSeePurchases = permissions.has("purchases:view");
 
   const [search, setSearch] = useState("");
@@ -89,8 +92,8 @@ export function SuppliersTab({ suppliers }: Props) {
 
   const handleDelete = useCallback(async () => {
     if (!deleteTarget || deletingRef.current) return;
-    if (!permissions.has("suppliers:manage")) {
-      toast({ title: "Sin permiso", description: "No puedes administrar proveedores.", variant: "destructive" });
+    if (!canDelete) {
+      toast({ title: "Sin permiso", description: "Solo el Superadministrador elimina proveedores.", variant: "destructive" });
       return;
     }
     deletingRef.current = true;
@@ -107,7 +110,7 @@ export function SuppliersTab({ suppliers }: Props) {
       deletingRef.current = false;
       setDeleting(false);
     }
-  }, [deleteTarget, permissions, actor, toast]);
+  }, [deleteTarget, canDelete, actor, toast]);
 
   const openEdit = (s: Supplier) => { if (canManage) { setEditSupplier(s); setDialogOpen(true); } };
   const openNew = () => { setEditSupplier(null); setDialogOpen(true); };
@@ -168,9 +171,11 @@ export function SuppliersTab({ suppliers }: Props) {
                             <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Editar ${s.name}`} onClick={() => openEdit(s)}>
                               <Edit className="h-4 w-4" />
                             </Button>
-                            <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" aria-label={`Eliminar ${s.name}`} onClick={() => askDelete(s)}>
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
+                            {canDelete && (
+                              <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" aria-label={`Eliminar ${s.name}`} onClick={() => askDelete(s)}>
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            )}
                           </div>
                         )}
                       </TableCell>

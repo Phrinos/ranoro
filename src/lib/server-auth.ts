@@ -1,6 +1,5 @@
 import 'server-only';
 import { NextResponse } from 'next/server';
-import { timingSafeEqual } from 'crypto';
 import { getAdminAuth, getAdminDb } from '@/lib/firebaseAdmin';
 import { STAFF_ROLES, ruleRoleOf } from '@/lib/roles';
 
@@ -9,8 +8,6 @@ export type MinRole = 'any' | 'staff' | 'superadmin';
 export type AuthedActor = {
   uid: string;
   role: string;
-  /** true cuando la autorización fue por x-api-key de servicio interno (no un usuario) */
-  isService: boolean;
 };
 
 export class AuthError extends Error {
@@ -20,14 +17,6 @@ export class AuthError extends Error {
     this.name = 'AuthError';
     this.status = status;
   }
-}
-
-/** Comparación en tiempo constante para secretos compartidos. */
-export function timingSafeEqualStr(a: string, b: string): boolean {
-  const ba = Buffer.from(a);
-  const bb = Buffer.from(b);
-  if (ba.length !== bb.length) return false;
-  return timingSafeEqual(ba, bb);
 }
 
 async function verifyActor(idToken: string, minRole: MinRole): Promise<AuthedActor> {
@@ -56,31 +45,19 @@ async function verifyActor(idToken: string, minRole: MinRole): Promise<AuthedAct
     throw new AuthError(403, 'Rol de usuario no autorizado');
   }
 
-  return { uid: decoded.uid, role, isService: false };
+  return { uid: decoded.uid, role };
 }
 
 type RequireOpts = {
   minRole?: MinRole;
-  /** Si se provee y coincide con el header x-api-key, autoriza como servicio interno. */
-  apiKey?: string | null;
 };
 
 /**
- * Autoriza un route handler. Acepta:
- *  1) x-api-key === opts.apiKey (servicio interno server-to-server), o
- *  2) Authorization: Bearer <Firebase ID token> de un usuario con rol suficiente.
- * Lanza AuthError (con .status) si no cumple.
+ * Autoriza un route handler con `Authorization: Bearer <Firebase ID token>` de un usuario con rol suficiente (la llave
+ * de servicio interno del bot de WhatsApp se retiró con él, SEC-16). Lanza AuthError (con .status) si no cumple.
  */
 export async function requireAuth(request: Request, opts: RequireOpts = {}): Promise<AuthedActor> {
   const minRole = opts.minRole ?? 'staff';
-
-  if (opts.apiKey) {
-    const provided = request.headers.get('x-api-key');
-    if (provided && timingSafeEqualStr(provided, opts.apiKey)) {
-      return { uid: 'service', role: 'service', isService: true };
-    }
-  }
-
   const authz = request.headers.get('authorization') || '';
   const token = authz.toLowerCase().startsWith('bearer ') ? authz.slice(7).trim() : '';
   if (!token) throw new AuthError(401, 'No autenticado');

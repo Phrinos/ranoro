@@ -5,18 +5,20 @@ import {
   onSnapshot,
   addDoc,
   doc,
-  setDoc,
   updateDoc,
   deleteDoc,
   getDoc,
   getDocs,
   serverTimestamp,
+  writeBatch,
+  deleteField,
 } from 'firebase/firestore';
 import { db, auth } from '../firebaseClient';
 import type { User, AppRole, AuditLog, AuditLogAction } from "@/types";
 import { cleanObjectForFirestore } from '../forms';
 import { FIXED_ROLES, fixedRoleFromName, isSuperAdminRole, type FixedRole } from '../roles';
 import { ALL_PERMISSIONS } from '../permissions';
+import { HR_DOC_ID, HR_SUBCOLLECTION, staffHrError, staffHrFromData, type HrEntry, type StaffHr } from '../hr';
 
 /**
  * Logs an audit trail entry for significant actions.
@@ -125,31 +127,81 @@ export interface SaveUserInput {
     role: FixedRole;
     phone?: string;
     functions?: string[];
-    monthlySalary?: number;
-    commissionRate?: number;
+    /** Sueldo y comisión: van a `users/{uid}/private/hr`, nunca al doc de usuario (D26). */
+    hr: StaffHr;
     hireDate?: string;
     signatureDataUrl?: string;
 }
 
+const hrDocRef = (userId: string) => doc(db, 'users', userId, HR_SUBCOLLECTION, HR_DOC_ID);
+
+/** Lee el hr de un usuario una vez; null si no hay doc. Propaga el error de Firestore (también permission-denied). */
+const getStaffHr = async (userId: string): Promise<StaffHr | null> => {
+    if (!db) throw new Error("Database not initialized.");
+    const snap = await getDoc(hrDocRef(userId));
+    return snap.exists() ? staffHrFromData(snap.data()) : null;
+};
+
 /**
- * Crea o actualiza `users/{uid}`. `createdAt` solo se sella al crear; el id no se guarda dentro del documento y la
- * contraseña nunca llega aquí (el acceso es con Google). Solo acepta los tres roles fijos y a un Superadministrador.
+ * Escucha el hr de cada usuario y emite el mapa completo cada vez que llega o cambia uno. Si un listener falla sin
+ * haber entregado nada (el Técnico con el hr de otro: permission-denied), ese id queda `readable: false`; si ya había
+ * dato, se conserva (un permission-denied pasajero al refrescar el token no borra lo que se ve).
+ */
+const onStaffHrUpdate = (userIds: readonly string[], callback: (entries: ReadonlyMap<string, HrEntry>) => void): (() => void) => {
+    if (!db) return () => {};
+    const entries = new Map<string, HrEntry>();
+    const unsubs = userIds.map((userId) =>
+        onSnapshot(
+            hrDocRef(userId),
+            (snap) => {
+                entries.set(userId, { readable: true, hr: snap.exists() ? staffHrFromData(snap.data()) : null });
+                callback(new Map(entries));
+            },
+            (error) => {
+                console.warn(`[hr] no se pudo leer el hr de un usuario (${error.code}); se muestra «—».`);
+                if (entries.has(userId)) return;
+                entries.set(userId, { readable: false });
+                callback(new Map(entries));
+            },
+        ),
+    );
+    return () => unsubs.forEach((unsub) => unsub());
+};
+
+/**
+ * Crea o actualiza `users/{uid}` y su `private/hr` en un solo lote. `createdAt` solo se sella al crear; el id no se
+ * guarda dentro del documento y la contraseña nunca llega aquí (el acceso es con Google). Al editar se borran
+ * `monthlySalary` y `commissionRate` del doc de usuario: queda migrado. Solo acepta los tres roles fijos y a un
+ * Superadministrador.
  */
 const saveUser = async (input: SaveUserInput, isNew: boolean, adminUser: User): Promise<User> => {
     if (!db) throw new Error("Database not initialized.");
     if (!isSuperAdminRole(adminUser.role)) throw new Error("Solo un Superadministrador puede guardar usuarios.");
     if (!FIXED_ROLES.includes(input.role)) throw new Error("El rol debe ser Superadministrador, Asesor o Técnico.");
 
-    const { id: userId, ...userData } = input;
+    const { id: userId, hr, ...userData } = input;
+    const hrError = staffHrError(hr);
+    if (hrError) throw new Error(hrError);
     const cleanedData = cleanObjectForFirestore(userData);
     const userRef = doc(db, 'users', userId);
+    // Las reglas exigen updatedByUid == request.auth.uid; el id del doc del Superadministrador es su uid.
+    const actorUid = auth?.currentUser?.uid ?? adminUser.id;
 
     try {
+        const batch = writeBatch(db);
         if (isNew) {
-            await setDoc(userRef, { ...cleanedData, createdAt: serverTimestamp() });
+            batch.set(userRef, { ...cleanedData, createdAt: serverTimestamp() });
         } else {
-            await setDoc(userRef, cleanedData, { merge: true });
+            batch.set(userRef, { ...cleanedData, monthlySalary: deleteField(), commissionRate: deleteField() }, { merge: true });
         }
+        batch.set(hrDocRef(userId), {
+            monthlySalary: hr.monthlySalary,
+            commissionRate: hr.commissionRate,
+            updatedAt: serverTimestamp(),
+            updatedByUid: actorUid,
+            updatedByName: adminUser.name,
+        });
+        await batch.commit();
 
         const description = `${isNew ? 'Creó' : 'Actualizó'} al usuario "${input.name}" (Email: ${input.email}).`;
         await logAudit(isNew ? 'Crear' : 'Editar', description, { entityType: 'Usuario', entityId: userId, userId: adminUser.id, userName: adminUser.name });
@@ -248,6 +300,8 @@ export const adminService = {
     onUsersUpdatePromise,
     onRolesUpdate,
     saveUser,
+    getStaffHr,
+    onStaffHrUpdate,
     archiveUser,
     saveRolePermissions,
     deleteRole,

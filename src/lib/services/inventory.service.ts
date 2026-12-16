@@ -24,7 +24,7 @@ import {
 import { db } from '../firebaseClient';
 import type { InventoryItem, ServiceTypeRecord, InventoryCategory, Supplier, Vehicle } from "@/types";
 import { cleanObjectForFirestore } from '../forms';
-import { VEHICLE_COLLECTION, MASTER_CATALOG_COLLECTION } from '../vehicle-constants';
+import { VEHICLE_COLLECTION } from '../vehicle-constants';
 import { normalizePlate } from '../vehicles/plate';
 import { plateLookupCandidates } from '../vehicles/plate-lookup';
 import { VehicleRuleError } from '../vehicles/errors';
@@ -551,58 +551,6 @@ const deleteVehicle = async (id: string): Promise<void> => {
     await fbDeleteDoc(doc(db, "vehicles", id));
 };
 
-const onVehicleDataUpdate = (callback: (data: any[]) => void): (() => void) => {
-    if (!db) return () => {};
-    const q = query(collection(db, VEHICLE_COLLECTION));
-    return onSnapshot(q, (snapshot) => {
-      callback(snapshot.docs.map(doc => ({ make: doc.id, ...doc.data() })));
-    });
-};
-
-const onVehicleMakeDataUpdate = (make: string, callback: (data: any | null) => void): (() => void) => {
-    if (!db) return () => {};
-    // Ensure make is properly capitalized/trimmed if needed, or matched exactly as stored.
-    // Assuming 'make' here matches the document ID stored in Firestore.
-    const docRef = doc(db, VEHICLE_COLLECTION, make);
-    return onSnapshot(docRef, (docSnap) => {
-        callback(docSnap.exists() ? { make: docSnap.id, ...docSnap.data() } : null);
-    });
-};
-
-// --- Master Catalog Dedicados ---
-
-const onMasterVehicleDataUpdate = (callback: (data: any[]) => void): (() => void) => {
-    if (!db) return () => {};
-    const q = query(collection(db, MASTER_CATALOG_COLLECTION));
-    return onSnapshot(q, (snapshot) => {
-      callback(snapshot.docs.map(doc => ({ make: doc.id, ...doc.data() })));
-    });
-};
-
-const createMasterMake = async (makeName: string): Promise<void> => {
-    if (!db) throw new Error("Database not initialized.");
-    const makeRef = doc(db, MASTER_CATALOG_COLLECTION, makeName.toUpperCase().trim());
-    await setDoc(makeRef, { models: [] }, { merge: false });
-};
-
-const renameMasterMake = async (oldName: string, newName: string): Promise<void> => {
-    if (!db) throw new Error("Database not initialized.");
-    const oldRef = doc(db, MASTER_CATALOG_COLLECTION, oldName);
-    const newRef = doc(db, MASTER_CATALOG_COLLECTION, newName.toUpperCase().trim());
-    
-    const snap = await getDoc(oldRef);
-    if (!snap.exists()) throw new Error("Source make not found.");
-    
-    const data = snap.data();
-    await setDoc(newRef, data);
-    await fbDeleteDoc(oldRef);
-};
-
-const deleteMasterMake = async (makeName: string): Promise<void> => {
-    if (!db) throw new Error("Database not initialized.");
-    await fbDeleteDoc(doc(db, MASTER_CATALOG_COLLECTION, makeName));
-};
-
 // ── Lista de Precios v2 — pricingGroups ────────────────────────────────────
 
 const PRICING_GROUPS_COLLECTION = "pricingGroups";
@@ -778,8 +726,6 @@ export const inventoryService = {
   saveVehicle,
   deleteVehicle,
   getVehicleDocRef,
-  onVehicleDataUpdate,
-  onVehicleMakeDataUpdate,
   getVehicleCatalog,
   getVehicleCatalogCached,
   createNewMake,
@@ -787,11 +733,6 @@ export const inventoryService = {
   addMakeModel,
   renameMakeModel,
   deleteMakeModel,
-  // Master Catalog
-  onMasterVehicleDataUpdate,
-  createMasterMake,
-  renameMasterMake,
-  deleteMasterMake,
   // Pricing Groups v2
   onPricingGroupsUpdate,
   savePricingGroup,

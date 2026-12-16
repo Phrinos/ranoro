@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = process.cwd();
-const copies = ['money.ts', 'finance-metrics.ts', 'bodywork.ts'];
+const copies = ['money.ts', 'finance-metrics.ts', 'bodywork.ts', 'hr.ts'];
 
 describe('functions/src/shared es copia exacta de src/lib', () => {
   it.each(copies)('%s', (name) => {

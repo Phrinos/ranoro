@@ -229,7 +229,8 @@ function toMillis(v: unknown): number | null {
 
 /**
  * Nómina mensual: sueldos de usuarios no archivados contratados antes de que termine el periodo. Sin `hireDate` se
- * cuentan siempre (no hay con qué saber desde cuándo).
+ * cuentan siempre (no hay con qué saber desde cuándo). Recibe filas de `payrollRows` (./hr): el sueldo sale de
+ * `users/{uid}/private/hr`, no del doc de usuario (D26).
  */
 export function monthlyPayroll(users: readonly Loose[], periodEnd: Date): number {
   const end = periodEnd.getTime();

@@ -143,6 +143,7 @@ function OwnerRow({ name, phone }: { name: string; phone: string }) {
 interface AppointmentCardProps {
   entry: AppointmentEntry;
   canManage: boolean;
+  canDelete: boolean;
   busy: boolean;
   onEdit: () => void;
   onConfirm: () => void;
@@ -150,7 +151,7 @@ interface AppointmentCardProps {
   onDelete: () => Promise<void>;
 }
 
-export function AppointmentCard({ entry, canManage, busy, onEdit, onConfirm, onCancel, onDelete }: AppointmentCardProps) {
+export function AppointmentCard({ entry, canManage, canDelete, busy, onEdit, onConfirm, onCancel, onDelete }: AppointmentCardProps) {
   const appointment = entry.appointment;
   const config = STATUS_CONFIG[appointment.status] ?? STATUS_CONFIG.Pendiente;
   const StatusIcon = config.icon;
@@ -226,7 +227,7 @@ export function AppointmentCard({ entry, canManage, busy, onEdit, onConfirm, onC
               <Edit className="h-4 w-4" />
             </Button>
           )}
-          {canManage && (
+          {canDelete && (
             <ConfirmDialog
               triggerButton={
                 <Button variant="ghost" size="icon" className="h-7 w-7 text-slate-400 hover:text-destructive hover:bg-destructive/10" disabled={busy} title="Eliminar" aria-label="Eliminar cita">

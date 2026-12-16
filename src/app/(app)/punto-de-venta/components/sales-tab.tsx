@@ -20,6 +20,7 @@ import { saleCreditState, salesKpis } from "@/lib/pos/sale-math";
 import { PosError, posErrorMessage } from "@/lib/pos/errors";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useAuthContext } from "@/lib/contexts/auth-context";
+import { isSuperAdminRole } from "@/lib/roles";
 import { useToast } from "@/hooks/use-toast";
 import html2canvas from "html2canvas-pro";
 import Link from "next/link";
@@ -185,7 +186,8 @@ export function SalesTab({ costs }: SalesTabProps) {
       toast({ title: "Sesión no disponible", description: "Vuelve a iniciar sesión.", variant: "destructive" });
       return;
     }
-    const allowPastDays = permissions.has("pos:delete_sale") && permissions.has("finances:delete_entries");
+    // D25: el Asesor cancela solo las de hoy; una de otro día, el Superadministrador (también lo exige firestore.rules).
+    const allowPastDays = permissions.has("pos:delete_sale") && permissions.has("finances:delete_entries") && isSuperAdminRole(currentUser.role);
     if (!allowPastDays && !isSameMxDay(sale.saleDate)) {
       toast({ title: "Sin permiso", description: "Solo puedes cancelar las ventas de hoy.", variant: "destructive" });
       return;

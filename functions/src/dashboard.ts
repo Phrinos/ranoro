@@ -7,19 +7,17 @@ import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { es } from 'date-fns/locale';
 import { round2, toNumber } from './shared/money';
 import {
-  serviceMetrics,
   saleMetrics,
   isDeliveredService,
   isCountedSale,
   monthlyEquivalent,
   monthlyPayroll,
 } from './shared/finance-metrics';
-import { serviceLineOf } from './shared/bodywork';
+import { HR_DOC_ID, HR_SUBCOLLECTION, payrollRows, staffHrFromData, type StaffHr } from './shared/hr';
 import { panelStats, serviceLineStats, type RevenueEntry } from './dashboard-groups';
+import { mergeById, serviceRevenueEntries, type Row } from './dashboard-finance';
 
 const TZ = 'America/Mexico_City';
-
-type Row = Record<string, unknown> & { id: string };
 
 const parseDate = (dateVal: any): Date | null => {
   if (!dateVal) return null;
@@ -76,16 +74,25 @@ async function executeDashboardGeneration() {
     const monthKeys = [2, 1, 0].map((i) => shiftMonthKey(nowKey, -i));
     const windowStart = fromZonedTime(`${monthKeys[0]}-01T00:00:00`, TZ);
 
-    const [services, sales, inventorySnap, fixedExpSnap, usersSnap] = await Promise.all([
+    // Las canceladas del periodo traen el anticipo retenido (D31), que es ingreso del día de la cancelación.
+    const [services, cancelled, sales, inventorySnap, fixedExpSnap, usersSnap] = await Promise.all([
       fetchByDate('serviceRecords', 'deliveryDateTime', windowStart),
+      fetchByDate('serviceRecords', 'cancellationTimestamp', windowStart),
       fetchByDate('sales', 'saleDate', windowStart),
       db.collection('inventoryItems').get(),
       db.collection('fixedMonthlyExpenses').get(),
-      db.collection('users').get(),
+      db.collection('users').select('isArchived', 'hireDate').get(),
     ]);
 
     const fixedExpenses = fixedExpSnap.docs.map((d) => d.data());
-    const users = usersSnap.docs.map((d) => d.data());
+    // Sueldos (D26): solo de users/{uid}/private/hr; getAll devuelve los docs en el orden de las refs.
+    const hrSnaps = usersSnap.empty
+      ? []
+      : await db.getAll(...usersSnap.docs.map((d) => d.ref.collection(HR_SUBCOLLECTION).doc(HR_DOC_ID)));
+    const hrById = new Map<string, StaffHr | null>(
+      usersSnap.docs.map((d, i) => [d.id, staffHrFromData(hrSnaps[i]?.exists ? hrSnaps[i].data() : null)]),
+    );
+    const users = payrollRows(usersSnap.docs.map((d) => ({ id: d.id, ...d.data() })), hrById);
     const costs = new Map<string, number>();
     for (const d of inventorySnap.docs) {
       const data = d.data();
@@ -116,14 +123,11 @@ async function executeDashboardGeneration() {
     // Ingreso por línea (Corte 9): el mismo cobrado con IVA que `ingresos`, por orden o venta del periodo.
     const lineEntries: RevenueEntry[] = [];
     const deliveredInWindow: Row[] = [];
-    for (const s of services) {
-        if (!isDeliveredService(s)) continue;
-        const monthKey = monthOf(s.deliveryDateTime);
-        if (!monthKey || !dataByMonth[monthKey]) continue;
-        const m = serviceMetrics(s, costs);
-        addMetrics(monthKey, m);
-        lineEntries.push({ monthKey, line: serviceLineOf({ serviceLine: s.serviceLine }), revenue: m.revenue });
-        deliveredInWindow.push(s);
+    for (const e of serviceRevenueEntries(mergeById(services, cancelled), costs, monthOf)) {
+        if (!dataByMonth[e.monthKey]) continue;
+        addMetrics(e.monthKey, e.metrics);
+        lineEntries.push({ monthKey: e.monthKey, line: e.line, revenue: e.metrics.revenue });
+        if (!e.retainedDeposit) deliveredInWindow.push(e.service);
     }
     for (const s of sales) {
         if (!isCountedSale(s)) continue;

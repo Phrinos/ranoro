@@ -405,7 +405,9 @@ const updateService = async (id: string, data: Partial<ServiceRecord>) => {
 
   const batch = writeBatch(db);
 
-  batch.set(serviceRef, cleanObjectForFirestore(denormalized), { merge: true });
+  // A la orden solo va lo que cambia: reescribirla entera pasaba por cleanObjectForFirestore, que vuelve '' los null de
+  // campos de texto (cancellationReason…), y con CFDI vigente las reglas lo toman como cambio de un campo bloqueado.
+  batch.set(serviceRef, cleanObjectForFirestore(data), { merge: true });
 
   const publicId = denormalized.publicId || id;
   const publicRef = doc(db, 'publicServices', publicId);
@@ -538,7 +540,7 @@ const completeService = async (input: CompleteServiceInput): Promise<CompleteSer
     }
 
     // D25: un movimiento de caja nunca se reescribe. Una orden que ya se cobró o canceló y alguien regresó a un estado
-    // abierto (hoy las reglas se lo dejan al Técnico: Corte 15) no se vuelve a cobrar; tx.set sobre `__pay_i` pisaría el
+    // abierto (las reglas solo se lo dejan al Superadministrador) no se vuelve a cobrar; tx.set sobre `__pay_i` pisaría el
     // cobro original y una segunda cancelación se saltaría su reversa porque `__pay_i__rev` ya existe.
     const alreadyCharged = () =>
       new ServiceOrderError('ALREADY_CHARGED', 'Esta orden ya se cobró o se canceló antes: no se vuelve a cobrar. Revisa sus movimientos en Caja.');

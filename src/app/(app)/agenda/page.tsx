@@ -12,6 +12,7 @@ import type { Appointment, ServiceRecord } from "@/types";
 import { agendaService } from "@/lib/services/agenda.service";
 import { serviceService } from "@/lib/services/service.service";
 import { useAuthContext } from "@/lib/contexts/auth-context";
+import { isSuperAdminRole } from "@/lib/roles";
 import { inventoryService } from "@/lib/services";
 import { AppointmentDialog } from "./components/AppointmentDialog";
 import { AppointmentCard, ScheduledServiceCard } from "./components/AppointmentCard";
@@ -115,6 +116,8 @@ function PageInner() {
   const { toast } = useToast();
   const canManage = usePermissions().has("agenda:manage");
   const { currentUser } = useAuthContext();
+  // Borrar una cita es solo del Superadministrador (firestore.rules); los demás la cancelan.
+  const canDelete = canManage && isSuperAdminRole(currentUser?.role);
   const { config } = useWorkshopConfig();
   const closures = config.closedDates;
 
@@ -286,9 +289,9 @@ function PageInner() {
   }, [canManage, denied, runAction]);
 
   const handleDelete = useCallback(async (appt: Appointment) => {
-    if (!canManage) return denied();
+    if (!canDelete) return denied();
     await runAction(appt.id, () => agendaService.deleteAppointment(appt.id), "Cita eliminada", "Error al eliminar la cita");
-  }, [canManage, denied, runAction]);
+  }, [canDelete, denied, runAction]);
 
   const renderEntry = useCallback((entry: AgendaEntry) => {
     if (entry.kind === "service") {
@@ -308,6 +311,7 @@ function PageInner() {
         key={entry.key}
         entry={entry}
         canManage={canManage}
+        canDelete={canDelete}
         busy={busyIds.has(appt.id)}
         onEdit={() => handleEdit(appt)}
         onConfirm={() => void handleConfirm(appt)}
@@ -315,7 +319,7 @@ function PageInner() {
         onDelete={() => handleDelete(appt)}
       />
     );
-  }, [canManage, busyIds, handleEdit, handleConfirm, handleConfirmService, handleCancel, handleDelete]);
+  }, [canManage, canDelete, busyIds, handleEdit, handleConfirm, handleConfirmService, handleCancel, handleDelete]);
 
   const calendarValue = useMemo(() => pickerDateFromDayKey(selectedDayKey), [selectedDayKey]);
 

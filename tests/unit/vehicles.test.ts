@@ -138,9 +138,11 @@ describe('mensajes de error', () => {
 
 describe('permisos de vehículos', () => {
   it('ver basta con vehicles:view o vehicles:manage; borrar exige vehicles:delete', () => {
-    expect(vehicleAccess(new Set(['vehicles:view']))).toEqual({ canView: true, canManage: false, canDelete: false });
-    expect(vehicleAccess(new Set(['vehicles:manage']))).toEqual({ canView: true, canManage: true, canDelete: false });
-    expect(vehicleAccess(new Set(['vehicles:delete']))).toEqual({ canView: false, canManage: false, canDelete: true });
-    expect(vehicleAccess(new Set(['fleet:edit', 'fleet:delete']))).toEqual({ canView: false, canManage: false, canDelete: false });
+    expect(vehicleAccess(new Set(['vehicles:view']), 'Asesor')).toEqual({ canView: true, canManage: false, canDelete: false });
+    expect(vehicleAccess(new Set(['vehicles:manage']), 'Asesor')).toEqual({ canView: true, canManage: true, canDelete: false });
+    expect(vehicleAccess(new Set(['vehicles:delete']), 'Superadministrador')).toEqual({ canView: false, canManage: false, canDelete: true });
+    // Borrar es solo del Superadministrador (firestore.rules, CAT-35), aunque el Asesor tenga el permiso.
+    expect(vehicleAccess(new Set(['vehicles:delete']), 'Asesor')).toEqual({ canView: false, canManage: false, canDelete: false });
+    expect(vehicleAccess(new Set(['fleet:edit', 'fleet:delete']), 'Superadministrador')).toEqual({ canView: false, canManage: false, canDelete: false });
   });
 });

@@ -296,4 +296,25 @@ describe.skipIf(!emulatorTestsEnabled)('portal /s/[id]: lista blanca y acciones 
     const cotizacion = await seedOrder('confirma-sin-cita');
     await expect(svc.confirmScheduledAppointment(cotizacion, ACTOR)).rejects.toThrow('ya no tiene una cita activa');
   });
+
+  it('«Compartir» una orden vieja con CFDI vigente y textos en null le pone enlace sin tocar lo bloqueado (Corte 15, H2)', async () => {
+    const id = await seedOrder('compartir-cfdi', {
+      status: 'Entregado',
+      deliveryDateTime: '2026-12-10T18:00:00.000Z',
+      invoiceId: 'inv-emu-c15',
+      invoiceStatus: 'valid',
+      cancellationReason: null,
+      notes: null,
+      publicId: null,
+      serviceItems: [{ id: 'a', name: 'Pintura de cofre', description: null, sellingPrice: 2000, suppliesUsed: [{ supplyName: null, quantity: 1 }] }],
+    });
+    await svc.updateService(id, { publicId: id });
+    const main = await getMain(id);
+    expect(main.publicId).toBe(id);
+    expect(main.cancellationReason).toBeNull();
+    expect(main.notes).toBeNull();
+    expect((main.serviceItems as Loose[])[0].description).toBeNull();
+    const copy = (await admin.doc(`publicServices/${id}`).get()).data() ?? {};
+    expect(copy).toMatchObject({ serviceId: id, status: 'Entregado' });
+  });
 });

@@ -26,6 +26,7 @@ import {
 } from './finance-metrics';
 import { isInRange, parseAnyDate, type DateRange } from './date-mx';
 import { displayServiceFolio } from './service-folio';
+import type { PayrollRow } from './hr';
 
 type Loose = Record<string, unknown>;
 type WithId = Loose & { id: string };
@@ -292,7 +293,8 @@ export function movementTotals(rows: readonly MovementRow[]): MovementTotals {
 // ── Resumen del mes ──────────────────────────────────────────────────────────
 export interface MonthSummaryInput extends MovementInput {
   fixedExpenses: readonly Loose[];
-  users: readonly Loose[];
+  /** Usuarios con el sueldo de su `private/hr` (payrollRows de ./hr): el doc de usuario ya no trae sueldo. */
+  users: readonly PayrollRow[];
 }
 
 export interface MonthSummary {
@@ -343,7 +345,7 @@ export function summarizeMonth(input: MonthSummaryInput, range: DateRange): Mont
   const payroll = monthlyPayroll(input.users, range.end);
   const fixedTotal = round2(input.fixedExpenses.reduce((s, e) => s + monthlyEquivalent(e), 0));
   const totalExpenses = round2(purchaseCost + cardFees + payroll + fixedTotal + manualExpenses);
-  const staffCount = input.users.filter((u) => u.isArchived !== true && toNumber(u.monthlySalary) > 0).length;
+  const staffCount = input.users.filter((u) => monthlyPayroll([u], range.end) > 0).length;
   const isPayrollText = (text: string) => /n[oó]mina|sueldo/i.test(text);
   const payrollOverlap =
     payroll > 0 &&

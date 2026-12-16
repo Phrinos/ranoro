@@ -33,7 +33,7 @@ function PersonalPageInner() {
   const { currentUser } = useAuthContext();
   const activeTab = tabFromParam(searchParams.get("tab"), TAB_VALUES);
 
-  const { staff, archivedStaff, isLoading, error, retry } = useStaffData();
+  const { staff, archivedStaff, hrById, isLoading, error, retry } = useStaffData();
 
   const handleTabChange = (tab: string) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -71,10 +71,10 @@ function PersonalPageInner() {
         ) : (
           <>
             <TabsContent value="directorio" className="mt-4">
-              <StaffListTab staff={staff} archivedStaff={archivedStaff} currentUser={currentUser} />
+              <StaffListTab staff={staff} archivedStaff={archivedStaff} hrById={hrById} currentUser={currentUser} />
             </TabsContent>
             <TabsContent value="comisiones" className="mt-4">
-              <ComisionesContent allUsers={staff} />
+              <ComisionesContent allUsers={staff} hrById={hrById} />
             </TabsContent>
           </>
         )}

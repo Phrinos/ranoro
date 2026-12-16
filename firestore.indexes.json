@@ -26,22 +26,6 @@
       ]
     },
     {
-      "collectionGroup": "cashDrawerTransactions",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "type", "order": "ASCENDING" },
-        { "fieldPath": "date", "order": "DESCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "appointments",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "status", "order": "ASCENDING" },
-        { "fieldPath": "updatedAt", "order": "ASCENDING" }
-      ]
-    },
-    {
       "collectionGroup": "quoteRequests",
       "queryScope": "COLLECTION",
       "fields": [
@@ -50,7 +34,14 @@
       ]
     }
   ],
-  "fieldOverrides": [],
+  "fieldOverrides": [
+    {
+      "collectionGroup": "rateLimits",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
+    }
+  ],
   "database": "(default)",
   "version": "2"
 }

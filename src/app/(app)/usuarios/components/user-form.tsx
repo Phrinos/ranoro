@@ -6,6 +6,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { userFormSchema, type UserFormInput, type UserFormValues } from '@/schemas/user-form-schema';
 import type { User } from '@/types';
+import type { StaffHr } from '@/lib/hr';
 import { FIXED_ROLES, ROLE_DESCRIPTIONS, ruleRoleOf } from '@/lib/roles';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage, FormDescription } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
@@ -15,13 +16,15 @@ import { DatePicker } from '@/components/ui/date-picker';
 interface UserFormProps {
   id?: string;
   initialData?: User | null;
+  /** Sueldo y comisión de `users/{uid}/private/hr` (D26); el doc de usuario ya no los trae. */
+  initialHr?: StaffHr | null;
   /** Impide cambiar el rol (p. ej. el propio Superadministrador). */
   lockRole?: boolean;
   disabled?: boolean;
   onSubmit: (values: UserFormValues) => Promise<void>;
 }
 
-export function UserForm({ id, initialData, lockRole = false, disabled = false, onSubmit }: UserFormProps) {
+export function UserForm({ id, initialData, initialHr, lockRole = false, disabled = false, onSubmit }: UserFormProps) {
   const unrecognizedRole = initialData != null && ruleRoleOf(initialData.role) === null;
   const form = useForm<UserFormInput, unknown, UserFormValues>({
     resolver: zodResolver(userFormSchema),
@@ -31,8 +34,8 @@ export function UserForm({ id, initialData, lockRole = false, disabled = false, 
       phone: initialData?.phone ?? '',
       role: ruleRoleOf(initialData?.role) ?? undefined,
       functions: initialData?.functions ?? [],
-      monthlySalary: initialData?.monthlySalary ?? undefined,
-      commissionRate: initialData?.commissionRate ?? undefined,
+      monthlySalary: initialHr?.monthlySalary ?? undefined,
+      commissionRate: initialHr?.commissionRate ?? undefined,
       hireDate: initialData?.hireDate ? new Date(initialData.hireDate) : undefined,
       signatureDataUrl: initialData?.signatureDataUrl ?? undefined,
     },

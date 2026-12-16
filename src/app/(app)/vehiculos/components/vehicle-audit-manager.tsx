@@ -16,6 +16,7 @@ import {
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { vehicleAccess } from "@/lib/vehicles/permissions";
+import { useAuthContext } from "@/lib/contexts/auth-context";
 import { groupDuplicatePlates } from "@/lib/vehicles/directory";
 
 interface VehicleAuditManagerProps {
@@ -41,7 +42,8 @@ function getServiceData(v: Vehicle) {
 
 export function VehicleAuditManager({ vehicles, permissions, onEdit, onDelete }: VehicleAuditManagerProps) {
   const [activeTab, setActiveTab] = useState<"duplicados" | "incompletos" | "sin-servicios">("duplicados");
-  const { canManage, canDelete } = vehicleAccess(permissions);
+  const { currentUser } = useAuthContext();
+  const { canManage, canDelete } = vehicleAccess(permissions, currentUser?.role);
 
   // ── Duplicate Analysis (placa normalizada: «ABC-123» y «abc 123» chocan) ──
   const duplicateGroups = useMemo(() => {

@@ -145,12 +145,14 @@ describe.skipIf(!emulatorTestsEnabled)('órdenes: cobro, cancelación, folio y p
     const recharge = (serviceId: string) =>
       svc.completeService({ serviceId, payments: [{ method: 'Efectivo', amount: 1320 }], actor: ACTOR }).catch(codeOf);
 
-    // Entregada y reabierta por el Técnico con el SDK del cliente (las reglas de hoy se lo permiten: Corte 15).
+    // Entregada y reabierta. Desde el Corte 15 las reglas ya no dejan al Técnico reabrirla con el SDK del cliente; se
+    // reabre con el Admin SDK para probar que el cobro se defiende solo.
     const delivered = await seedOrder('reabierta');
     await svc.completeService({ serviceId: delivered, payments: [{ method: 'Tarjeta', amount: 1320 }], actor: ACTOR });
     const before = await stock();
     const cashBefore = await cashSummary(delivered);
-    await updateDoc(doc(techDb, 'serviceRecords', delivered), { status: 'En Taller' });
+    await expect(updateDoc(doc(techDb, 'serviceRecords', delivered), { status: 'En Taller' })).rejects.toMatchObject({ code: 'permission-denied' });
+    await admin.doc(`serviceRecords/${delivered}`).update({ status: 'En Taller' });
     expect(await recharge(delivered)).toBe('ALREADY_CHARGED');
     expect(await stock()).toBe(before);
     expect(await cashSummary(delivered)).toEqual(cashBefore);
@@ -159,7 +161,8 @@ describe.skipIf(!emulatorTestsEnabled)('órdenes: cobro, cancelación, folio y p
     // Cancelada sin entregar y reabierta.
     const cancelled = await seedOrder('cancelada-reabierta');
     await svc.cancelService(cancelled, { reason: 'Cotizó en otro lado', actor: ACTOR, allowDelivered: false });
-    await updateDoc(doc(techDb, 'serviceRecords', cancelled), { status: 'En Taller' });
+    await expect(updateDoc(doc(techDb, 'serviceRecords', cancelled), { status: 'En Taller' })).rejects.toMatchObject({ code: 'permission-denied' });
+    await admin.doc(`serviceRecords/${cancelled}`).update({ status: 'En Taller' });
     expect(await recharge(cancelled)).toBe('ALREADY_CHARGED');
     expect(await cashFor(cancelled)).toHaveLength(0);
 

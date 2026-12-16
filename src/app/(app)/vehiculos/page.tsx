@@ -12,6 +12,7 @@ import { VehicleAuditManager } from './components/vehicle-audit-manager';
 import { inventoryService } from '@/lib/services';
 import { VehicleDialog } from './components/vehicle-dialog';
 import { usePermissions } from "@/hooks/usePermissions";
+import { useAuthContext } from "@/lib/contexts/auth-context";
 import { RequirePermission } from "@/components/auth/RequirePermission";
 import { cn } from "@/lib/utils";
 import type { VehicleFormValues } from "@/schemas/vehicle-form-schema";
@@ -29,7 +30,8 @@ const TABS: { value: ActiveView; label: string }[] = [
 function PageInner() {
   const { toast } = useToast();
   const userPermissions = usePermissions();
-  const { canManage, canDelete } = vehicleAccess(userPermissions);
+  const { currentUser } = useAuthContext();
+  const { canManage, canDelete } = vehicleAccess(userPermissions, currentUser?.role);
 
   const [activeView, setActiveView] = useState<ActiveView>("vehiculos");
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');

@@ -21,6 +21,8 @@ import { toWaMe } from "@/lib/constants/business";
 import { formatNumber, formatCurrency, getStatusInfo, cn } from "@/lib/utils";
 import { RequirePermission } from "@/components/auth/RequirePermission";
 import { usePermissions } from "@/hooks/usePermissions";
+import { useAuthContext } from "@/lib/contexts/auth-context";
+import { isSuperAdminRole } from "@/lib/roles";
 import { pickLatestDeliveredService, getServiceMileage } from "@/lib/vehicles/serviceRecordHelpers";
 import { VehicleRuleError, logVehicleError, vehicleErrorMessage } from "@/lib/vehicles/errors";
 import { vehicleColorHex } from "@/lib/vehicles/colors";
@@ -83,7 +85,8 @@ function VehicleDetail() {
   const router = useRouter();
   const permissions = usePermissions();
   const canManage = permissions.has('vehicles:manage');
-  const canDelete = permissions.has('vehicles:delete');
+  const { currentUser } = useAuthContext();
+  const canDelete = permissions.has('vehicles:delete') && isSuperAdminRole(currentUser?.role);
   const { config } = useWorkshopConfig();
   const showMechanical = config.features.mecanica;
 

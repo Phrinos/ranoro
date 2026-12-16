@@ -8,6 +8,7 @@ import { useRouter, useParams, notFound } from "next/navigation";
 import { Loader2, ArrowLeft, Archive, ArchiveRestore } from "lucide-react";
 import { adminService } from "@/lib/services";
 import type { User as AppUser } from "@/types";
+import { staffHrFromInput, type StaffHr } from "@/lib/hr";
 import type { UserFormValues } from "@/schemas/user-form-schema";
 import { useToast } from "@/hooks/use-toast";
 import { useAuthContext } from "@/lib/contexts/auth-context";
@@ -18,6 +19,19 @@ import { getIdTokenOrThrow } from "@/lib/client-auth";
 import { isSuperAdminRole, ruleRoleOf } from "@/lib/roles";
 import { Button } from "@/components/ui/button";
 import { guardUserChange } from "../lib/user-rules";
+
+const legacyNumber = (v: unknown): number | null => {
+  const n = typeof v === "string" && v.trim() !== "" ? Number(v) : v;
+  return typeof n === "number" && Number.isFinite(n) ? n : null;
+};
+
+// Sin doc hr (aún no corre la copia del runbook del Corte 20): el formulario parte del sueldo que sigue en el doc de
+// usuario, porque guardar escribe el hr y borra esos campos; sin esto, editar a alguien le borraría el sueldo.
+function legacyHr(user: { monthlySalary?: unknown; commissionRate?: unknown }): StaffHr | null {
+  const hr = { monthlySalary: legacyNumber(user.monthlySalary), commissionRate: legacyNumber(user.commissionRate) };
+  return hr.monthlySalary === null && hr.commissionRate === null ? null : hr;
+}
+
 
 const UserForm = dynamic(
   () => import("@/app/(app)/usuarios/components/user-form").then((m) => ({ default: m.UserForm })),
@@ -35,6 +49,8 @@ function UsuarioDetailPageInner() {
   const canManage = isSuperAdminRole(currentUser?.role);
 
   const [targetUser, setTargetUser] = useState<AppUser | null>(null);
+  // undefined: no se pudo leer (sin permiso o error); el formulario no se guarda sin él para no pisar el sueldo con vacío.
+  const [targetHr, setTargetHr] = useState<StaffHr | null | undefined>(undefined);
   const [isLoading, setIsLoading] = useState(!isNew);
   const [missing, setMissing] = useState(false);
   const [loadError, setLoadError] = useState<Error | null>(null);
@@ -47,8 +63,16 @@ function UsuarioDetailPageInner() {
     let cancelled = false;
     let unsub: (() => void) | null = null;
 
-    adminService.getUserById(idParam).then(
-      (user) => {
+    const hrRead = adminService.getStaffHr(idParam).then(
+      (hr): StaffHr | null | undefined => hr,
+      (err: Error) => {
+        console.warn("[usuarios/detalle] no se pudo leer sueldo y comisión:", err.message);
+        return undefined;
+      },
+    );
+
+    Promise.all([adminService.getUserById(idParam), hrRead]).then(
+      ([user, hr]) => {
         if (cancelled) return;
         if (!user) {
           setMissing(true);
@@ -56,6 +80,7 @@ function UsuarioDetailPageInner() {
           return;
         }
         setTargetUser(user);
+        setTargetHr(hr === null ? legacyHr(user) : hr);
         setLoadError(null);
         setIsLoading(false);
         unsub = adminService.onUserUpdate(
@@ -93,6 +118,10 @@ function UsuarioDetailPageInner() {
     if (isSaving) return;
     if (!currentUser || !isSuperAdminRole(currentUser.role)) {
       toast({ title: "Sin permiso", description: "Solo el Superadministrador guarda usuarios.", variant: "destructive" });
+      return;
+    }
+    if (!isNew && targetHr === undefined) {
+      toast({ title: "No se pudo guardar", description: "No se pudieron leer el sueldo y la comisión. Recarga la página antes de guardar.", variant: "destructive" });
       return;
     }
     setIsSaving(true);
@@ -133,8 +162,7 @@ function UsuarioDetailPageInner() {
           role: values.role,
           phone: values.phone,
           functions: values.functions ?? [],
-          monthlySalary: values.monthlySalary,
-          commissionRate: values.commissionRate,
+          hr: staffHrFromInput({ monthlySalary: values.monthlySalary, commissionRate: values.commissionRate }),
           hireDate: values.hireDate ? values.hireDate.toISOString() : undefined,
           signatureDataUrl: values.signatureDataUrl,
         },
@@ -236,11 +264,17 @@ function UsuarioDetailPageInner() {
       {isSelf && canManage && (
         <p className="text-xs text-subtle-foreground">No puedes archivarte ni quitarte el rol de Superadministrador a ti mismo.</p>
       )}
+      {!isNew && canManage && targetHr === undefined && (
+        <p role="alert" className="text-sm font-medium text-warning">
+          No se pudieron leer el sueldo y la comisión. Recarga la página antes de guardar.
+        </p>
+      )}
 
       <div className="rounded-2xl border bg-card p-6 shadow-xs md:p-8">
         <UserForm
           id="user-detail-form"
           initialData={targetUser}
+          initialHr={targetHr ?? null}
           lockRole={isSelf && isSuperAdminRole(targetUser?.role)}
           disabled={!canManage || isSaving}
           onSubmit={onSubmit}

@@ -3,9 +3,11 @@
 import { RequirePermission } from "@/components/auth/RequirePermission";
 
 import { useParams, useRouter, notFound } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { withSuspense } from "@/lib/withSuspense";
 import { adminService } from "@/lib/services";
+import { useStaffHr } from "@/hooks/use-staff-hr";
+import { visibleHr } from "@/lib/hr";
 import type { User as StaffUser } from "@/types";
 import { RoleBadge } from "@/app/(app)/usuarios/components/role-badge";
 import { DocumentsTab } from "@/components/shared/documents-tab";
@@ -31,6 +33,8 @@ function StaffProfilePage() {
   const [missing, setMissing] = useState(false);
   const [loadError, setLoadError] = useState<Error | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const hrIds = useMemo(() => (memberId ? [memberId] : []), [memberId]);
+  const { hrById, loaded: hrLoaded } = useStaffHr(hrIds);
 
   useEffect(() => {
     if (!memberId) return;
@@ -71,7 +75,7 @@ function StaffProfilePage() {
 
   if (missing) notFound();
 
-  if (isLoading) {
+  if (isLoading || !hrLoaded) {
     return (
       <div className="flex items-center justify-center h-64">
         <Loader2 className="animate-spin h-8 w-8 text-muted-foreground" aria-label="Cargando perfil" />
@@ -91,14 +95,16 @@ function StaffProfilePage() {
   }
 
   const hireDate = member.hireDate ? new Date(member.hireDate) : null;
+  // El Técnico solo lee su propio hr; el de otro (o una lectura fallida) se ve como «—».
+  const hr = visibleHr(hrById.get(member.id));
 
   const infoItems = [
     { icon: User, label: "Nombre", value: member.name },
     { icon: Phone, label: "Teléfono", value: member.phone },
     { icon: Mail, label: "Email", value: member.email },
     { icon: Calendar, label: "Fecha de Contratación", value: hireDate && isValid(hireDate) ? format(hireDate, "dd 'de' MMMM, yyyy", { locale: es }) : null },
-    { icon: DollarSign, label: "Salario Mensual", value: member.monthlySalary ? formatCurrency(member.monthlySalary) : null },
-    { icon: Percent, label: "Comisión", value: member.commissionRate != null ? `${member.commissionRate}%` : null },
+    { icon: DollarSign, label: "Salario Mensual", value: hr?.monthlySalary ? formatCurrency(hr.monthlySalary) : "—" },
+    { icon: Percent, label: "Comisión", value: hr?.commissionRate != null ? `${hr.commissionRate}%` : "—" },
   ];
 
   return (
@@ -158,7 +164,7 @@ function StaffProfilePage() {
               phone: member.phone,
               role: member.role,
               hireDate: member.hireDate,
-              monthlySalary: member.monthlySalary,
+              monthlySalary: hr?.monthlySalary ?? undefined,
             }}
           />
         </TabsContent>

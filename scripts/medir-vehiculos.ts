@@ -339,7 +339,7 @@ async function rolesYAcceso() {
     const superadmin = nombre === 'Superadministrador';
     filas.push({
       rol: nombre,
-      vehiculos: superadmin || vehicleAccess(efectivos).canView,
+      vehiculos: superadmin || vehicleAccess(efectivos, nombre).canView,
       agenda: superadmin || PERMISOS_AGENDA.some((p) => efectivos.has(p)),
       superadmin,
       legadosSinResolver,

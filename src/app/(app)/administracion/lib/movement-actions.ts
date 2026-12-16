@@ -12,6 +12,7 @@ import { cashService } from "@/lib/services/cash.service";
 import { purchaseService } from "@/lib/services/purchase.service";
 import { saleService } from "@/lib/services/sale.service";
 import { serviceService } from "@/lib/services/service.service";
+import { isSuperAdminRole } from "@/lib/roles";
 
 export type MovementActionKind = "cancel-service" | "cancel-sale" | "void-purchase" | "reverse-cash";
 
@@ -110,8 +111,8 @@ export async function runMovementAction(
       });
       return;
     case "cancel-sale":
-      // Desde Movimientos hacen falta pos:delete_sale y finances:delete_entries: puede cancelar ventas de otro día.
-      await saleService.cancelSale(row.id, { reason: why, actor: { id: actor.id, name: actor.name }, allowPastDays: true });
+      // Una venta de otro día solo la cancela el Superadministrador (D25; las reglas lo exigen igual).
+      await saleService.cancelSale(row.id, { reason: why, actor: { id: actor.id, name: actor.name }, allowPastDays: isSuperAdminRole(actor.role) });
       return;
     case "void-purchase":
       await purchaseService.voidPurchase(row.id, { reason: why, actor: { id: actor.id, name: actor.name } });

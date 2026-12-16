@@ -10,7 +10,7 @@ import { formatCurrency, cn } from "@/lib/utils";
 import { monthOptions, mxMonthRange } from "@/lib/date-mx";
 import { summarizeDepositCash, summarizeMonth } from "@/lib/finance-reports";
 import { StatCard, signTone } from "@/components/finance/figures";
-import { combineMeta, useFixedExpenses, useRangeDocs, useReportServices, useUsers } from "../hooks/use-finance-data";
+import { combineMeta, useFixedExpenses, usePayrollRows, useRangeDocs, useReportServices } from "../hooks/use-finance-data";
 import { DataStatus } from "./data-status";
 
 interface Line {
@@ -29,7 +29,7 @@ export function ResumenMensualTab() {
   const sales = useRangeDocs("sales", range);
   const purchases = useRangeDocs("purchases", range);
   const cash = useRangeDocs("cashDrawerTransactions", range);
-  const { users, meta: usersMeta } = useUsers();
+  const { users, meta: usersMeta } = usePayrollRows();
   const { expenses, meta: expensesMeta } = useFixedExpenses();
   const meta = combineMeta(services.meta, sales.meta, purchases.meta, cash.meta, usersMeta, expensesMeta);
 

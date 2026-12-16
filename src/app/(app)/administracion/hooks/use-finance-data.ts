@@ -12,6 +12,8 @@ import {
   type RangeCollection,
 } from "@/lib/services/finance.service";
 import { LIVE_META_LOADING } from "@/lib/services/range-query";
+import { payrollRows, readableHr, type PayrollRow } from "@/lib/hr";
+import { useStaffHr } from "@/hooks/use-staff-hr";
 
 // Cada hook guarda sus datos junto con la llave de la suscripción: al cambiar de día o de rango no se pintan los datos
 // del rango anterior como si fueran del nuevo.
@@ -87,9 +89,21 @@ export function useDailyCutsInMonth(monthKey: string) {
   return { cuts: value, meta };
 }
 
-export function useUsers() {
-  const { value, meta } = useKeyedSubscription("users", NO_DOCS, (emit) => financeService.onUsers(emit));
-  return { users: value, meta };
+const HR_HIDDEN = new Error("No se pudo leer el sueldo de todo el personal (users/{uid}/private/hr).");
+
+/**
+ * Nómina: cada usuario con el sueldo de su `private/hr` (D26), nunca del doc de usuario. Si algún hr no se pudo leer,
+ * el meta lleva error: la nómina no se pinta incompleta sin decirlo.
+ */
+export function usePayrollRows(): { users: PayrollRow[]; meta: LiveMeta } {
+  const { value: docs, meta: usersMeta } = useKeyedSubscription("users", NO_DOCS, (emit) => financeService.onUsers(emit));
+  const ids = useMemo(() => docs.map((d) => d.id), [docs]);
+  const { hrById, loaded } = useStaffHr(ids);
+  return useMemo(() => {
+    const hidden = [...hrById.values()].some((e) => !e.readable);
+    const hrMeta: LiveMeta = { loaded, fromCache: false, error: hidden ? HR_HIDDEN : null };
+    return { users: payrollRows(docs, readableHr(hrById)), meta: combineMeta(usersMeta, hrMeta) };
+  }, [docs, usersMeta, hrById, loaded]);
 }
 
 export function useInventoryDocs() {
