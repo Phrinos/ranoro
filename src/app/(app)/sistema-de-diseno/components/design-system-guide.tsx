@@ -11,7 +11,7 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
-import { Wordmark } from "@/components/brand/wordmark";
+import { RanoroLogo } from "@/components/brand/ranoro-logo";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -207,21 +207,21 @@ export function DesignSystemGuide() {
     <TooltipProvider>
       <div className="mx-auto max-w-6xl space-y-14 pb-16">
         <header className="space-y-4">
-          <p className="type-eyebrow">Sistema de diseño · A · Taller de autor</p>
+          <p className="type-eyebrow">Sistema de diseño · Ranoro</p>
           <h1 className="type-display text-4xl md:text-5xl">Ranoro en Durango</h1>
           <p className="max-w-3xl text-muted-foreground">
-            Tokens y componentes base de la app (clara) y del sitio público (oscuro). Todo color sale de un token: la
-            fuente es <code className="font-mono text-sm">src/app/globals.css</code> y la guía escrita está en{" "}
-            <code className="font-mono text-sm">docs/design-system.md</code>.
+            Tokens y componentes base de la app (clara neutra con rojo Ranoro) y del sitio público. Todo color sale de
+            un token: la fuente es <code className="font-mono text-sm">src/app/globals.css</code> y la guía escrita está
+            en <code className="font-mono text-sm">docs/design-system.md</code>.
           </p>
           <div className="flex flex-wrap items-end gap-8 rounded-lg border bg-card p-6">
             <div className="space-y-2">
-              <p className="type-eyebrow">Wordmark de la app</p>
-              <Wordmark className="h-6" />
+              <p className="type-eyebrow">Emblema oficial (rojo)</p>
+              <RanoroLogo className="h-9" />
             </div>
             <div className="space-y-2">
-              <p className="type-eyebrow">Wordmark del sitio</p>
-              <Wordmark variant="condensed" className="h-8" />
+              <p className="type-eyebrow">Versión monocromática (impresión B/N)</p>
+              <RanoroLogo tone="black" className="h-9" />
             </div>
           </div>
         </header>
@@ -229,7 +229,7 @@ export function DesignSystemGuide() {
         <Section
           id="color"
           title="Color"
-          description="Valores de la app. Superficies cálidas y claras, texto grafito y un solo rojo que es marca, nunca acción ni aviso."
+          description="Valores de la app. Superficies neutras limpias (gris claro y blanco), texto grafito y rojo Ranoro para marca y acciones principales."
         >
           {COLOR_GROUPS.map((group) => (
             <div key={group.titulo} className="space-y-2">
@@ -246,21 +246,21 @@ export function DesignSystemGuide() {
         <Section
           id="rojo"
           title="Reglas del rojo"
-          description="El rojo de marca y el de error son tokens distintos y no se intercambian."
+          description="El rojo Ranoro identifica la marca y las acciones principales; errores y borrados usan un carmesí oscuro propio."
         >
           <div className="grid gap-4 md:grid-cols-2">
             <Card>
               <CardHeader>
-                <CardTitle>Rojo de marca (brand)</CardTitle>
-                <CardDescription>Solo identidad.</CardDescription>
+                <CardTitle>Rojo Ranoro (primary y brand)</CardTitle>
+                <CardDescription>Identidad y acción principal.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4 text-sm">
                 <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
-                  <li>Wordmark, barra de la sección activa del menú, etapas completadas y avance de la fecha compromiso.</li>
+                  <li>Emblema Ranoro®, botones principales, barra de la sección activa, etapas completadas y avance.</li>
                   <li>
                     La palabra <span className="font-semibold text-brand-text">promo</span>.
                   </li>
-                  <li>Nunca en un botón, un aviso ni un error.</li>
+                  <li>No se usa para errores ni eliminaciones destructivas.</li>
                 </ul>
                 <StagePattern />
                 <Progress value={progress[0]} aria-label="Avance de la fecha compromiso" className="[&>div]:bg-brand" />
@@ -361,7 +361,7 @@ export function DesignSystemGuide() {
           </Card>
         </Section>
 
-        <Section id="forma" title="Espacio, radios y sombras" description="Escala de 4 px de Tailwind. Controles de 40 px (h-control) y 44 px en táctil (h-touch). En el sitio los radios son 0.">
+        <Section id="forma" title="Espacio, radios y sombras" description="Escala de 4 px de Tailwind. Controles de 40 px (h-control) y 44 px en táctil (h-touch).">
           <div className="grid gap-4 md:grid-cols-3">
             <Card>
               <CardHeader>
@@ -428,7 +428,7 @@ export function DesignSystemGuide() {
           </div>
         </Section>
 
-        <Section id="componentes" title="Componentes" description="shadcn/ui sobre los tokens. El botón principal es grafito; el rojo nunca es acción.">
+        <Section id="componentes" title="Componentes" description="shadcn/ui sobre los tokens. El botón principal usa rojo Ranoro; borrado y error usan carmesí oscuro con ícono y confirmación.">
           <Card>
             <CardHeader>
               <CardTitle>Botones</CardTitle>
@@ -670,10 +670,10 @@ export function DesignSystemGuide() {
         <Section
           id="sitio"
           title="Ámbito del sitio"
-          description="La clase theme-site cambia los mismos tokens a la paleta oscura del sitio público (Corte 8): grafito, Archivo condensada, esquinas rectas y el rojo como único acento."
+          description="La clase theme-site cambia los mismos tokens a la paleta oscura de bandas editoriales del sitio público, que se alterna con secciones claras (.theme-app)."
         >
-          <div className="theme-site space-y-6 p-8">
-            <Wordmark variant="condensed" className="h-7" />
+          <div className="theme-site space-y-6 rounded-2xl p-8">
+            <RanoroLogo className="h-9" />
             <p className="type-eyebrow">Taller de enderezado y pintura</p>
             <p className="type-display text-5xl md:text-6xl">Enderezado y pintura</p>
             <p className="max-w-xl text-muted-foreground">

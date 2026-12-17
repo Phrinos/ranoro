@@ -13,14 +13,14 @@ export const viewport: Viewport = {
   themeColor: tokenHex('site', 'background'),
 };
 
-/** Sitio público (línea A oscura, D11): ámbito `.theme-site` de los tokens del Corte 5. */
+/** Sitio público híbrido: barra, hero y bandas oscuras (.theme-site) alternadas con secciones claras (.theme-app). */
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
   const contact = await getSiteContact();
   return (
     <div className="theme-site flex min-h-svh flex-col">
       <a
         href="#contenido"
-        className="sr-only z-50 bg-primary px-4 py-3 font-bold text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+        className="sr-only z-50 rounded-md bg-primary px-4 py-3 font-bold text-primary-foreground shadow-lg focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
       >
         Saltar al contenido
       </a>

@@ -24,7 +24,7 @@ interface PreparedPhoto {
 }
 
 const INPUT =
-  'block w-full border border-input bg-card px-3 py-2.5 text-base text-foreground placeholder:text-subtle-foreground ' +
+  'block w-full rounded-lg border border-input bg-card px-3.5 py-2.5 text-base text-foreground placeholder:text-subtle-foreground ' +
   'focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring ' +
   'aria-[invalid=true]:border-destructive min-h-touch';
 const LABEL = 'mb-1.5 block text-sm font-bold';
@@ -388,7 +388,7 @@ export function QuoteForm({ hoursText }: { hoursText: string }) {
                 name={F.panels}
                 value={panel.id}
                 onChange={panel.id === OTHER_PANEL_ID ? (e) => setOtherChecked(e.currentTarget.checked) : undefined}
-                className="h-5 w-5 shrink-0 accent-foreground"
+                className="h-5 w-5 shrink-0 accent-primary"
               />
               {panel.label}
             </label>
@@ -450,7 +450,7 @@ export function QuoteForm({ hoursText }: { hoursText: string }) {
           <label
             htmlFor={id('photos')}
             aria-disabled={room <= 0 || sending}
-            className="inline-flex min-h-touch cursor-pointer items-center gap-2 border border-border-strong bg-card px-5 py-3 font-bold transition-colors hover:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+            className="inline-flex min-h-touch cursor-pointer items-center gap-2 rounded-full border border-border-strong bg-card px-5 py-3 font-bold transition-colors hover:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M4 7h3l2-3h6l2 3h3v13H4z" />
@@ -469,12 +469,12 @@ export function QuoteForm({ hoursText }: { hoursText: string }) {
         {photos.length > 0 ? (
           <ul className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-6" aria-label="Fotos agregadas">
             {photos.map((photo, index) => (
-              <li key={photo.key} className="relative aspect-square overflow-hidden border border-border bg-muted">
+              <li key={photo.key} className="relative aspect-square overflow-hidden rounded-xl border border-border bg-muted">
                 <img src={photo.previewUrl} alt={`Foto ${index + 1}`} className="h-full w-full object-cover" />
                 <button
                   type="button"
                   onClick={() => removePhoto(photo.key)}
-                  className="absolute right-0 top-0 flex h-9 w-9 items-center justify-center bg-foreground text-background hover:bg-foreground/85"
+                  className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-foreground/90 text-background hover:bg-foreground"
                   aria-label={`Quitar la foto ${index + 1}`}
                 >
                   <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -497,7 +497,7 @@ export function QuoteForm({ hoursText }: { hoursText: string }) {
             aria-invalid={Boolean(errors.consent)}
             aria-describedby={describedBy('consent')}
             disabled={sending}
-            className="mt-0.5 h-5 w-5 shrink-0 accent-foreground"
+            className="mt-0.5 h-5 w-5 shrink-0 accent-primary"
           />
           <span>
             Leí y acepto el{' '}
@@ -514,7 +514,7 @@ export function QuoteForm({ hoursText }: { hoursText: string }) {
       <button
         type="submit"
         disabled={!ready || sending || processing > 0}
-        className="mt-8 inline-flex min-h-touch w-full items-center justify-center gap-2 bg-brand px-7 py-4 text-[1.0625rem] font-bold text-brand-foreground transition-colors hover:bg-brand/85 disabled:cursor-not-allowed disabled:opacity-70 sm:w-auto"
+        className="mt-8 inline-flex min-h-touch w-full items-center justify-center gap-2 rounded-full bg-primary px-8 py-3.5 text-base font-bold text-primary-foreground shadow-md transition-all hover:bg-primary/90 hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-70 sm:w-auto"
       >
         {sending ? 'Enviando…' : 'Enviar solicitud'}
       </button>

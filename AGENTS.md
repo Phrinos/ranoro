@@ -83,7 +83,7 @@ Sistema de gestión de **Ranoro, taller de enderezado y pintura en Durango, Méx
 
 ## Diseño
 - Colores, radios, sombras, tipografía y movimiento SOLO de los tokens de `src/app/globals.css` (espejo en `src/lib/design/tokens.ts`, `tests/unit/design-tokens.test.ts`); nada de hex, `bg-white`, paleta de Tailwind ni `dark:`. Guía: `docs/design-system.md` y `/sistema-de-diseno`. En estilos en línea, `hsl(var(--token))`.
-- App, login y acceso denegado claros (`.theme-app`); el sitio usa `.theme-site` (oscuro). No hay modo oscuro en la app. Rojo de marca `brand` solo como marca; botón principal grafito (`primary`); error y borrado con `destructive`, ícono, texto y confirmación. Guardianes: `orders-design.test.ts` y `finance-ui-tokens.test.ts` (excepciones en su `ALLOWED`, con motivo).
+- App, login y acceso denegado claros neutros (`.theme-app`, `#F5F5F5` + tarjetas `#FFFFFF`, menú claro); el sitio usa `.theme-site`. Sin modo oscuro en la app. Rojo oficial Ranoro (`#D12027`) en `brand` y `primary` (botón principal); error y borrado con `destructive` (`#991B1B`), ícono, texto y confirmación. Logo oficial: `RanoroLogo` (`src/components/brand/ranoro-logo.tsx`, `/ranoro-logo.png`). Guardianes: `orders-design.test.ts` y `finance-ui-tokens.test.ts` (excepciones en su `ALLOWED`, con motivo).
 - `Input` (`src/components/ui/input.tsx`): `className` estiliza el control; el contenedor va en `containerClassName`.
 - Ticket de 80 mm: `print: printReceiptIframe` (`src/lib/print/receipt.ts`) en `useReactToPrint`; `size: 80mm auto` es CSS inválido. Lo impreso va en blanco y negro.
 

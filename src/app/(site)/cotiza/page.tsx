@@ -5,7 +5,7 @@ import { breadcrumbGraph } from '@/lib/site/json-ld';
 import { siteMetadata } from '@/lib/site/metadata';
 import { Container } from '../_components/container';
 import { JsonLd } from '../_components/json-ld';
-import { AddressLines, ContactList, MapSchematic, MapsButton } from '../_components/location';
+import { AddressLines, ContactList, MapEmbed, MapsButton } from '../_components/location';
 import { QuoteForm } from '../_components/quote-form';
 import { QuotePanel } from '../_components/quote-panel';
 
@@ -27,24 +27,27 @@ export default async function QuotePage() {
     <>
       <QuotePanel contact={contact} titleAs="h1" form={<QuoteForm hoursText={BUSINESS.hours.text} />} />
 
-      <section aria-labelledby="valoracion">
-        <Container className="grid gap-12 py-20 md:grid-cols-[1fr_1.3fr] md:py-28">
-          <div>
-            <h2 id="valoracion" className="type-display text-5xl leading-[0.9] md:text-7xl">
-              O ven al taller.
-            </h2>
-            <p className="mt-6 max-w-md text-[1.0625rem] leading-relaxed text-foreground/85">
-              En la valoración revisamos el daño, el color y las piezas, y te damos el precio de cada una.
-            </p>
-            <AddressLines className="mt-8 text-xl leading-normal" />
-            <div className="mt-8">
-              <ContactList contact={contact} />
+      <section aria-labelledby="valoracion" className="theme-app bg-background py-16 md:py-24">
+        <Container>
+          <div className="grid items-center gap-10 rounded-3xl border border-border bg-card p-6 shadow-md sm:p-10 lg:grid-cols-[1fr_1.3fr]">
+            <div>
+              <p className="text-xs font-bold tracking-[0.14em] text-brand-text uppercase">Valoración presencial</p>
+              <h2 id="valoracion" className="mt-2 text-3xl font-extrabold tracking-tight text-card-foreground sm:text-4xl">
+                O ven directo al taller
+              </h2>
+              <p className="mt-4 text-base leading-relaxed text-muted-foreground">
+                En la valoración revisamos el daño, el color y las piezas, y te damos el precio de cada una al momento.
+              </p>
+              <AddressLines className="mt-6 text-base leading-relaxed text-muted-foreground sm:text-lg" />
+              <div className="mt-7">
+                <ContactList contact={contact} />
+              </div>
+              <div className="mt-8">
+                <MapsButton />
+              </div>
             </div>
-            <div className="mt-9">
-              <MapsButton />
-            </div>
+            <MapEmbed />
           </div>
-          <MapSchematic />
         </Container>
       </section>
 

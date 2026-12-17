@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowLeft, ShieldX } from "lucide-react";
-import { Wordmark } from "@/components/brand/wordmark";
+import { RanoroLogo } from "@/components/brand/ranoro-logo";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -14,9 +14,8 @@ export default function AccesoDenegadoPage() {
       <main className="flex flex-1 items-center justify-center px-5 py-12">
         <div className="w-full max-w-md">
           <Link href="/" prefetch={false} className="inline-flex min-h-touch items-center" aria-label="Ranoro, ir al sitio">
-            <Wordmark title="" className="h-7 text-foreground" />
+            <RanoroLogo alt="" priority className="h-10" />
           </Link>
-          <span aria-hidden="true" className="mt-3 block h-[3px] w-10 bg-brand" />
 
           <div className="mt-8 rounded-lg border border-destructive/30 bg-card p-6 shadow-xs">
             <div className="flex items-start gap-4">

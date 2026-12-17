@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ImageResponse } from 'next/og';
-import { WORDMARK } from '@/components/brand/wordmark';
 import { BUSINESS, PROMO } from '@/lib/constants/business';
 import { tokenHex } from '@/lib/design/tokens';
 import { PROMISE_DAYS_TEXT, PROMO_PRICE_TEXT, capitalize } from '@/lib/site/content';
@@ -13,18 +12,20 @@ export const contentType = 'image/png';
 
 // Satori no lee fuentes variables ni woff2: usa instancias estáticas en TTF de la misma Archivo (assets/fonts/OFL.txt).
 const FONT_DIR = join(process.cwd(), 'assets/fonts');
+const LOGO_FILE = join(process.cwd(), 'public/ranoro-logo.png');
 
 export default async function OpengraphImage() {
-  const [display, text] = await Promise.all([
+  const [display, text, logoBuffer] = await Promise.all([
     readFile(join(FONT_DIR, 'og-archivo-condensed-900.ttf')),
     readFile(join(FONT_DIR, 'og-archivo-500.ttf')),
+    readFile(LOGO_FILE),
   ]);
+  const logoSrc = `data:image/png;base64,${logoBuffer.toString('base64')}`;
   const background = tokenHex('site', 'background');
   const foreground = tokenHex('site', 'foreground');
   const muted = tokenHex('site', 'muted-foreground');
   const brand = tokenHex('site', 'brand');
   const brandForeground = tokenHex('site', 'brand-foreground');
-  const wordmark = WORDMARK.condensed;
 
   return new ImageResponse(
     (
@@ -42,9 +43,7 @@ export default async function OpengraphImage() {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <svg width={230} height={48} viewBox={wordmark.viewBox} fill={foreground}>
-            <path d={wordmark.d} />
-          </svg>
+          <img src={logoSrc} alt={BUSINESS.name} width={250} height={64} />
           <div style={{ display: 'flex', fontSize: 24, letterSpacing: 4, color: muted, textTransform: 'uppercase' }}>
             {`Carrocería · ${BUSINESS.address.city}`}
           </div>

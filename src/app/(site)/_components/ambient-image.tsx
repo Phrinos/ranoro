@@ -8,11 +8,27 @@ interface AmbientImageProps {
   sizes: string;
   className?: string;
   priority?: boolean;
+  /** Solo usar `fill` dentro de un contenedor `relative` con alto o proporción definidos. */
+  fill?: boolean;
 }
 
-/** Foto de ambiente (IA, D10) con su tamaño real: sin saltos de diseño mientras carga. */
-export function AmbientImage({ id, alt, sizes, className, priority }: AmbientImageProps) {
+/** Fotografía ilustrativa del taller con tamaño intrínseco y prioridad LCP controlada (sin CLS). */
+export function AmbientImage({ id, alt, sizes, className, priority = false, fill = false }: AmbientImageProps) {
   const image = AMBIENT_IMAGES[id];
+  const fetchPriority = priority ? 'high' : undefined;
+  if (fill) {
+    return (
+      <Image
+        src={image.src}
+        alt={alt}
+        fill
+        sizes={sizes}
+        priority={priority}
+        fetchPriority={fetchPriority}
+        className={cn('bg-muted object-cover', className)}
+      />
+    );
+  }
   return (
     <Image
       src={image.src}
@@ -21,7 +37,8 @@ export function AmbientImage({ id, alt, sizes, className, priority }: AmbientIma
       alt={alt}
       sizes={sizes}
       priority={priority}
-      className={cn('h-auto w-full bg-muted object-cover', className)}
+      fetchPriority={fetchPriority}
+      className={cn('h-auto w-full rounded-2xl bg-muted object-cover', className)}
     />
   );
 }

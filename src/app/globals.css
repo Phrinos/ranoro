@@ -3,10 +3,11 @@
 @source not "../../docs";
 
 /*
-  Sistema de diseño Ranoro — A · Taller de autor (D11). Guía: docs/design-system.md y /sistema-de-diseno.
-  Dos ámbitos con los mismos nombres de token: la app (clara, por defecto en :root y en .theme-app) y el sitio
-  público (oscuro, .theme-site). Cada valor HSL lleva su hex al lado; src/lib/design/tokens.ts guarda el mismo hex y
-  tests/unit/design-tokens.test.ts comprueba que coincidan y que cada par cumpla AA.
+  Sistema de diseño Ranoro — app clara neutra con rojo Ranoro (#D12027) y sitio público (.theme-site).
+  Guía: docs/design-system.md y /sistema-de-diseno. Dos ámbitos con los mismos nombres de token: la app (clara, por
+  defecto en :root y en .theme-app) y el sitio (.theme-site). Cada valor HSL lleva su hex al lado;
+  src/lib/design/tokens.ts guarda el mismo hex y tests/unit/design-tokens.test.ts comprueba que coincidan y que cada
+  par cumpla AA.
 */
 
 @utility container {
@@ -110,59 +111,59 @@
 @layer base {
   :root,
   .theme-app {
-    --background: 40 25% 95.29%; /* #F6F4F0 */
-    --foreground: 240 8.33% 9.41%; /* #16161A */
+    --background: 0 0% 96.08%; /* #F5F5F5 */
+    --foreground: 240 9.09% 8.63%; /* #141418 */
     --card: 0 0% 100%; /* #FFFFFF */
-    --card-foreground: 240 8.33% 9.41%; /* #16161A */
+    --card-foreground: 240 9.09% 8.63%; /* #141418 */
     --popover: 0 0% 100%; /* #FFFFFF */
-    --popover-foreground: 240 8.33% 9.41%; /* #16161A */
-    --primary: 240 8.33% 9.41%; /* #16161A */
+    --popover-foreground: 240 9.09% 8.63%; /* #141418 */
+    --primary: 357.63 73.44% 47.25%; /* #D12027 */
     --primary-foreground: 0 0% 100%; /* #FFFFFF */
-    --secondary: 38.18 23.4% 90.78%; /* #EDE9E2 */
-    --secondary-foreground: 240 8.33% 9.41%; /* #16161A */
-    --muted: 38.18 28.21% 92.35%; /* #F1EDE6 */
-    --muted-foreground: 36 6.1% 32.16%; /* #57534D */
-    --subtle-foreground: 35 5.94% 39.61%; /* #6B665F */
-    --accent: 38.18 28.21% 92.35%; /* #F1EDE6 */
-    --accent-foreground: 240 8.33% 9.41%; /* #16161A */
-    --border: 40 18.18% 87.06%; /* #E4E0D8 */
-    --border-strong: 37.5 14.29% 78.04%; /* #CFC9BF */
-    --input: 37.5 6.5% 51.76%; /* #8C867C */
-    --ring: 240 8.33% 9.41%; /* #16161A */
-    --overlay: 240 8.33% 9.41%; /* #16161A */
-    --brand: 350.22 85.19% 42.35%; /* #C8102E */
+    --secondary: 240 9.52% 91.76%; /* #E8E8EC */
+    --secondary-foreground: 240 9.09% 8.63%; /* #141418 */
+    --muted: 240 6.67% 94.12%; /* #EFEFF1 */
+    --muted-foreground: 240 5.2% 33.92%; /* #52525B */
+    --subtle-foreground: 240 5.26% 40.98%; /* #63636E */
+    --accent: 240 6.67% 94.12%; /* #EFEFF1 */
+    --accent-foreground: 240 9.09% 8.63%; /* #141418 */
+    --border: 240 5.88% 90%; /* #E4E4E7 */
+    --border-strong: 240 7.87% 82.55%; /* #CFCFD6 */
+    --input: 240 4.49% 51.96%; /* #7F7F8A */
+    --ring: 357.63 73.44% 47.25%; /* #D12027 */
+    --overlay: 240 9.09% 8.63%; /* #141418 */
+    --brand: 357.63 73.44% 47.25%; /* #D12027 */
     --brand-foreground: 0 0% 100%; /* #FFFFFF */
-    --brand-text: 350.22 85.19% 42.35%; /* #C8102E */
-    --destructive: 4.23 76.47% 40%; /* #B42318 */
+    --brand-text: 357.63 73.44% 47.25%; /* #D12027 */
+    --destructive: 0 70% 35.29%; /* #991B1B */
     --destructive-foreground: 0 0% 100%; /* #FFFFFF */
-    --destructive-soft: 9 71.43% 94.51%; /* #FBEAE7 */
+    --destructive-soft: 0 80.95% 95.88%; /* #FDECEC */
     --success: 143.6 65.93% 26.47%; /* #17703A */
     --success-foreground: 0 0% 100%; /* #FFFFFF */
-    --success-soft: 140 31.58% 92.55%; /* #E6F2EA */
+    --success-soft: 141.43 38.89% 92.94%; /* #E6F4EB */
     --warning: 32.61 100% 27.06%; /* #8A4B00 */
     --warning-foreground: 0 0% 100%; /* #FFFFFF */
-    --warning-soft: 38.71 79.49% 92.35%; /* #FBF0DC */
+    --warning-soft: 38.82 94.44% 92.94%; /* #FEF2DC */
     --info: 214.55 68.04% 38.04%; /* #1F57A3 */
     --info-foreground: 0 0% 100%; /* #FFFFFF */
-    --info-soft: 215.29 54.84% 93.92%; /* #E7EEF8 */
+    --info-soft: 214.74 76% 95.1%; /* #E9F1FC */
     --violet: 262.83 47.28% 46.86%; /* #6A3FB0 */
     --violet-foreground: 0 0% 100%; /* #FFFFFF */
-    --violet-soft: 265.71 53.85% 94.9%; /* #F1EBF9 */
+    --violet-soft: 265.71 58.33% 95.29%; /* #F2ECFA */
     --chart-1: 214.55 68.04% 38.04%; /* #1F57A3 */
     --chart-2: 143.6 65.93% 26.47%; /* #17703A */
     --chart-3: 35.87 100% 36.08%; /* #B86E00 */
     --chart-4: 262.83 47.28% 46.86%; /* #6A3FB0 */
-    --chart-5: 36 6.1% 32.16%; /* #57534D */
+    --chart-5: 240 5.2% 33.92%; /* #52525B */
     --sidebar-background: 0 0% 100%; /* #FFFFFF */
-    --sidebar-foreground: 36 6.1% 32.16%; /* #57534D */
-    --sidebar-primary: 240 8.33% 9.41%; /* #16161A */
+    --sidebar-foreground: 240 5.2% 33.92%; /* #52525B */
+    --sidebar-primary: 357.63 73.44% 47.25%; /* #D12027 */
     --sidebar-primary-foreground: 0 0% 100%; /* #FFFFFF */
-    --sidebar-accent: 38.18 28.21% 92.35%; /* #F1EDE6 */
-    --sidebar-accent-foreground: 240 8.33% 9.41%; /* #16161A */
-    --sidebar-border: 40 18.18% 87.06%; /* #E4E0D8 */
-    --sidebar-ring: 240 8.33% 9.41%; /* #16161A */
+    --sidebar-accent: 240 13.04% 95.49%; /* #F2F2F5 */
+    --sidebar-accent-foreground: 240 9.09% 8.63%; /* #141418 */
+    --sidebar-border: 240 5.88% 90%; /* #E4E4E7 */
+    --sidebar-ring: 357.63 73.44% 47.25%; /* #D12027 */
 
-    --shadow-color: 240 8.33% 9.41%; /* #16161A */
+    --shadow-color: 240 9.09% 8.63%; /* #141418 */
     --radius: 0.75rem;
     --radius-control: 0.5rem;
     --display-stretch: 112%;
@@ -170,32 +171,33 @@
     --duration-fast: 120ms;
     --duration-base: 180ms;
     --duration-slow: 280ms;
+    accent-color: hsl(var(--primary));
   }
 
   .theme-site {
     --background: 240 6.67% 5.88%; /* #0E0E10 */
-    --foreground: 36 27.78% 92.94%; /* #F2EEE8 */
+    --foreground: 240 4.76% 95.88%; /* #F4F4F5 */
     --card: 240 8.33% 9.41%; /* #16161A */
-    --card-foreground: 36 27.78% 92.94%; /* #F2EEE8 */
+    --card-foreground: 240 4.76% 95.88%; /* #F4F4F5 */
     --popover: 240 8.33% 9.41%; /* #16161A */
-    --popover-foreground: 36 27.78% 92.94%; /* #F2EEE8 */
-    --primary: 350.22 85.19% 42.35%; /* #C8102E */
+    --popover-foreground: 240 4.76% 95.88%; /* #F4F4F5 */
+    --primary: 357.63 73.44% 47.25%; /* #D12027 */
     --primary-foreground: 0 0% 100%; /* #FFFFFF */
     --secondary: 240 7.69% 15.29%; /* #24242A */
-    --secondary-foreground: 36 27.78% 92.94%; /* #F2EEE8 */
+    --secondary-foreground: 240 4.76% 95.88%; /* #F4F4F5 */
     --muted: 240 6.67% 11.76%; /* #1C1C20 */
-    --muted-foreground: 36.92 6.95% 63.33%; /* #A8A39B */
-    --subtle-foreground: 38.18 4.64% 53.53%; /* #8E8A83 */
+    --muted-foreground: 240 5.03% 64.9%; /* #A1A1AA */
+    --subtle-foreground: 240 4.5% 56.47%; /* #8B8B95 */
     --accent: 240 7.69% 15.29%; /* #24242A */
-    --accent-foreground: 36 27.78% 92.94%; /* #F2EEE8 */
+    --accent-foreground: 240 4.76% 95.88%; /* #F4F4F5 */
     --border: 240 5.62% 17.45%; /* #2A2A2F */
-    --border-strong: 36 5.88% 33.33%; /* #5A5650 */
-    --input: 36 4.76% 41.18%; /* #6E6A64 */
-    --ring: 36 27.78% 92.94%; /* #F2EEE8 */
+    --border-strong: 240 5.2% 33.92%; /* #52525B */
+    --input: 240 4.89% 44.12%; /* #6B6B76 */
+    --ring: 240 4.76% 95.88%; /* #F4F4F5 */
     --overlay: 240 6.67% 5.88%; /* #0E0E10 */
-    --brand: 350.22 85.19% 42.35%; /* #C8102E */
+    --brand: 357.63 73.44% 47.25%; /* #D12027 */
     --brand-foreground: 0 0% 100%; /* #FFFFFF */
-    --brand-text: 352.5 70.1% 61.96%; /* #E25A6B */
+    --brand-text: 357.46 84.52% 67.06%; /* #F2646A */
     --destructive: 6 82.19% 71.37%; /* #F2867A */
     --destructive-foreground: 240 6.67% 5.88%; /* #0E0E10 */
     --destructive-soft: 5.22 37.7% 11.96%; /* #2A1513 */
@@ -213,10 +215,11 @@
     --violet-soft: 257.5 33.33% 14.12%; /* #1F1830 */
 
     --shadow-color: 240 6.67% 5.88%; /* #0E0E10 */
-    --radius: 0px;
-    --radius-control: 0px;
-    --display-stretch: 62%;
-    --display-weight: 900;
+    --radius: 1rem;
+    --radius-control: 0.625rem;
+    --display-stretch: 100%;
+    --display-weight: 800;
+    accent-color: hsl(var(--primary));
   }
 
   *,
@@ -240,10 +243,10 @@
     --font-display: var(--font-archivo-wide), var(--font-sans);
   }
 
-  /* Controles nativos (barras de desplazamiento, autocompletado) en oscuro dentro del sitio. */
+  /* Controles nativos (barras de desplazamiento, autocompletado) en oscuro dentro de bloques oscuros del sitio. */
   :where(.theme-site) {
     color-scheme: dark;
-    --font-display: var(--font-archivo-condensed), var(--font-sans);
+    --font-display: var(--font-sans);
   }
 
   /* Una sección clara dentro del sitio (formulario de cotización) regresa los controles nativos a claro: si no, las
@@ -491,6 +494,29 @@ select:-webkit-autofill {
   -webkit-box-shadow: 0 0 0px 1000px hsl(var(--card)) inset !important;
           box-shadow: 0 0 0px 1000px hsl(var(--card)) inset !important;
   transition: background-color 9999s ease-in-out 0s !important;
+}
+
+/* Acordeón nativo (<details>) para preguntas frecuentes del sitio: cero JS, indexable y animable en navegadores modernos. */
+.site-faq summary {
+  list-style: none;
+}
+.site-faq summary::-webkit-details-marker {
+  display: none;
+}
+.site-faq::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+.site-faq:not([open])::details-content {
+  block-size: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .site-faq::details-content {
+    transition:
+      block-size 260ms var(--ease-standard),
+      content-visibility 260ms allow-discrete;
+  }
 }
 
 /* Impresión: solo .printable-content sale en la hoja; lo impreso sigue en blanco y negro (D11). */

@@ -22,7 +22,7 @@ const badgeVariants = cva(
         lightPurple: "border-violet/25 bg-violet-soft text-violet",
         lightRed: "border-destructive/25 bg-destructive-soft text-destructive",
         teal: "border-transparent bg-success text-success-foreground",
-        black: "border-transparent bg-primary text-primary-foreground",
+        black: "border-transparent bg-foreground text-card",
         white: "border-border-strong bg-card text-foreground",
         lightGray: "border-transparent bg-secondary text-secondary-foreground",
       },

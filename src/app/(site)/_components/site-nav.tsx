@@ -35,19 +35,32 @@ export function SiteNav({ links }: { links: readonly NavLink[] }) {
     return () => document.removeEventListener('keydown', onKey);
   }, [open]);
 
-  // Sin `cn` de @/lib/utils: arrastraría al cliente el catálogo de carrocería y tailwind-merge (LCP móvil del sitio).
-  const linkClass = (href: string) =>
-    `underline-offset-[6px] decoration-2 decoration-brand transition-colors hover:text-foreground ${
-      isCurrent(pathname, href) ? 'text-foreground underline' : 'text-foreground/80'
+  // Sin `cn` de @/lib/utils ni lucide: mantiene mínimo el bundle cliente del sitio (LCP móvil).
+  const desktopLinkClass = (href: string) =>
+    `relative rounded-full px-3.5 py-2 text-sm font-medium transition-colors ${
+      isCurrent(pathname, href)
+        ? 'bg-secondary text-foreground font-semibold'
+        : 'text-foreground/80 hover:bg-secondary/70 hover:text-foreground'
+    }`;
+
+  const mobileLinkClass = (href: string) =>
+    `flex min-h-touch items-center rounded-xl px-4 py-3 text-base font-medium transition-colors ${
+      isCurrent(pathname, href)
+        ? 'bg-secondary text-foreground font-semibold'
+        : 'text-foreground/85 hover:bg-secondary/60 hover:text-foreground'
     }`;
 
   return (
     <>
       <nav aria-label="Principal" className="hidden lg:block">
-        <ul className="flex items-center gap-7 text-[0.9375rem]">
+        <ul className="flex items-center gap-1">
           {links.map((link) => (
             <li key={link.href}>
-              <Link href={link.href} className={linkClass(link.href)} aria-current={isCurrent(pathname, link.href) ? 'page' : undefined}>
+              <Link
+                href={link.href}
+                className={desktopLinkClass(link.href)}
+                aria-current={isCurrent(pathname, link.href) ? 'page' : undefined}
+              >
                 {link.label}
               </Link>
             </li>
@@ -55,18 +68,18 @@ export function SiteNav({ links }: { links: readonly NavLink[] }) {
         </ul>
       </nav>
 
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
         <Link
           href="/cotiza"
           onClick={close}
-          className="inline-flex min-h-touch items-center bg-primary px-4 text-sm font-bold text-primary-foreground transition-colors hover:bg-primary/85 sm:px-5 sm:text-[0.9375rem]"
+          className="inline-flex min-h-touch items-center whitespace-nowrap rounded-full bg-primary px-3.5 text-xs font-bold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 sm:px-5 sm:text-sm"
         >
           Cotiza con fotos
         </Link>
         <button
           ref={buttonRef}
           type="button"
-          className="inline-flex min-h-touch min-w-touch items-center justify-center border border-border-strong text-foreground lg:hidden"
+          className="inline-flex min-h-touch min-w-touch items-center justify-center rounded-full border border-border-strong bg-card text-foreground transition-colors hover:bg-secondary lg:hidden"
           aria-expanded={open}
           aria-controls={panelId}
           onClick={() => setOpenAt(open ? null : pathname)}
@@ -78,14 +91,14 @@ export function SiteNav({ links }: { links: readonly NavLink[] }) {
         </button>
       </div>
 
-      <div id={panelId} hidden={!open} className="absolute inset-x-0 top-full z-40 border-y border-border bg-background lg:hidden">
+      <div id={panelId} hidden={!open} className="absolute inset-x-0 top-full z-40 border-b border-border bg-background/95 shadow-xl backdrop-blur-xl lg:hidden">
         <nav aria-label="Principal (móvil)">
-          <ul className="mx-auto flex max-w-[80rem] flex-col px-5 py-3 md:px-10">
+          <ul className="mx-auto flex max-w-[80rem] flex-col gap-1 px-5 py-4 md:px-10">
             {links.map((link) => (
               <li key={link.href}>
                 <Link
                   href={link.href}
-                  className={`flex min-h-touch items-center py-3 text-lg ${linkClass(link.href)}`}
+                  className={mobileLinkClass(link.href)}
                   aria-current={isCurrent(pathname, link.href) ? 'page' : undefined}
                   onClick={close}
                 >

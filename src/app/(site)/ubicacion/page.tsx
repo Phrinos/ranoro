@@ -25,25 +25,36 @@ export default async function LocationPage() {
   const contact = await getSiteContact();
   return (
     <>
-      <PageIntro eyebrow="Ubicación" title="Visítanos." trail={TRAIL}>
+      <PageIntro
+        eyebrow="Ubicación"
+        title={`Visítanos en ${BUSINESS.address.city}.`}
+        trail={TRAIL}
+        image={{
+          id: 'ambiente-valoracion',
+          alt: 'Bahía de recepción y valoración de color en el taller Ranoro',
+        }}
+      >
         <p>
           Taller de enderezado y pintura en {BUSINESS.address.city}, {BUSINESS.address.stateAbbr} {HOURS_TEXT}
         </p>
       </PageIntro>
 
-      <section aria-labelledby="como-llegar">
-        <Container className="grid gap-12 pb-20 md:grid-cols-[1.4fr_1fr] md:pb-28">
-          <MapEmbed />
-          <div>
-            <h2 id="como-llegar" className="text-2xl font-bold">
-              Dirección
-            </h2>
-            <AddressLines className="mt-4 text-xl leading-normal" />
-            <div className="mt-8">
-              <ContactList contact={contact} />
-            </div>
-            <div className="mt-9">
-              <MapsButton />
+      <section aria-labelledby="como-llegar" className="theme-app bg-background pt-16 md:pt-20">
+        <Container>
+          <div className="grid items-center gap-10 rounded-3xl border border-border bg-card p-6 shadow-md sm:p-10 lg:grid-cols-[1.4fr_1fr]">
+            <MapEmbed />
+            <div>
+              <p className="text-xs font-bold tracking-[0.14em] text-brand-text uppercase">Cómo llegar</p>
+              <h2 id="como-llegar" className="mt-2 text-2xl font-extrabold tracking-tight text-card-foreground sm:text-3xl">
+                Dirección del taller
+              </h2>
+              <AddressLines className="mt-4 text-base leading-relaxed text-muted-foreground sm:text-lg" />
+              <div className="mt-7">
+                <ContactList contact={contact} />
+              </div>
+              <div className="mt-8">
+                <MapsButton />
+              </div>
             </div>
           </div>
         </Container>

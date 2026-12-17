@@ -1,6 +1,8 @@
+import { RotateCcw } from 'lucide-react';
 import { CANCELLATION_TEXT, PROMISE_DAYS_TEXT, sitePageLabel } from '@/lib/site/content';
 import { breadcrumbGraph } from '@/lib/site/json-ld';
 import { siteMetadata } from '@/lib/site/metadata';
+import { AmbientImage } from '../_components/ambient-image';
 import { Container } from '../_components/container';
 import { CtaBand } from '../_components/cta-band';
 import { JsonLd } from '../_components/json-ld';
@@ -23,29 +25,53 @@ export const metadata = siteMetadata({
 export default function ProcessPage() {
   return (
     <>
-      <PageIntro eyebrow="Proceso" title={<>Del golpe<br />a la entrega.</>} trail={TRAIL}>
+      <PageIntro
+        eyebrow="Proceso"
+        title="Del golpe a la entrega."
+        trail={TRAIL}
+        image={{
+          id: 'ambiente-proceso-taller',
+          alt: 'Interior de taller de carrocería y pintura con camioneta en preparación y sedán terminado al fondo',
+        }}
+      >
         <p>
           Primero dejamos listas la pintura y las piezas de tu auto. Después entra al taller y te lo entregamos en{' '}
-          {PROMISE_DAYS_TEXT}.
+          <strong className="text-foreground">{PROMISE_DAYS_TEXT}</strong>.
         </p>
       </PageIntro>
 
-      <section aria-labelledby="camino">
-        <Container className="pb-20 md:pb-28">
-          <h2 id="camino" className="type-display mb-12 text-5xl leading-[0.9] md:text-7xl">
-            Paso a paso.
-          </h2>
+      {/* Sección clara: 6 pasos de punta a punta */}
+      <section aria-labelledby="camino" className="theme-app bg-background py-20 md:py-24">
+        <Container className="space-y-12">
+          <div className="max-w-2xl">
+            <p className="text-xs font-bold tracking-[0.14em] text-brand-text uppercase">De principio a fin</p>
+            <h2 id="camino" className="mt-2 text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">
+              Paso a paso
+            </h2>
+          </div>
           <PathSteps />
+          <figure className="overflow-hidden rounded-3xl border border-border bg-card shadow-lg">
+            <AmbientImage
+              id="ambiente-proceso-taller"
+              alt="Bahías de preparación y acabado en el taller de enderezado y pintura"
+              sizes="(min-width: 1280px) 1200px, 100vw"
+              className="rounded-none"
+            />
+          </figure>
         </Container>
       </section>
 
-      <section aria-labelledby="etapas" className="border-t border-border">
-        <Container className="py-20 md:py-28">
+      {/* Banda oscura: Las 10 etapas en el taller */}
+      <section aria-labelledby="etapas" className="theme-site border-y border-border bg-background py-20 md:py-24">
+        <Container>
           <div className="mb-12 flex flex-wrap items-end justify-between gap-6">
-            <h2 id="etapas" className="type-display text-5xl leading-[0.9] md:text-7xl">
-              En el taller.
-            </h2>
-            <p className="max-w-md text-[1.0625rem] leading-relaxed text-foreground/85">
+            <div>
+              <p className="text-xs font-bold tracking-[0.14em] text-brand-text uppercase">Seguimiento en vivo</p>
+              <h2 id="etapas" className="mt-2 text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">
+                Las 10 etapas en el taller
+              </h2>
+            </div>
+            <p className="max-w-md text-base leading-relaxed text-muted-foreground">
               Con el enlace de tu orden ves en cuál de estas etapas va tu vehículo y su fecha compromiso de entrega.
             </p>
           </div>
@@ -53,12 +79,20 @@ export default function ProcessPage() {
         </Container>
       </section>
 
-      <section aria-labelledby="cancelar" className="border-t border-border">
-        <Container className="grid gap-8 py-20 md:grid-cols-[1fr_1.4fr] md:py-28">
-          <h2 id="cancelar" className="type-display text-5xl leading-[0.9] md:text-6xl">
-            Si cancelas.
-          </h2>
-          <p className="max-w-2xl text-[1.0625rem] leading-relaxed text-foreground/85">{CANCELLATION_TEXT}</p>
+      {/* Sección clara: Regla de cancelación */}
+      <section aria-labelledby="cancelar" className="theme-app bg-background pt-16 md:pt-20">
+        <Container>
+          <div className="flex flex-col items-start gap-5 rounded-3xl border border-border bg-card p-7 shadow-sm sm:flex-row sm:p-9">
+            <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-muted text-brand-text">
+              <RotateCcw className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 id="cancelar" className="text-2xl font-extrabold tracking-tight text-card-foreground">
+                Política de cancelación
+              </h2>
+              <p className="mt-2.5 max-w-3xl text-base leading-relaxed text-muted-foreground">{CANCELLATION_TEXT}</p>
+            </div>
+          </div>
         </Container>
       </section>
 

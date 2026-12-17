@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { signInWithPopup } from "firebase/auth";
 import { AlertTriangle, ArrowLeft, Loader2 } from "lucide-react";
-import { Wordmark } from "@/components/brand/wordmark";
+import { RanoroLogo } from "@/components/brand/ranoro-logo";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { emulatorSettings } from "@/lib/emulators";
@@ -109,9 +109,8 @@ export default function LoginPage() {
       <main className="flex flex-1 items-center justify-center px-5 py-12">
         <div className="w-full max-w-sm">
           <Link href="/" prefetch={false} className="inline-flex min-h-touch items-center" aria-label="Ranoro, ir al sitio">
-            <Wordmark title="" className="h-7 text-foreground" />
+            <RanoroLogo alt="" priority className="h-10" />
           </Link>
-          <span aria-hidden="true" className="mt-3 block h-[3px] w-10 bg-brand" />
 
           <h1 className="mt-8 text-2xl font-bold tracking-tight">Ingresar</h1>
           <p className="mt-2 text-muted-foreground">Acceso para el personal del taller.</p>

@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -72,23 +72,31 @@ describe('contraste AA (WCAG 2.x)', () => {
   }
 });
 
-describe('reglas del rojo (D11)', () => {
+describe('reglas de marca y superficies de la app', () => {
   const app = (token: ColorToken) => tokenHex('app', token);
 
-  it('el botón principal de la app es grafito con texto blanco, no rojo', () => {
-    expect(app('primary')).toBe('#16161A');
+  it('el botón principal de la app usa el rojo Ranoro oficial con texto blanco', () => {
+    expect(app('primary')).toBe('#D12027');
     expect(app('primary-foreground')).toBe('#FFFFFF');
-    expect(app('primary')).not.toBe(app('brand'));
+    expect(app('primary')).toBe(app('brand'));
   });
 
-  it('error y borrar tienen su propio rojo, distinto del de marca', () => {
+  it('error y borrar tienen su propio rojo carmesí oscuro, distinto del de marca y acción', () => {
     expect(app('destructive')).not.toBe(app('brand'));
+    expect(app('destructive')).not.toBe(app('primary'));
     expect(tokenHex('site', 'destructive')).not.toBe(tokenHex('site', 'brand'));
   });
 
-  it('la app no tiene fondos oscuros: superficies y menú claros', () => {
+  it('la app no tiene fondos oscuros: superficies neutras y menú claros', () => {
+    expect(app('background')).toBe('#F5F5F5');
     for (const token of ['background', 'card', 'popover', 'muted', 'accent', 'secondary', 'sidebar-background', 'sidebar-accent'] as const) {
       expect(contrastRatio(app(token), '#000000'), token).toBeGreaterThan(15);
+    }
+  });
+
+  it('los assets del emblema oficial de Ranoro existen en public/', () => {
+    for (const asset of ['public/ranoro-logo.png', 'public/ranoro-logo-negro.png', 'public/brand/ranoro-logo.png']) {
+      expect(existsSync(path.join(ROOT, asset)), asset).toBe(true);
     }
   });
 });

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { Mail } from 'lucide-react';
-import { Wordmark } from '@/components/brand/wordmark';
+import { RanoroLogo } from '@/components/brand/ranoro-logo';
 import { INVOICE_MESSAGES } from '@/lib/billing/policy';
 import { BUSINESS } from '@/lib/constants/business';
 import { isSafePublicId } from '@/lib/server/public-service';
@@ -39,7 +39,7 @@ export default async function FacturarPage({ searchParams }: { searchParams: Sea
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-8 sm:py-12">
       <header className="mb-8 flex flex-col items-center gap-4 text-center">
-        <Wordmark className="h-5 text-foreground" title="Ranoro" />
+        <RanoroLogo className="h-9" alt="Ranoro" priority />
         <h1 className="type-display text-2xl text-foreground sm:text-3xl">Facturación en línea</h1>
       </header>
 

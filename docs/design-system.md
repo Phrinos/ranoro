@@ -1,11 +1,9 @@
 # Sistema de diseño — Ranoro Durango
 
-**Línea visual:** A · Taller de autor (decisión D11 del plan `docs/planes/2026-12-15-durango-carroceria.md`, elegida
-por el dueño el 15-dic-2026). El sitio público va **oscuro** y la app interna, el login y el acceso denegado van
-**claros**, sin fondos negros ni grafito. Lo definió el Corte 5 (acta `docs/historial/005-sistema-de-diseno.md`).
+**Dirección actual (actualizada 16-dic-2026):** la app interna, el login y el acceso denegado son **claros neutros**
+(fondo `#F5F5F5`, tarjetas blancas `#FFFFFF`, menú lateral claro) con el **rojo oficial de Ranoro (`#D12027`)** en el
+emblema, acciones principales y acentos de marca, y carmesí oscuro (`#991B1B`) exclusivo para errores y borrados.
 
-- **Maquetas:** `docs/diseno/direcciones-2026-12-15/A-Sitio.dc.html` (sitio) y `A-App-claro.dc.html` (app clara). La
-  `A-App.dc.html` oscura quedó descartada.
 - **Guía viva:** `/sistema-de-diseno` dentro de la app (permiso `admin:settings`, `noindex`). Muestra cada token,
   la tabla de contraste medida, la tipografía y todos los componentes.
 
@@ -16,9 +14,9 @@ por el dueño el 15-dic-2026). El sitio público va **oscuro** y la app interna,
 | Valores que pinta la pantalla (variables HSL por ámbito), utilidades de tipo y movimiento | `src/app/globals.css` |
 | El mismo valor en hex, grupos, usos y pares de contraste; `contrastRatio()` | `src/lib/design/tokens.ts` |
 | Prueba de que CSS y catálogo coinciden, de AA en cada par y de 0 colores sueltos | `tests/unit/design-tokens.test.ts` |
-| Fuente Archivo variable con eje de ancho (`--font-archivo`), `themeColor` | `src/app/layout.tsx` |
+| Fuente Archivo local recortada (`--font-archivo*`), `themeColor` | `src/app/fonts.ts`, `src/app/layout.tsx` |
 | Componentes base (shadcn/ui) | `src/components/ui/*` |
-| Wordmark RANORO en contornos SVG | `src/components/brand/wordmark.tsx` |
+| Emblema oficial Ranoro® (`825×211` rojo y negro) | `src/components/brand/ranoro-logo.tsx`, `public/ranoro-logo*.png` |
 
 ## Ámbitos
 
@@ -38,41 +36,39 @@ heredados queden inertes (sin ella, Tailwind 4 los activaría con `prefers-color
 
 | Token | App | Sitio | Uso |
 |---|---|---|---|
-| `background` | `#F6F4F0` | `#0E0E10` | Fondo de la página |
-| `foreground` | `#16161A` | `#F2EEE8` | Texto principal |
+| `background` | `#F5F5F5` | `#0E0E10` | Fondo de la página |
+| `foreground` | `#141418` | `#F4F4F5` | Texto principal |
 | `card`, `popover` | `#FFFFFF` | `#16161A` | Tarjetas, menús, campos, diálogos |
-| `muted`, `accent` | `#F1EDE6` | `#1C1C20` / `#24242A` | Seleccionado, hover y zonas tenues |
-| `secondary` | `#EDE9E2` | `#24242A` | Botón secundario |
-| `muted-foreground` | `#57534D` | `#A8A39B` | Texto secundario |
-| `subtle-foreground` | `#6B665F` | `#8E8A83` | Texto tenue: migas, etiquetas, notas |
-| `border` | `#E4E0D8` | `#2A2A2F` | Bordes y divisiones |
-| `border-strong` | `#CFC9BF` | `#5A5650` | Botón contorno, zonas punteadas |
-| `input` | `#8C867C` | `#6E6A64` | Borde de campos y casillas (≥ 3:1) |
-| `primary` | `#16161A` | `#C8102E` | Botón principal: grafito en la app; en el sitio el CTA es rojo |
-| `ring` | `#16161A` | `#F2EEE8` | Anillo de foco |
-| `brand` | `#C8102E` | `#C8102E` | Solo marca (ver reglas del rojo) |
-| `brand-text` | `#C8102E` | `#E25A6B` | Texto de marca («promo») |
-| `destructive` (+ `-soft`) | `#B42318` / `#FBEAE7` | `#F2867A` / `#2A1513` | Error y borrar |
-| `success` (+ `-soft`) | `#17703A` / `#E6F2EA` | `#6CCB8F` / `#12251A` | Hecho, pagado, confirmado |
-| `warning` (+ `-soft`) | `#8A4B00` / `#FBF0DC` | `#E9B45C` / `#2A2010` | En espera, por vencer |
-| `info` (+ `-soft`) | `#1F57A3` / `#E7EEF8` | `#8DB4F2` / `#142033` | Informativo, en proceso |
-| `violet` (+ `-soft`) | `#6A3FB0` / `#F1EBF9` | `#B9A0F0` / `#1F1830` | Categoría (tarjeta, meses) |
-| `overlay` | `#16161A` | `#0E0E10` | Velo de diálogos (`bg-overlay/45`) |
-| `chart-1` … `chart-5` | azul, verde, ámbar `#B86E00`, violeta, gris | — | Series de gráficas |
-| `sidebar-*` | blanco, `#57534D`, seleccionado `#F1EDE6` | — | Menú lateral claro (lo usa el Corte 13) |
+| `muted`, `accent` | `#EFEFF1` | `#1C1C20` / `#24242A` | Seleccionado, hover y zonas tenues |
+| `secondary` | `#E8E8EC` | `#24242A` | Botón secundario |
+| `muted-foreground` | `#52525B` | `#A1A1AA` | Texto secundario |
+| `subtle-foreground` | `#63636E` | `#8B8B95` | Texto tenue: migas, etiquetas, notas |
+| `border` | `#E4E4E7` | `#2A2A2F` | Bordes y divisiones |
+| `border-strong` | `#CFCFD6` | `#52525B` | Botón contorno, zonas punteadas |
+| `input` | `#7F7F8A` | `#6B6B76` | Borde de campos y casillas (≥ 3:1) |
+| `primary` | `#D12027` | `#D12027` | Botón y acción principal (rojo Ranoro) |
+| `ring` | `#D12027` | `#F4F4F5` | Anillo de foco |
+| `brand` | `#D12027` | `#D12027` | Emblema, barra activa, etapas y avance |
+| `brand-text` | `#D12027` | `#F2646A` | Texto de marca («promo») |
+| `destructive` (+ `-soft`) | `#991B1B` / `#FDECEC` | `#F2867A` / `#2A1513` | Error y borrar (carmesí oscuro distinto del de marca) |
+| `success` (+ `-soft`) | `#17703A` / `#E6F4EB` | `#6CCB8F` / `#12251A` | Hecho, pagado, confirmado |
+| `warning` (+ `-soft`) | `#8A4B00` / `#FEF2DC` | `#E9B45C` / `#2A2010` | En espera, por vencer |
+| `info` (+ `-soft`) | `#1F57A3` / `#E9F1FC` | `#8DB4F2` / `#142033` | Informativo, en proceso |
+| `violet` (+ `-soft`) | `#6A3FB0` / `#F2ECFA` | `#B9A0F0` / `#1F1830` | Categoría (tarjeta, meses) |
+| `overlay` | `#141418` | `#0E0E10` | Velo de diálogos (`bg-overlay/45`) |
+| `chart-1` … `chart-5` | azul, verde, ámbar `#B86E00`, violeta, gris `#52525B` | — | Series de gráficas |
+| `sidebar-*` | blanco, `#52525B`, seleccionado `#F2F2F5`, primario `#D12027` | — | Menú lateral claro con emblema rojo |
 
 Cada estado trae `-foreground` (texto sobre el sólido: blanco en la app, `#0E0E10` en el sitio) y `-soft` (fondo
 tenue). Patrón: sólido `bg-success text-success-foreground`; suave `bg-success-soft text-success border-success/25`.
 
-### Reglas del rojo (D11)
+### Reglas del rojo
 
-1. En la app, el rojo de marca `brand` es **solo marca**: wordmark, barra de la sección activa del menú, etapas
-   completadas, avance de la fecha compromiso y la palabra «promo» (`text-brand-text`).
-2. **Nunca** va en un botón, un aviso ni un error. El botón principal es `primary`: grafito con texto blanco.
-3. Error y borrar usan `destructive`, un token propio distinto de `brand`, **siempre con ícono, texto explícito y
-   confirmación**; nunca solo color. El `Toast` destructivo pone el ícono de alerta solo.
-4. En el sitio el rojo es el único acento y sí es el CTA («Cotiza con fotos»): por eso `primary` del sitio es rojo.
-5. Lo impreso (ticket y hoja) sigue en blanco y negro.
+1. El rojo Ranoro (`#D12027`) es `brand` y `primary`: emblema oficial, botón principal, controles activos, barra de la
+   sección activa del menú, etapas completadas, avance de la fecha compromiso y la palabra «promo» (`text-brand-text`).
+2. Error y borrar usan `destructive` (`#991B1B` en la app), un carmesí oscuro distinto del rojo de marca, **siempre con
+   ícono, texto explícito y confirmación**; nunca solo color. El `Toast` destructivo pone el ícono de alerta solo.
+3. Lo impreso (ticket y hoja) sigue en blanco y negro.
 
 ### Insignias heredadas
 
@@ -201,11 +197,11 @@ El ancho de `type-display` y `type-figure` sale de `--display-stretch` y `--disp
 - `react-calendar` (calendario de `Calendar`/`DatePicker`): reglas sin capa en `globals.css` con tokens; el día
   seleccionado va en grafito y los fines de semana ya no salen en rojo.
 
-### Wordmark
+### Emblema oficial (`RanoroLogo`)
 
-`<Wordmark />` dibuja RANORO en contornos (no depende de que cargue la fuente), con `currentColor`:
-`variant="expanded"` para la app (ancho 125 %, peso 800) y `variant="condensed"` para el sitio (62 %, 900). El alto
-lo da la clase (`h-5`, `h-8`). Con `title=""` es decorativo.
+`<RanoroLogo />` renderiza el emblema oficial de Ranoro® en alta resolución (`825×211`, `/ranoro-logo.png` en rojo y
+`tone="black"` → `/ranoro-logo-negro.png` para monocromático/impresión B/N). El alto lo da la clase (`h-8`, `h-9`…).
+Con `alt=""` es decorativo cuando el enlace contenedor ya declara `aria-label`.
 
 ### Órdenes y portal (Corte 16)
 

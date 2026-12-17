@@ -135,16 +135,24 @@ export const STAGES = BODYWORK_STAGES.map((stage) => ({ id: stage.id, label: sta
 // ── Servicio ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type AmbientImageId =
+  | 'ambiente-hero'
+  | 'ambiente-promo-pieza'
   | 'ambiente-cabina-pintura'
+  | 'ambiente-proceso-taller'
+  | 'ambiente-valoracion'
   | 'ambiente-enderezado'
   | 'ambiente-preparacion'
   | 'ambiente-igualado-color'
   | 'ambiente-pulido'
   | 'ambiente-pieza-terminada';
 
-/** Fotos de ambiente hechas con IA (D10, skill imagenes-codex); el pie del sitio dice que son ilustrativas. */
+/** Fotos de ambiente ilustrativas del taller (D10); el pie del sitio indica que son ilustrativas. */
 export const AMBIENT_IMAGES: Record<AmbientImageId, { src: string; width: number; height: number }> = {
-  'ambiente-cabina-pintura': { src: '/images/sitio/ambiente-cabina-pintura-v1.webp', width: 1672, height: 941 },
+  'ambiente-hero': { src: '/images/sitio/hero-taller-v2.webp', width: 1600, height: 900 },
+  'ambiente-promo-pieza': { src: '/images/sitio/promo-pieza-v2.webp', width: 1600, height: 900 },
+  'ambiente-cabina-pintura': { src: '/images/sitio/cabina-pintura-v2.webp', width: 1600, height: 900 },
+  'ambiente-proceso-taller': { src: '/images/sitio/proceso-taller-v2.webp', width: 1600, height: 900 },
+  'ambiente-valoracion': { src: '/images/sitio/valoracion-taller-v2.webp', width: 1600, height: 900 },
   'ambiente-enderezado': { src: '/images/sitio/ambiente-enderezado-v1.webp', width: 1200, height: 900 },
   'ambiente-preparacion': { src: '/images/sitio/ambiente-preparacion-v1.webp', width: 1200, height: 900 },
   'ambiente-igualado-color': { src: '/images/sitio/ambiente-igualado-color-v1.webp', width: 1200, height: 900 },

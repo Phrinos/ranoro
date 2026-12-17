@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { withSuspense } from "@/lib/withSuspense";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Wordmark } from "@/components/brand/wordmark";
+import { RanoroLogo } from "@/components/brand/ranoro-logo";
 import { usePermissionsState } from "@/hooks/usePermissions";
 import { useWorkshopConfig } from "@/lib/workshop/use-workshop-config";
 import { ruleRoleOf } from "@/lib/roles";
@@ -103,15 +103,16 @@ function NavPanel({
 
   return (
     <div className="flex h-full flex-col">
-      <div className={cn("px-5 pb-5 pt-6", inSheet && "pr-12")}>
+      <div className={cn("px-5 pb-4 pt-5", inSheet && "pr-12")}>
         <Link
           href={home}
           onClick={(event) => {
             if (guardLeave(event)) onNavigate?.();
           }}
-          className="inline-flex rounded-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+          aria-label="Ranoro, ir al inicio"
+          className="inline-flex rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
-          <Wordmark className="h-5" title="Ranoro, ir al inicio" />
+          <RanoroLogo className="h-8" alt="" priority />
         </Link>
       </div>
 
@@ -236,9 +237,10 @@ function AppSidebarInner({ currentUser, onLogout }: AppSidebarProps) {
         <Link
           href={home}
           onClick={(event) => void guardLeave(event)}
-          className="rounded-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+          aria-label="Ranoro, ir al inicio"
+          className="inline-flex items-center rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
-          <Wordmark className="h-4" title="Ranoro, ir al inicio" />
+          <RanoroLogo className="h-7" alt="" priority />
         </Link>
         {canCreateOrder && (
           <Button asChild size="icon" className="ml-auto size-touch" aria-label={NEW_ORDER_ACTION.label}>
