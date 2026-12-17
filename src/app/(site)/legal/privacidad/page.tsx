@@ -22,7 +22,7 @@ export default function PrivacidadPage() {
 
   return (
     <>
-      <LegalDocument title={TITLE} updatedAt="15 de diciembre de 2026">
+      <LegalDocument title={TITLE} updatedAt="16 de diciembre de 2026">
         <h2>Quién es responsable de tus datos</h2>
         <p>
           {BUSINESS.privacyResponsible}, quien opera el taller de enderezado y pintura {BUSINESS.name}, con domicilio en{' '}
@@ -134,8 +134,9 @@ export default function PrivacidadPage() {
           plataforma usa almacenamiento técnico del navegador, necesario para mantener su sesión.
         </p>
         <p>
-          La página de <Link href="/ubicacion">ubicación</Link> muestra un mapa de Google Maps. Al cargarlo, Google puede
-          usar cookies y recabar datos de navegación conforme a su propia política de privacidad.
+          El sitio (en inicio, <Link href="/cotiza">cotiza</Link> y <Link href="/ubicacion">ubicación</Link>) muestra un
+          mapa embebido de Google Maps. Al cargarlo, Google puede usar cookies y recabar datos de navegación conforme a
+          su propia política de privacidad.
         </p>
 
         <h2>Cambios a este aviso</h2>

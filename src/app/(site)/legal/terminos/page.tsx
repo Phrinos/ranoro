@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { BUSINESS, PROMO, formatBusinessAddress } from '@/lib/constants/business';
+import { VALUABLES_NOTICE, WARRANTY_TERMS } from '@/lib/constants/legal-text';
 import {
   BUSINESS_DAYS_RULE,
   CANCELLATION_TEXT,
@@ -7,8 +8,6 @@ import {
   PROMISE_DAYS_TEXT,
   PROMISE_START_TEXT,
   PROMO_LINE,
-  WARRANTY_TEXT,
-  capitalize,
 } from '@/lib/site/content';
 import { breadcrumbGraph } from '@/lib/site/json-ld';
 import { siteMetadata } from '@/lib/site/metadata';
@@ -30,7 +29,7 @@ export default function TerminosPage() {
 
   return (
     <>
-      <LegalDocument title={TITLE} updatedAt="15 de diciembre de 2026">
+      <LegalDocument title={TITLE} updatedAt="16 de diciembre de 2026">
         <p>
           Estos términos explican cómo trabajamos cuando reparamos y pintamos tu vehículo. Al autorizar una cotización
           aceptas estas condiciones.
@@ -95,16 +94,13 @@ export default function TerminosPage() {
 
         <h2>Garantía</h2>
         <ul>
-          <li>{capitalize(WARRANTY_TEXT)}, sobre los trabajos anotados en tu orden, a partir de la entrega del vehículo.</li>
-          <li>Se hace válida en el taller presentando tu orden de servicio.</li>
-          <li>
-            No cubre daños por accidentes, mal uso o negligencia, ni piezas que otro taller haya intervenido después de
-            nuestro trabajo.
-          </li>
+          {WARRANTY_TERMS.map((clause) => (
+            <li key={clause}>{clause}</li>
+          ))}
         </ul>
 
         <h2>Objetos de valor</h2>
-        <p>El taller no se hace responsable por objetos de valor que se dejen en el interior del vehículo.</p>
+        <p>{VALUABLES_NOTICE}</p>
 
         <h2>Medios electrónicos</h2>
         <p>

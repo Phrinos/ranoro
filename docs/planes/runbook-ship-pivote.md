@@ -69,7 +69,7 @@ Puntos que pidieron los cortes:
 3. **Google Business Profile** con la dirección de Durango. Hay que confirmar la ortografía «Catalino» (D2) o «Catarino»
    (la de Google). Si la ficha «Ranoro» que ya existe es del taller, pasar su URL a una sesión para `sameAs` y `hasMap`
    (acta 008).
-4. Dar el visto bueno a las 6 imágenes de ambiente (`public/images/sitio/*-v1.webp`).
+4. Dar el visto bueno a las imágenes del sitio (`public/images/sitio/*-v2.webp` y las 4 de oficio `*-v1.webp`, acta 022).
 
 ### 1.3 IAM de Storage (C1V-STO-IAM-01) — hacerlo ANTES de desplegar `storage.rules`
 `storage.rules` consulta Firestore. Sin este rol, tras el ship **nadie sube fotos** (órdenes, logo, «Cotiza con fotos»).
@@ -353,7 +353,7 @@ Volver solo el front NO basta: el front viejo no cumple las reglas nuevas. Su gu
   blanca).
 - **Saldo de una orden entregada:** hoy dice «Saldo al entregar»; «Pagado al entregar» sería falso si el saldo se paga
   a crédito.
-- **H35:** el portal y el ticket usan el logo PNG viejo, no el wordmark.
+- **H35 (resuelto, acta 022):** sitio, admin, login, `/facturar`, OG e íconos ya usan el emblema oficial `RanoroLogo` (`825×211`, `#D12027`).
 - **R6:** confirmar que el correo de contacto de `/facturar` (`BUSINESS`) es el correcto.
 - **Robots:** los bots de entrenamiento de IA siguen permitidos (status quo).
 

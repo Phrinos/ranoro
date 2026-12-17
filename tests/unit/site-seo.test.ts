@@ -206,4 +206,16 @@ describe('grep-gate del sitio público', () => {
     const offenders = PUBLIC_SOURCES.flatMap(filesUnder).filter((file) => /\bdark:/.test(readFileSync(file, 'utf8')));
     expect(offenders).toEqual([]);
   });
+
+  it('ninguna ruta lee archivos de public/ desde disco (evita que App Hosting salte la copia de public/)', () => {
+    const offenders = filesUnder('src')
+      .filter((file) => /\.(tsx?|mjs)$/.test(file))
+      .filter((file) => /process\.cwd\(\)\s*,\s*['"`]public\b/.test(readFileSync(file, 'utf8')))
+      .map((file) => path.relative(ROOT, file));
+    expect(offenders).toEqual([]);
+    const ogLogo = path.join(ROOT, 'assets/brand/ranoro-logo.png');
+    const pubLogo = path.join(ROOT, 'public/ranoro-logo.png');
+    expect(existsSync(ogLogo)).toBe(true);
+    expect(readFileSync(ogLogo).equals(readFileSync(pubLogo))).toBe(true);
+  });
 });

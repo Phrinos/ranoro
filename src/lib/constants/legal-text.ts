@@ -22,6 +22,10 @@ export const DEPOSIT_TERMS = {
   short: 'Si cancelas antes de que pidamos la pintura, te devolvemos el anticipo completo; ya pedida la pintura, el anticipo no es reembolsable.',
 } as const;
 
+/** Aviso único sobre objetos de valor (hoja de servicio, portal y términos del sitio). */
+export const VALUABLES_NOTICE =
+  'El taller no se hace responsable por objetos de valor dejados en el interior del vehículo.';
+
 /**
  * Lo que el cliente acepta al firmar la recepción de una orden de enderezado y pintura. `deposit`: la orden lleva
  * anticipo (todas desde el Corte 21; las de antes no tienen esa cláusula).
@@ -31,7 +35,7 @@ export function bodyworkIntakeConditions(options: { promo: boolean; deposit?: bo
     title: 'Condiciones de ingreso',
     clauses: [
       'Al firmar, acepto las condiciones del vehículo anotadas en esta orden y autorizo los trabajos de enderezado y pintura descritos.',
-      'El taller no se hace responsable por objetos de valor dejados en el interior del vehículo.',
+      VALUABLES_NOTICE,
       `La fecha compromiso de entrega es de ${PROMO.maxBusinessDays} días hábiles (lunes a sábado, sin días de descanso obligatorio ni cierres del taller) contados desde que mi vehículo ingresa al taller, ya con la pintura y las piezas listas. La fecha queda fija y solo cambia por un motivo que queda registrado en la orden.`,
       ...(options.deposit ? [DEPOSIT_TERMS.full] : []),
       ...(options.promo ? [PROMO_TEXT] : []),
@@ -44,21 +48,26 @@ export const MECHANICAL_INTAKE_CONDITIONS: LegalClauses = {
   title: 'Condiciones de ingreso',
   clauses: [
     'Al firmar, acepto estas condiciones de servicio y autorizo que se realicen estos trabajos.',
-    'El taller no se hace responsable por objetos de valor dejados en el interior del vehículo.',
+    VALUABLES_NOTICE,
     'Los trabajos de diagnóstico tienen un costo independiente de la reparación. Si la reparación es autorizada, el costo del diagnóstico puede ser bonificado total o parcialmente.',
     'El tiempo estimado de entrega puede variar debido a la disponibilidad de refacciones o a la complejidad de trabajos no previstos inicialmente.',
   ],
 };
+
+/** Cláusulas compartidas de la garantía única (D9): una sola fuente para términos del sitio, hoja y portal. */
+export const WARRANTY_TERMS: readonly string[] = [
+  `${BUSINESS.warranty.text.replace(/\.$/, '')}, a partir de la entrega del vehículo, sobre los trabajos realizados y anotados en la orden.`,
+  'Cualquier reclamo o ajuste posterior a la entrega del vehículo deberá presentarse en el taller con la orden de servicio.',
+  'Para validar la garantía es indispensable que el vehículo no haya sido intervenido por un tercero después de nuestro trabajo.',
+  'La garantía no cubre daños ocasionados por mal uso, accidentes o negligencia del propietario o de terceros.',
+];
 
 /** La única garantía del taller (D9). */
 export const WARRANTY_CONDITIONS: LegalClauses = {
   title: 'Garantía',
   clauses: [
     'Al firmar, recibo el vehículo a mi entera satisfacción y me sujeto a las siguientes condiciones de garantía.',
-    `${BUSINESS.warranty.text.replace(/\.$/, '')}, que cubre únicamente los trabajos realizados y especificados en esta orden.`,
-    'Cualquier reclamo o ajuste posterior a la entrega del vehículo deberá presentarse con esta orden de servicio.',
-    'Para validar la garantía es indispensable que el vehículo no haya sido intervenido por un tercero después de nuestro trabajo.',
-    'La garantía no cubre daños ocasionados por mal uso, accidentes o negligencia del propietario o de terceros.',
+    ...WARRANTY_TERMS,
   ],
 };
 

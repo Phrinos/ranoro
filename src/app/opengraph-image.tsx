@@ -11,8 +11,10 @@ export const size = { width: OG_IMAGE.width, height: OG_IMAGE.height };
 export const contentType = 'image/png';
 
 // Satori no lee fuentes variables ni woff2: usa instancias estáticas en TTF de la misma Archivo (assets/fonts/OFL.txt).
+// El logo va en assets/brand/ y NUNCA en public/: si @vercel/nft traza un archivo de public/ dentro de
+// .next/standalone/public/, @apphosting/adapter-nextjs omite copiar el resto de public/ y todas las imágenes dan 404.
 const FONT_DIR = join(process.cwd(), 'assets/fonts');
-const LOGO_FILE = join(process.cwd(), 'public/ranoro-logo.png');
+const LOGO_FILE = join(process.cwd(), 'assets/brand/ranoro-logo.png');
 
 export default async function OpengraphImage() {
   const [display, text, logoBuffer] = await Promise.all([
