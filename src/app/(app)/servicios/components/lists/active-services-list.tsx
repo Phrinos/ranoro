@@ -164,8 +164,8 @@ export function ActiveServicesList({
     return allServices
       .filter((s) => isActiveOnDay(s, dayKey))
       .sort((a, b) => {
-        const pa = STATUS_ORDER[a.status] ?? 9;
-        const pb = STATUS_ORDER[b.status] ?? 9;
+        const pa = (a.status ? STATUS_ORDER[a.status] : undefined) ?? 9;
+        const pb = (b.status ? STATUS_ORDER[b.status] : undefined) ?? 9;
         if (pa !== pb) return pa - pb;
         const da = getServiceDate(a);
         const db2 = getServiceDate(b);

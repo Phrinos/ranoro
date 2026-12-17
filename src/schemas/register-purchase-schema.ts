@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dayKeyFromPickerDate } from "@/lib/date-mx";
 import { PURCHASE_PAYMENT_METHODS, isCreditPurchaseMethod } from "@/lib/pos/purchase-math";
 
 export const registerPurchaseSchema = z
@@ -25,8 +26,17 @@ export const registerPurchaseSchema = z
     note: z.string().optional(),
   })
   .superRefine((data, ctx) => {
-    if (isCreditPurchaseMethod(data.paymentMethod) && !data.dueDate) {
+    if (!isCreditPurchaseMethod(data.paymentMethod)) return;
+    if (!data.dueDate) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Una compra a crédito necesita fecha de vencimiento.", path: ["dueDate"] });
+      return;
+    }
+    if (dayKeyFromPickerDate(data.dueDate) < dayKeyFromPickerDate(data.purchaseDate)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "El vencimiento no puede ser anterior a la fecha de compra.",
+        path: ["dueDate"],
+      });
     }
   });
 

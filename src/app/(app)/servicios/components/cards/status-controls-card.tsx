@@ -95,7 +95,7 @@ export function StatusControlsCard({
     const previous = status;
     setValue("status", newStatus, { shouldValidate: true, shouldDirty: true });
     if (newStatus === "En Taller") {
-      (setValue as any)("receptionDateTime", new Date().toISOString(), { shouldDirty: true });
+      setValue("receptionDateTime", new Date().toISOString(), { shouldDirty: true });
     }
     if (newStatus === "Agendado") {
       setStatusBeforeAppt(previous);
@@ -108,7 +108,7 @@ export function StatusControlsCard({
     const [hours, minutes] = apptTimeStr.split(":").map(Number);
     const dt = new Date(apptDate);
     dt.setHours(hours ?? 9, minutes ?? 0, 0, 0);
-    (setValue as any)("appointmentDateTime", dt.toISOString(), { shouldDirty: true });
+    setValue("appointmentDateTime", dt.toISOString(), { shouldDirty: true });
     setApptDialogOpen(false);
   };
 
@@ -180,7 +180,7 @@ export function StatusControlsCard({
         {status === "En Taller" && showMechanical && (
           <FormField
             control={control}
-            name={"subStatus" as any}
+            name="subStatus"
             render={({ field }) => (
               <FormItem className="min-w-40 flex-1">
                 <Label htmlFor="order-substatus" className="type-eyebrow text-xs">

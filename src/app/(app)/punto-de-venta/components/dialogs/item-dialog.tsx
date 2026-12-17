@@ -2,7 +2,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useForm, type ControllerRenderProps } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import {
@@ -72,24 +72,13 @@ function SectionHeader({ icon: Icon, label, color }: { icon: React.ElementType; 
   );
 }
 
-function PriceInput({ label, field, required }: { label: string; field: ControllerRenderProps<ItemFormInput, "costPrice" | "salePrice">; required?: boolean }) {
+function PriceField({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
   return (
     <div>
       <label className="text-xs font-semibold text-slate-500 uppercase tracking-wide block mb-1.5">
         {label}{required && " *"}
       </label>
-      <div className="relative">
-        <Input
-          type="number" step="0.01" min="0"
-          leftIcon={<span className="text-sm text-muted-foreground">$</span>}
-          className="text-right tabular-nums"
-          name={field.name}
-          ref={field.ref}
-          onBlur={field.onBlur}
-          onChange={field.onChange}
-          value={String(field.value ?? "")}
-        />
-      </div>
+      <div className="relative">{children}</div>
     </div>
   );
 }
@@ -111,7 +100,7 @@ export function ItemDialog({ open, onOpenChange, item, categories, suppliers = [
     },
   });
 
-  const isService = form.watch("isService");
+  const isService = useWatch({ control: form.control, name: "isService" });
 
   useEffect(() => {
     if (open) {
@@ -368,10 +357,26 @@ export function ItemDialog({ open, onOpenChange, item, categories, suppliers = [
                         <div className="space-y-3">
                           {/* Services also have a cost price (outsourced providers) */}
                           <FormField control={form.control} name="costPrice" render={({ field }) => (
-                            <PriceInput label="Precio Costo" field={field} />
+                            <PriceField label="Precio Costo">
+                              <Input
+                                type="number" step="0.01" min="0"
+                                leftIcon={<span className="text-sm text-muted-foreground">$</span>}
+                                className="text-right tabular-nums"
+                                {...field}
+                                value={String(field.value ?? "")}
+                              />
+                            </PriceField>
                           )} />
                           <FormField control={form.control} name="salePrice" render={({ field }) => (
-                            <PriceInput label="Precio Venta" field={field} required />
+                            <PriceField label="Precio Venta" required>
+                              <Input
+                                type="number" step="0.01" min="0"
+                                leftIcon={<span className="text-sm text-muted-foreground">$</span>}
+                                className="text-right tabular-nums"
+                                {...field}
+                                value={String(field.value ?? "")}
+                              />
+                            </PriceField>
                           )} />
                         </div>
                       </div>

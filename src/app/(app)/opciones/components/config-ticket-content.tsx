@@ -2,7 +2,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { useForm, FormProvider } from "react-hook-form";
+import { useForm, useWatch, FormProvider } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useReactToPrint } from "react-to-print";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -90,7 +90,8 @@ export function ConfiguracionTicketPageContent() {
     };
   }, [methods]);
 
-  const parsedPreview = ticketLayoutFormSchema.safeParse(methods.watch());
+  const watchedValues = useWatch({ control: methods.control });
+  const parsedPreview = ticketLayoutFormSchema.safeParse(watchedValues);
   const previewSettings = {
     ...toTicketSettings(config),
     ...(parsedPreview.success ? ticketLayoutFromForm(parsedPreview.data) : {}),

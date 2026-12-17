@@ -126,7 +126,10 @@ describe.skipIf(!enabled)('«Cotiza con fotos»: envío, cuota, reglas y convers
       privacyNoticePath: '/legal/privacidad',
     });
     const photos = doc.photos as Array<{ path: string; contentType: string }>;
-    expect(photos.map((p) => p.path)).toEqual([`quote-requests/${doc.id}/1.webp`, `quote-requests/${doc.id}/2.webp`]);
+    expect(photos.map((p) => p.path)).toEqual([
+      expect.stringMatching(new RegExp(`^quote-requests/${doc.id}/[0-9a-f]{8}-1\\.webp$`)),
+      expect.stringMatching(new RegExp(`^quote-requests/${doc.id}/[0-9a-f]{8}-2\\.webp$`)),
+    ]);
     for (const p of photos) {
       const [exists] = await bucket.file(p.path).exists();
       expect(exists).toBe(true);

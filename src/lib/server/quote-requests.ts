@@ -105,19 +105,55 @@ function quotaIpKey(salt: string, ip: string | null): string {
 
 // ── Alta de la solicitud ─────────────────────────────────────────────────────
 
-/** Sube las fotos y crea `quoteRequests/{id}` en `nueva`. Si algo falla después de subir, borra lo subido. */
+/** Id determinista en Firestore a partir de la llave idempotente del intento (nunca se guarda la llave cruda). */
+export function quoteRequestDocId(requestId: string): string {
+  return `req_${createHash('sha256').update(requestId).digest('hex').slice(0, 24)}`;
+}
+
+/** ¿Esta llave idempotente ya creó su solicitud? Permite devolver ok sin reservar cupo ni volver a subir fotos. */
+export async function quoteRequestExists(db: Firestore, requestId: string): Promise<boolean> {
+  const snap = await db.collection(QUOTE_REQUESTS_COLLECTION).doc(quoteRequestDocId(requestId)).get();
+  return snap.exists;
+}
+
+function isAlreadyExistsError(e: unknown): boolean {
+  if (!e || typeof e !== 'object') return false;
+  const err = e as { code?: unknown; message?: unknown };
+  if (err.code === 6 || err.code === 'already-exists' || err.code === 'ALREADY_EXISTS') return true;
+  return typeof err.message === 'string' && /ALREADY_EXISTS|already exists/i.test(err.message);
+}
+
+export interface CreateQuoteRequestResult {
+  id: string;
+  /** true si otro envío concurrente con el mismo `requestId` ya creó el documento. */
+  alreadyCreated: boolean;
+}
+
+/**
+ * Sube las fotos y crea `quoteRequests/{id}` en `nueva`. Con `requestId`, el id del documento es determinista y cada
+ * intento sube bajo su propio prefijo: si dos envíos concurrentes chocan en `ref.create` (ALREADY_EXISTS), el segundo
+ * borra solo sus archivos y devuelve `alreadyCreated: true` sin pisar al ganador. Si algo falla, borra lo subido.
+ */
 export async function createQuoteRequest(
   db: Firestore,
   bucket: Bucket,
-  input: { fields: QuoteFields; photos: ReadonlyArray<PreparedPhoto>; now?: Date },
-): Promise<string> {
+  input: { fields: QuoteFields; photos: ReadonlyArray<PreparedPhoto>; now?: Date; requestId?: string | null },
+): Promise<CreateQuoteRequestResult> {
   const now = input.now ?? new Date();
-  const ref = db.collection(QUOTE_REQUESTS_COLLECTION).doc();
+  const ref = input.requestId
+    ? db.collection(QUOTE_REQUESTS_COLLECTION).doc(quoteRequestDocId(input.requestId))
+    : db.collection(QUOTE_REQUESTS_COLLECTION).doc();
+
+  if (input.requestId && (await ref.get()).exists) {
+    return { id: ref.id, alreadyCreated: true };
+  }
+
+  const attempt = randomUUID().slice(0, 8);
   const uploaded: string[] = [];
   try {
     const photos: QuotePhoto[] = [];
     for (const [index, photo] of input.photos.entries()) {
-      const path = `${QUOTE_PHOTOS_PREFIX}/${ref.id}/${index + 1}.${photoExtension(photo.contentType)}`;
+      const path = `${QUOTE_PHOTOS_PREFIX}/${ref.id}/${attempt}-${index + 1}.${photoExtension(photo.contentType)}`;
       await bucket.file(path).save(photo.bytes, {
         resumable: false,
         contentType: photo.contentType,
@@ -143,9 +179,12 @@ export async function createQuoteRequest(
       statusLog: [{ status: 'nueva', at: now.toISOString(), byUid: '', byName: 'Cliente (sitio)' }],
     };
     await ref.create({ ...cleanObjectForFirestore(doc), createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
-    return ref.id;
+    return { id: ref.id, alreadyCreated: false };
   } catch (e) {
     await Promise.all(uploaded.map((path) => bucket.file(path).delete({ ignoreNotFound: true }).catch(() => undefined)));
+    if (input.requestId && isAlreadyExistsError(e)) {
+      return { id: ref.id, alreadyCreated: true };
+    }
     throw e;
   }
 }

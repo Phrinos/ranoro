@@ -163,12 +163,13 @@ function VehicleDetail() {
   };
 
   const latestService = useMemo(() => pickLatestDeliveredService(services), [services]);
+  const vehicleLastServiceDate = vehicle?.lastServiceDate;
   const lastServiceDate = useMemo(() => {
     const fromHistory = latestService?.date ?? null;
     if (fromHistory && isValid(fromHistory)) return fromHistory;
-    const fromVehicle = vehicle?.lastServiceDate ? parseDate(vehicle.lastServiceDate) : null;
+    const fromVehicle = vehicleLastServiceDate ? parseDate(vehicleLastServiceDate) : null;
     return fromVehicle && isValid(fromVehicle) ? fromVehicle : null;
-  }, [latestService, vehicle?.lastServiceDate]);
+  }, [latestService, vehicleLastServiceDate]);
 
   const lastServiceMileage = latestService?.mileage ?? null;
 

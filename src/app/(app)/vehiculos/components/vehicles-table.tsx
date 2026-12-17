@@ -1,7 +1,7 @@
 // src/app/(app)/vehiculos/components/vehicles-table.tsx
 "use client";
 
-import React, { useState, useEffect, useMemo, useDeferredValue } from 'react';
+import React, { useState, useMemo, useDeferredValue } from 'react';
 import type { Vehicle } from '@/types';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Input } from '@/components/ui/input';
@@ -77,9 +77,9 @@ function getServiceLabel(v: Vehicle): string {
 
 function getServiceColor(days: number | null): string {
   if (days === null) return 'text-muted-foreground';
-  if (days <= 60) return 'text-emerald-700 font-semibold';
-  if (days <= 180) return 'text-amber-600';
-  return 'text-red-600 font-bold';
+  if (days <= 60) return 'text-success font-semibold';
+  if (days <= 180) return 'text-warning';
+  return 'text-destructive font-bold';
 }
 
 function compareVehicles(a: Vehicle, b: Vehicle, sortKey: SortKey, sortDir: SortDir): number {
@@ -166,8 +166,10 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
   };
 
   // ── Pagination ─────────────────────────────────────────
-  const [page, setPage] = useState(1);
-  useEffect(() => setPage(1), [deferredSearch, quickFilter, filterMake, filterModel, sortKey, sortDir]);
+  const filterKey = `${deferredSearch}|${quickFilter}|${filterMake}|${filterModel}|${sortKey}|${sortDir}`;
+  const [pageState, setPageState] = useState<{ key: string; page: number }>({ key: filterKey, page: 1 });
+  const page = pageState.key === filterKey ? pageState.page : 1;
+  const setPage = (next: number) => setPageState({ key: filterKey, page: next });
 
   // ── Filtered + sorted list ─────────────────────────────
   const filteredVehicles = useMemo(() => {
@@ -241,7 +243,7 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
 
           {/* Make selector */}
           <Select value={filterMake} onValueChange={v => { setFilterMake(v); setFilterModel('all'); }}>
-            <SelectTrigger aria-label="Filtrar por marca" className="h-10 w-full sm:w-44 bg-white shadow-xs border-slate-200 rounded-xl text-sm shrink-0">
+            <SelectTrigger aria-label="Filtrar por marca" className="h-10 w-full sm:w-44 bg-card shadow-xs border-border rounded-xl text-sm shrink-0">
               <SelectValue placeholder="Todas las marcas" />
             </SelectTrigger>
             <SelectContent>
@@ -252,7 +254,7 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
 
           {/* Model selector */}
           <Select value={filterModel} onValueChange={setFilterModel} disabled={filterMake === 'all'}>
-            <SelectTrigger aria-label="Filtrar por modelo" className="h-10 w-full sm:w-44 bg-white shadow-xs border-slate-200 rounded-xl text-sm shrink-0">
+            <SelectTrigger aria-label="Filtrar por modelo" className="h-10 w-full sm:w-44 bg-card shadow-xs border-border rounded-xl text-sm shrink-0">
               <SelectValue placeholder="Todos los modelos" />
             </SelectTrigger>
             <SelectContent>
@@ -271,7 +273,7 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
               leftIcon={<Search className="h-4 w-4 text-subtle-foreground" aria-hidden />} className="pr-9"
             />
             {searchTerm && (
-              <button type="button" aria-label="Limpiar búsqueda" onClick={() => setSearchTerm('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-slate-700 transition-colors">
+              <button type="button" aria-label="Limpiar búsqueda" onClick={() => setSearchTerm('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors">
                 <X className="h-4 w-4" />
               </button>
             )}
@@ -279,7 +281,7 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
 
           {/* New Vehicle button */}
           {canManage && (
-            <Button onClick={onAdd} className="h-10 rounded-xl bg-primary hover:bg-primary/90 text-white shadow-xs gap-2 font-bold shrink-0">
+            <Button onClick={onAdd} className="h-10 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs gap-2 font-bold shrink-0">
               <PlusCircle className="h-4 w-4" /> Nuevo vehículo
             </Button>
           )}
@@ -298,7 +300,7 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
                 "h-control px-3.5 rounded-full text-[11px] font-bold md:h-7 transition-all whitespace-nowrap border uppercase tracking-wider",
                 quickFilter === id
                   ? "bg-primary text-primary-foreground border-primary shadow-xs"
-                  : "bg-white text-slate-500 border-slate-200 hover:bg-slate-100 hover:text-slate-800"
+                  : "bg-card text-muted-foreground border-border hover:bg-muted hover:text-foreground"
               )}
             >
               {label}
@@ -308,7 +310,7 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
             <button
               type="button"
               onClick={() => { setQuickFilter('all'); setFilterMake('all'); setFilterModel('all'); setSearchTerm(''); }}
-              className="h-control px-3.5 rounded-full border border-red-200 md:h-7 text-[10px] font-black text-red-600 bg-red-50 hover:bg-red-100 transition-all uppercase tracking-widest ml-1"
+              className="h-control px-3.5 rounded-full border border-destructive/30 md:h-7 text-[10px] font-black text-destructive bg-destructive-soft hover:bg-destructive-soft/80 transition-all uppercase tracking-widest ml-1"
             >
               × Limpiar
             </button>
@@ -317,7 +319,7 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
       </div>
 
       {/* ── Table & Cards ────────────────────────────────────────── */}
-      <div className="rounded-xl md:rounded-2xl overflow-hidden shadow-xs md:shadow-xl bg-white/50 backdrop-blur-xl border border-white/60">
+      <div className="rounded-xl md:rounded-2xl overflow-hidden shadow-xs md:shadow-xl bg-card border border-border">
 
         {/* Desktop Table View */}
         <div className="hidden md:block overflow-x-auto">
@@ -343,15 +345,15 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
                       key={v.id}
                       onClick={() => router.push(`/vehiculos/${v.id}`)}
                       className={cn(
-                        "cursor-pointer transition-colors group border-slate-100",
-                        isDup ? "bg-purple-50/50 hover:bg-purple-50" : "hover:bg-slate-50/80"
+                        "cursor-pointer transition-colors group border-border",
+                        isDup ? "bg-violet-soft/60 hover:bg-violet-soft" : "hover:bg-muted/50"
                       )}
                     >
                       <TableCell className="pl-5">
                         {v.licensePlate ? (
                           <span className={cn(
                             "type-figure tracking-widest text-base",
-                            isDup ? "text-purple-700" : "text-slate-800"
+                            isDup ? "text-violet" : "text-foreground"
                           )}>
                             {v.licensePlate}
                           </span>
@@ -362,12 +364,12 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
 
                       <TableCell>
                         <div className="flex flex-col gap-0.5">
-                          <span className="font-bold text-slate-900 text-base leading-tight">
+                          <span className="font-bold text-foreground text-base leading-tight">
                             {[v.make, v.model, v.year && !isNaN(Number(v.year)) ? String(v.year) : null]
                               .filter(Boolean).join(' · ') || <span className="text-muted-foreground italic font-normal text-sm">Sin datos</span>}
                           </span>
                           {isIncomplete && (
-                            <span className="text-[10px] text-orange-600 font-bold uppercase flex items-center gap-1">
+                            <span className="text-[10px] text-warning font-bold uppercase flex items-center gap-1">
                               <AlertTriangle className="h-2.5 w-2.5" /> Datos incompletos
                             </span>
                           )}
@@ -376,15 +378,15 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
 
                       <TableCell>
                         <div className="flex flex-col gap-0.5">
-                          <span className="font-semibold text-slate-900 text-sm leading-tight">
+                          <span className="font-semibold text-foreground text-sm leading-tight">
                             {v.ownerName || <span className="text-muted-foreground italic font-normal">Sin nombre</span>}
                           </span>
                           {v.ownerPhone ? (
-                            <span className="text-slate-500 text-xs flex items-center gap-1 tabular-nums">
+                            <span className="text-muted-foreground text-xs flex items-center gap-1 tabular-nums">
                               <Phone className="h-2.5 w-2.5 shrink-0" /> {v.ownerPhone}
                             </span>
                           ) : (
-                            <span className="text-[10px] text-amber-600 font-semibold">Sin contacto</span>
+                            <span className="text-[10px] text-warning font-semibold">Sin contacto</span>
                           )}
                         </div>
                       </TableCell>
@@ -407,18 +409,18 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
                               variant="ghost"
                               size="icon"
                               aria-label={`Acciones de ${v.licensePlate || 'vehículo'}`}
-                              className="h-8 w-8 text-slate-600 hover:text-slate-900 bg-white border border-slate-200 shadow-xs hover:bg-slate-50 transition-all rounded-full"
+                              className="h-8 w-8 text-muted-foreground hover:text-foreground bg-card border border-border shadow-xs hover:bg-muted transition-all rounded-full"
                             >
                               <MoreHorizontal className="h-4 w-4" />
                             </Button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="min-w-[180px] bg-white/95 backdrop-blur-xl shadow-xl border-white/40">
+                          <DropdownMenuContent align="end" className="min-w-[180px] bg-popover shadow-xl border-border">
                             <DropdownMenuItem onClick={() => router.push(`/vehiculos/${v.id}`)} className="gap-2 cursor-pointer font-medium">
-                              <Eye className="h-4 w-4 text-slate-500" /> Ver Vehículo
+                              <Eye className="h-4 w-4 text-muted-foreground" /> Ver Vehículo
                             </DropdownMenuItem>
                             {canManage && (
                               <DropdownMenuItem onClick={() => onEdit(v)} className="gap-2 cursor-pointer font-medium">
-                                <Pencil className="h-4 w-4 text-blue-500" /> Editar
+                                <Pencil className="h-4 w-4 text-info" /> Editar
                               </DropdownMenuItem>
                             )}
                             {canDelete && (
@@ -426,7 +428,7 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
                                 <DropdownMenuSeparator />
                                 <ConfirmDialog
                                   triggerButton={
-                                    <DropdownMenuItem onSelect={e => e.preventDefault()} className="gap-2 text-destructive focus:text-destructive focus:bg-red-50 cursor-pointer font-medium">
+                                    <DropdownMenuItem onSelect={e => e.preventDefault()} className="gap-2 text-destructive focus:text-destructive focus:bg-destructive-soft cursor-pointer font-medium">
                                       <Trash2 className="h-4 w-4" /> Eliminar
                                     </DropdownMenuItem>
                                   }
@@ -447,10 +449,10 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
                 <TableRow>
                   <TableCell colSpan={5} className="h-64 text-center">
                     <div className="flex flex-col items-center justify-center gap-3 text-muted-foreground">
-                      <div className="bg-slate-100 p-5 rounded-full">
-                         <Car className="h-10 w-10 text-slate-300" />
+                      <div className="bg-muted p-5 rounded-full">
+                         <Car className="h-10 w-10 text-subtle-foreground" />
                       </div>
-                      <p className="font-semibold text-slate-600 text-lg">No se encontraron vehículos</p>
+                      <p className="font-semibold text-muted-foreground text-lg">No se encontraron vehículos</p>
                       {hasActiveFilters && (
                         <p className="text-sm">Prueba con otros filtros o limpia la búsqueda.</p>
                       )}
@@ -463,7 +465,7 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
         </div>
 
         {/* Mobile Cards View */}
-        <div className="md:hidden flex flex-col divide-y divide-slate-100">
+        <div className="md:hidden flex flex-col divide-y divide-border">
           {pageData.length > 0 ? (
             pageData.map(v => {
               const days = daysSinceService(v, now);
@@ -473,19 +475,19 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
                 <div
                   key={`mob-${v.id}`}
                   onClick={() => router.push(`/vehiculos/${v.id}`)}
-                  className={cn("p-4 flex flex-col gap-3 cursor-pointer hover:bg-slate-50/50 transition-colors relative", isDup ? "bg-purple-50/30" : "bg-white/40")}
+                  className={cn("p-4 flex flex-col gap-3 cursor-pointer hover:bg-muted/50 transition-colors relative", isDup ? "bg-violet-soft/40" : "bg-card")}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex flex-col min-w-0">
-                      <span className={cn("type-figure text-lg tracking-widest", isDup ? "text-purple-700" : "text-slate-800")}>
+                      <span className={cn("type-figure text-lg tracking-widest", isDup ? "text-violet" : "text-foreground")}>
                          {v.licensePlate || <span className="text-sm text-muted-foreground italic">Sin placa</span>}
                       </span>
-                      <span className="font-bold text-slate-900 text-[15px] leading-tight truncate">
+                      <span className="font-bold text-foreground text-[15px] leading-tight truncate">
                          {[v.make, v.model, v.year && !isNaN(Number(v.year)) ? String(v.year) : null]
                              .filter(Boolean).join(' · ') || <span className="text-muted-foreground italic font-normal text-sm">Sin datos</span>}
                       </span>
                       {isIncomplete && (
-                         <span className="text-[10px] sm:hidden text-orange-600 font-bold uppercase flex items-center gap-1 mt-0.5">
+                         <span className="text-[10px] sm:hidden text-warning font-bold uppercase flex items-center gap-1 mt-0.5">
                            <AlertTriangle className="h-2.5 w-2.5" /> Faltan datos
                          </span>
                       )}
@@ -503,12 +505,12 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
                             <MoreHorizontal className="h-5 w-5" />
                           </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-48 bg-white/95">
+                        <DropdownMenuContent align="end" className="w-48 bg-popover">
                           <DropdownMenuItem onClick={() => router.push(`/vehiculos/${v.id}`)}>
                             <Eye className="h-4 w-4 mr-2" /> Ver Vehículo
                           </DropdownMenuItem>
                           {canManage && (
-                            <DropdownMenuItem onClick={() => onEdit(v)} className="text-blue-600">
+                            <DropdownMenuItem onClick={() => onEdit(v)} className="text-info">
                               <Pencil className="h-4 w-4 mr-2" /> Editar
                             </DropdownMenuItem>
                           )}
@@ -517,7 +519,7 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
                                 <DropdownMenuSeparator />
                                 <ConfirmDialog
                                   triggerButton={
-                                    <DropdownMenuItem onSelect={e => e.preventDefault()} className="text-red-600 focus:text-red-700">
+                                    <DropdownMenuItem onSelect={e => e.preventDefault()} className="text-destructive focus:text-destructive">
                                       <Trash2 className="h-4 w-4 mr-2" /> Eliminar
                                     </DropdownMenuItem>
                                   }
@@ -533,17 +535,17 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
                     </div>
                   </div>
 
-                  <div className="flex items-end justify-between border-t border-slate-100 pt-3 mt-1">
+                  <div className="flex items-end justify-between border-t border-border pt-3 mt-1">
                      <div className="flex flex-col min-w-0 pr-2">
-                        <span className="font-semibold text-slate-800 text-[13px] truncate">
+                        <span className="font-semibold text-foreground text-[13px] truncate">
                           {v.ownerName || <span className="text-muted-foreground italic font-normal">Sin propietario</span>}
                         </span>
                         {v.ownerPhone ? (
-                          <span className="text-slate-500 text-[11px] flex items-center gap-1 tabular-nums">
+                          <span className="text-muted-foreground text-[11px] flex items-center gap-1 tabular-nums">
                             <Phone className="h-3 w-3 shrink-0" /> {v.ownerPhone}
                           </span>
                         ) : (
-                          <span className="text-[10px] text-amber-600 font-semibold">Sin teléfono</span>
+                          <span className="text-[10px] text-warning font-semibold">Sin teléfono</span>
                         )}
                      </div>
                      <div className={cn("flex flex-col items-end shrink-0", getServiceColor(days))}>
@@ -560,28 +562,28 @@ export function VehiclesTable({ vehicles, permissions, onAdd, onDelete, onEdit }
             })
           ) : (
              <div className="flex flex-col items-center justify-center p-12 text-muted-foreground text-center">
-                 <div className="bg-slate-100 p-4 rounded-full mb-3">
-                   <Car className="h-8 w-8 text-slate-300" />
+                 <div className="bg-muted p-4 rounded-full mb-3">
+                   <Car className="h-8 w-8 text-subtle-foreground" />
                  </div>
-                 <p className="font-semibold text-slate-600">No se encontraron vehículos</p>
+                 <p className="font-semibold text-muted-foreground">No se encontraron vehículos</p>
              </div>
           )}
         </div>
 
         {/* Pagination Footer */}
         {filteredVehicles.length > 0 && (
-          <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/80 px-5 py-3">
-            <p className="text-xs text-slate-500 font-medium">
+          <div className="flex items-center justify-between border-t border-border bg-muted/50 px-5 py-3">
+            <p className="text-xs text-muted-foreground font-medium">
               {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filteredVehicles.length)} de {filteredVehicles.length} vehículos
             </p>
             <div className="flex items-center gap-1">
-              <Button size="sm" variant="outline" aria-label="Página anterior" className="h-7 w-7 p-0 rounded-lg bg-white" onClick={() => setPage(Math.max(1, currentPage - 1))} disabled={currentPage === 1}>
+              <Button size="sm" variant="outline" aria-label="Página anterior" className="h-7 w-7 p-0 rounded-lg bg-card" onClick={() => setPage(Math.max(1, currentPage - 1))} disabled={currentPage === 1}>
                 <ChevronLeft className="h-3.5 w-3.5" />
               </Button>
-              <span className="text-xs font-semibold px-2 text-slate-500">
+              <span className="text-xs font-semibold px-2 text-muted-foreground">
                 {currentPage} / {totalPages}
               </span>
-              <Button size="sm" variant="outline" aria-label="Página siguiente" className="h-7 w-7 p-0 rounded-lg bg-white" onClick={() => setPage(Math.min(totalPages, currentPage + 1))} disabled={currentPage >= totalPages}>
+              <Button size="sm" variant="outline" aria-label="Página siguiente" className="h-7 w-7 p-0 rounded-lg bg-card" onClick={() => setPage(Math.min(totalPages, currentPage + 1))} disabled={currentPage >= totalPages}>
                 <ChevronRight className="h-3.5 w-3.5" />
               </Button>
             </div>

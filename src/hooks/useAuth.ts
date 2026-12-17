@@ -124,7 +124,7 @@ export function useAuth() {
 
   useEffect(() => {
     if (typeof window === 'undefined' || !auth || !db) {
-      setIsLoading(false);
+      queueMicrotask(() => setIsLoading(false));
       return;
     }
     const firebaseAuth = auth;

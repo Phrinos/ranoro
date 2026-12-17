@@ -111,6 +111,8 @@ export interface ServiceEditorProps {
   preIntake?: React.ReactNode;
   /** Técnico: vehículo y asesor no están en TECHNICIAN_FIELDS; no se ofrecen para no rechazarlos al guardar. */
   lockOrderData?: boolean;
+  /** El Técnico agrega fotos pero no elimina las existentes. */
+  canDeletePhotos?: boolean;
 }
 
 export function ServiceEditor({
@@ -147,6 +149,7 @@ export function ServiceEditor({
   savedRecord = null,
   preIntake,
   lockOrderData = false,
+  canDeletePhotos = true,
 }: ServiceEditorProps) {
   const { handleSubmit, watch, setValue, control, formState: { isSubmitting } } = useFormContext<ServiceFormValues>();
   const { config, status: configStatus } = useWorkshopConfig();
@@ -177,7 +180,7 @@ export function ServiceEditor({
 
   const serviceItems = watch("serviceItems");
   const totalCost = React.useMemo(
-    () => (serviceItems || []).reduce((sum: number, item: any) => sum + (Number(item?.sellingPrice) || 0), 0),
+    () => (serviceItems || []).reduce((sum, item) => sum + (Number(item?.sellingPrice) || 0), 0),
     [serviceItems]
   );
 
@@ -217,14 +220,14 @@ export function ServiceEditor({
   };
 
   const handleSaveSig = (dataUrl: string) => {
-    const map: Record<string, string> = {
+    const map = {
       reception: "customerSignatureReception",
       delivery: "customerSignatureDelivery",
       advisor: "serviceAdvisorSignatureDataUrl",
       technician: "technicianSignatureDataUrl",
-    };
+    } as const;
     const field = signatureType ? map[signatureType] : null;
-    if (field) setValue(field as any, dataUrl, { shouldDirty: true });
+    if (field) setValue(field, dataUrl, { shouldDirty: true });
     setSignatureOpen(false);
   };
 
@@ -264,9 +267,9 @@ export function ServiceEditor({
                     <BodyworkHeaderSummary meta={bodyworkMeta} />
                   ) : showMechanical ? (
                   <MileageServiceCard
-                    nextServiceInfo={(watch("nextServiceInfo" as any) as NextServiceInfo) || {}}
+                    nextServiceInfo={watch("nextServiceInfo") ?? {}}
                     onUpdate={(info: NextServiceInfo) =>
-                      setValue("nextServiceInfo" as any, info, { shouldDirty: true })
+                      setValue("nextServiceInfo", info, { shouldDirty: true })
                     }
                     currentMileage={watch("mileage")}
                     onUpdateCurrentMileage={(m) =>
@@ -376,7 +379,7 @@ export function ServiceEditor({
                           const u = advisors.find((a) => a.id === val);
                           field.onChange(val);
                           setValue("serviceAdvisorName", u?.name ?? "", { shouldDirty: true });
-                          setValue("serviceAdvisorSignatureDataUrl", (u as any)?.signatureDataUrl ?? null, { shouldDirty: true });
+                          setValue("serviceAdvisorSignatureDataUrl", u?.signatureDataUrl ?? null, { shouldDirty: true });
                         }}
                       >
                         <SelectTrigger id="order-advisor">
@@ -409,7 +412,7 @@ export function ServiceEditor({
                           const u = technicians.find((t) => t.id === val);
                           field.onChange(val);
                           setValue("technicianName", u?.name ?? "", { shouldDirty: true });
-                          setValue("technicianSignatureDataUrl", (u as any)?.signatureDataUrl ?? null, { shouldDirty: true });
+                          setValue("technicianSignatureDataUrl", u?.signatureDataUrl ?? null, { shouldDirty: true });
                         }}
                       >
                         <SelectTrigger id="order-technician">
@@ -506,6 +509,7 @@ export function ServiceEditor({
               <React.Suspense fallback={<div className="h-64 animate-pulse rounded-lg bg-muted" />}>
                 <TabReceptionDelivery
                   isReadOnly={isReadOnly}
+                  canDeletePhotos={canDeletePhotos}
                   onOpenSignature={handleOpenSig}
                 />
               </React.Suspense>
@@ -518,6 +522,7 @@ export function ServiceEditor({
                   <TabBodywork
                     meta={bodyworkMeta}
                     isReadOnly={isReadOnly}
+                    canDeletePhotos={canDeletePhotos}
                     canManagePromise={canManagePromise}
                     onFixPromise={onFixPromise}
                     onReschedulePromise={onReschedulePromise}

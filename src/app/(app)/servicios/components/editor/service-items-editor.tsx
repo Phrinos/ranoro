@@ -2,7 +2,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { useFormContext, useFieldArray } from "react-hook-form";
+import { useFormContext, useFieldArray, useWatch } from "react-hook-form";
 import {
   Card,
   CardContent,
@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Car, Plus, Wrench } from "lucide-react";
 import type { InventoryItem, InventoryCategory, Supplier, ServiceTypeRecord } from "@/types";
 import type { ServiceFormValues, ServiceItem } from "@/schemas/service-form";
+import type { ItemFormValues as InventoryItemFormValues } from "@/app/(app)/punto-de-venta/components/dialogs/item-dialog";
 import { FormField, FormItem } from "@/components/ui/form";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -22,7 +23,7 @@ import { serviceLineOf } from "@/lib/bodywork";
 import { parseMoney } from "@/lib/money";
 import { newBodyworkItem } from "../../lib/bodywork-items";
 
-const ServiceItemCard: any = React.lazy(() =>
+const ServiceItemCard = React.lazy(() =>
   import("@/app/(app)/servicios/components/ServiceItemCard").then((m) => ({
     default: m.ServiceItemCard,
   }))
@@ -38,7 +39,7 @@ interface ServiceItemsEditorProps {
   isReadOnly?: boolean;
   inventoryItems: InventoryItem[];
   serviceTypes: ServiceTypeRecord[];
-  onNewInventoryItemCreated: (formData: any) => Promise<InventoryItem>;
+  onNewInventoryItemCreated: (formData: InventoryItemFormValues) => Promise<InventoryItem>;
   categories: InventoryCategory[];
   suppliers: Supplier[];
 }
@@ -51,7 +52,7 @@ export function ServiceItemsEditor({
   categories,
   suppliers,
 }: ServiceItemsEditorProps) {
-  const { control, setValue, watch, getFieldState, formState: { submitCount } } = useFormContext<ServiceFormValues>();
+  const { control, setValue, getFieldState, formState: { submitCount } } = useFormContext<ServiceFormValues>();
 
   const { fields, append, remove } = useFieldArray({
     control,
@@ -59,46 +60,49 @@ export function ServiceItemsEditor({
   });
 
   const [editingItemIndex, setEditingItemIndex] = useState<number | null>(fields.length === 1 ? 0 : null);
+  const [lastSubmitCount, setLastSubmitCount] = useState(submitCount);
 
   // Al intentar guardar con una partida incompleta, se abre esa tarjeta para que el mensaje quede a la vista.
-  useEffect(() => {
-    if (!submitCount) return;
+  if (submitCount !== lastSubmitCount) {
+    setLastSubmitCount(submitCount);
     const itemErrors = getFieldState("serviceItems").error;
-    if (!Array.isArray(itemErrors)) return;
-    const firstInvalid = itemErrors.findIndex(Boolean);
-    if (firstInvalid >= 0) setEditingItemIndex(firstInvalid);
-  }, [submitCount, getFieldState]);
+    if (Array.isArray(itemErrors)) {
+      const firstInvalid = itemErrors.findIndex(Boolean);
+      if (firstInvalid >= 0) setEditingItemIndex(firstInvalid);
+    }
+  }
 
-  const isBodywork = serviceLineOf({ serviceLine: watch("serviceLine") }) === "bodywork";
-  const items = watch("serviceItems");
+  const watchedServiceLine = useWatch({ control, name: "serviceLine" });
+  const isBodywork = serviceLineOf({ serviceLine: watchedServiceLine }) === "bodywork";
+  const items = useWatch({ control, name: "serviceItems" });
   const stableItems = useMemo(() => items ?? [], [items]);
 
   // Sync totals and coerce string values to numbers
   useEffect(() => {
     let runningTotal = 0;
-    stableItems.forEach((item: any, i) => {
-      if (typeof item?.sellingPrice === "string") {
-        (setValue as any)(`serviceItems.${i}.sellingPrice`, parseMoney(item.sellingPrice), {
+    stableItems.forEach((item, i) => {
+      if (typeof (item?.sellingPrice as unknown) === "string") {
+        setValue(`serviceItems.${i}.sellingPrice`, parseMoney(item.sellingPrice), {
           shouldDirty: true,
           shouldValidate: false,
         });
       }
       runningTotal += parseMoney(item?.sellingPrice);
 
-      (item?.suppliesUsed ?? []).forEach((s: any, j: number) => {
-        if (typeof s?.unitCost === "string")
-          (setValue as any)(`serviceItems.${i}.suppliesUsed.${j}.unitCost`, parseMoney(s.unitCost), {
+      (item?.suppliesUsed ?? []).forEach((s, j) => {
+        if (typeof (s?.unitCost as unknown) === "string")
+          setValue(`serviceItems.${i}.suppliesUsed.${j}.unitCost`, parseMoney(s.unitCost), {
             shouldDirty: true,
             shouldValidate: false,
           });
-        if (typeof s?.quantity === "string")
-          (setValue as any)(`serviceItems.${i}.suppliesUsed.${j}.quantity`, parseMoney(s.quantity), {
+        if (typeof (s?.quantity as unknown) === "string")
+          setValue(`serviceItems.${i}.suppliesUsed.${j}.quantity`, parseMoney(s.quantity), {
             shouldDirty: true,
             shouldValidate: false,
           });
       });
     });
-    (setValue as any)("totalCost", runningTotal, { shouldDirty: false, shouldValidate: false });
+    setValue("totalCost", runningTotal, { shouldDirty: false, shouldValidate: false });
   }, [stableItems, setValue]);
 
   return (

@@ -68,9 +68,9 @@ export function TicketPreviewModal({
   const customerPhone = useMemo(() => {
     if (service) {
       return (
-        (service as any).customerPhone ||
-        (service as any).phone ||
-        (vehicle as any)?.ownerPhone ||
+        service.customerPhone ||
+        service.phone ||
+        vehicle?.ownerPhone ||
         null
       );
     }
@@ -125,7 +125,7 @@ export function TicketPreviewModal({
   const handleCopyTicketImage = useCallback(async () => {
     try {
       const item = new ClipboardItem({
-        "image/png": captureTicketImagePromise() as any
+        "image/png": captureTicketImagePromise()
       });
       await navigator.clipboard.write([item]);
       setCopiedImage(true);
@@ -140,7 +140,7 @@ export function TicketPreviewModal({
   const handleBeforeWhatsApp = useCallback(async () => {
     try {
       const item = new ClipboardItem({
-        "image/png": captureTicketImagePromise() as any
+        "image/png": captureTicketImagePromise()
       });
       await navigator.clipboard.write([item]);
       toast({ title: "Imagen copiada", description: "Pégala en el chat de WhatsApp." });
@@ -166,8 +166,8 @@ export function TicketPreviewModal({
       try {
         const file = await captureImageFile();
         await navigator.share({ files: [file], title: `Ticket — ${customerName}` });
-      } catch (e: any) {
-        if (e?.name !== "AbortError") toast({ title: "Error al compartir", variant: "destructive" });
+      } catch (e: unknown) {
+        if (!(e instanceof Error && e.name === "AbortError")) toast({ title: "Error al compartir", variant: "destructive" });
       }
     } else {
       await handleCopyTicketImage();

@@ -368,6 +368,28 @@ function DepositNotice({ service }: { service: PublicServiceView }) {
   );
 }
 
+/** H10: en una orden cancelada con anticipo, informa al cliente si se devolvió o quedó retenido (D31). */
+function CancelledDepositNotice({ service }: { service: PublicServiceView }) {
+  const deposit = depositShown({ ...service });
+  if (service.status !== "Cancelado" || deposit <= 0 || !service.depositOutcome) return null;
+  const refunded = service.depositOutcome === "refunded";
+  return (
+    <div className={STATUS_SECTION}>
+      <p className="type-eyebrow">Anticipo</p>
+      <p className="mt-1 text-sm font-semibold text-foreground">
+        {refunded
+          ? `Anticipo de ${formatCurrency(deposit)}: devuelto.`
+          : `Anticipo de ${formatCurrency(deposit)}: retenido.`}
+      </p>
+      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+        {refunded
+          ? "La cancelación ocurrió antes de pedir la pintura o se anuló la orden completa, por lo que el anticipo corresponde a devolución."
+          : "Al cancelar, la pintura del vehículo ya se había mandado preparar, por lo que el anticipo queda retenido conforme a las condiciones del servicio."}
+      </p>
+    </div>
+  );
+}
+
 /** Cotización y valoración de carrocería: lo que se deja de anticipo en la valoración (D30), estimado sobre el total. */
 function DepositEstimate({ service, className }: { service: PublicServiceView; className?: string }) {
   const estimate = depositAmountFor(orderTotal(service));
@@ -449,6 +471,7 @@ function StatusCard({
         {stageId && <BodyworkProgress stageId={stageId} />}
         {showPromise && <PromiseNotice service={service} closedDates={closedDates} />}
         {isBodywork && showDeposit && <DepositNotice service={service} />}
+        {status === "Cancelado" && <CancelledDepositNotice service={service} />}
         {isScheduled && phase === "valuation" && <DepositEstimate service={service} className={STATUS_SECTION} />}
         {isScheduled && (onCancelAppointment || onReschedule || (isPending && onConfirmClick)) && (
           <div className={cn(STATUS_SECTION, "flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end print:hidden")}>

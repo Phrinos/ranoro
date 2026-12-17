@@ -12,6 +12,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { formatCurrency } from "@/lib/utils";
@@ -20,6 +22,7 @@ import { toNumber } from "@/lib/money";
 import { getBodyPanel } from "@/lib/bodywork";
 import {
   BODYWORK_PHASE_LABELS,
+  MIN_INTAKE_OVERRIDE_REASON,
   SUPPLY_STATUSES,
   SUPPLY_STATUS_LABELS,
   appointmentKindOf,
@@ -59,6 +62,8 @@ export interface PreIntakeActions {
   onProposeIntake: (scheduledAt: Date) => Promise<boolean>;
   /** `shown`: la orden como estaba al abrir la confirmación; si el cliente respondió después, no se retira. */
   onWithdrawIntake: (shown: ServiceRecord) => Promise<void>;
+  /** Excepción auditable con motivo: ingresar el vehículo hoy aunque falte pintura o piezas de reemplazo. */
+  onForceIntake: (reason: string) => Promise<boolean>;
   /** Abre el ticket de la orden; con anticipo y sin entregar, el ticket es el recibo del anticipo. */
   onShowReceipt: () => void;
 }
@@ -161,10 +166,22 @@ function DepositSummary({ record }: { record: ServiceRecord }) {
         />
       ) : (
         <SummaryItem
-          label={record.status === "Entregado" ? "Saldo cobrado al entregar" : "Saldo por cobrar al entregar"}
-          value={formatCurrency(balance)}
-          hint={balance < 0 ? "El anticipo es mayor que el total: corrige las piezas antes de entregar." : undefined}
-          warn={balance < 0}
+          label={
+            balance < 0
+              ? record.status === "Entregado"
+                ? "Excedente devuelto al entregar"
+                : "Excedente a devolver al entregar"
+              : record.status === "Entregado"
+                ? "Saldo cobrado al entregar"
+                : "Saldo por cobrar al entregar"
+          }
+          value={formatCurrency(Math.abs(balance))}
+          hint={
+            balance < 0 && record.status !== "Entregado"
+              ? "El anticipo supera el total: la diferencia se devuelve al cliente al entregar."
+              : undefined
+          }
+          warn={balance < 0 && record.status !== "Entregado"}
         />
       )}
     </dl>
@@ -280,11 +297,11 @@ function DepositSection({
             {[typeof method === "string" ? method : "", formatInstant(record.depositPaidAt)].filter(Boolean).join(" · ")}
           </p>
           <MoneyRow label="Total de la orden" value={total} />
-          <MoneyRow label="Saldo al entregar" value={balance} strong />
+          <MoneyRow label={balance < 0 ? "Excedente a devolver" : "Saldo al entregar"} value={Math.abs(balance)} strong />
           {balance < 0 && (
             <p className="flex items-start gap-1 text-xs font-medium text-warning">
               <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
-              El anticipo es mayor que el total: corrige las piezas antes de entregar.
+              El anticipo supera el total: la diferencia se devuelve en caja al entregar.
             </p>
           )}
           {record.valuationDateTime && (
@@ -515,12 +532,15 @@ function IntakeSection({
   pending,
   onProposeIntake,
   onWithdrawIntake,
+  onForceIntake,
 }: PreIntakeCardProps & { pending: boolean }) {
   const { config } = useWorkshopConfig();
   const [open, setOpen] = useState(false);
+  const [forceOpen, setForceOpen] = useState(false);
   const [withdrawFrom, setWithdrawFrom] = useState<ServiceRecord | null>(null);
   const editable = canManage && !isReadOnly;
-  const proposed = record.status === "Agendado" && hasDeposit(record);
+  const paid = hasDeposit(record);
+  const proposed = record.status === "Agendado" && paid;
 
   if (proposed) {
     const confirmed = record.appointmentStatus === "Confirmada";
@@ -554,6 +574,7 @@ function IntakeSection({
 
   const ready = canProposeIntake(record);
   const blockers = ready ? [] : intakeBlockers(record);
+  const canForce = editable && paid && record.status === "Autorizado" && !ready;
   return (
     <Section icon={CalendarCheck} title="Ingreso al taller">
       <p className="text-sm text-muted-foreground">
@@ -577,13 +598,103 @@ function IntakeSection({
         </p>
       )}
       {editable && (
-        <Button type="button" onClick={() => setOpen(true)} disabled={!ready || pending}>
-          Proponer ingreso
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" onClick={() => setOpen(true)} disabled={!ready || pending}>
+            Proponer ingreso
+          </Button>
+          {canForce && (
+            <Button type="button" variant="outline" onClick={() => setForceOpen(true)} disabled={pending}>
+              Registrar ingreso hoy
+            </Button>
+          )}
+        </div>
       )}
       {editable && (
         <ProposeIntakeDialog open={open} onOpenChange={setOpen} closedDates={config.closedDates} onConfirm={onProposeIntake} />
       )}
+      {canForce && (
+        <ForceIntakeDialog open={forceOpen} onOpenChange={setForceOpen} blockers={blockers} onConfirm={onForceIntake} />
+      )}
     </Section>
+  );
+}
+
+function ForceIntakeDialog({
+  open,
+  onOpenChange,
+  blockers,
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  blockers: readonly string[];
+  onConfirm: (reason: string) => Promise<boolean>;
+}) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const trimmed = reason.trim();
+  const valid = trimmed.length >= MIN_INTAKE_OVERRIDE_REASON;
+
+  const submit = async () => {
+    if (!valid || busy) return;
+    setBusy(true);
+    try {
+      if (await onConfirm(trimmed)) {
+        setReason("");
+        onOpenChange(false);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Registrar ingreso hoy (excepción)</DialogTitle>
+          <DialogDescription>
+            El vehículo pasará a «En Taller» y arrancarán los 7 días hábiles aunque falten materiales. El motivo queda en la
+            orden y en la bitácora.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          {blockers.length > 0 && (
+            <div className="rounded-md border border-warning/25 bg-warning-soft p-3 text-xs text-warning">
+              <p className="font-semibold">Pendiente antes del ingreso:</p>
+              <ul className="mt-1 list-disc pl-4">
+                {blockers.map((b) => (
+                  <li key={b}>{b}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div className="space-y-1">
+            <Label htmlFor="force-intake-reason">Motivo del ingreso sin materiales completos *</Label>
+            <Textarea
+              id="force-intake-reason"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Ej. El cliente dejó el auto por grúa y la pintura llega mañana."
+              rows={3}
+              disabled={busy}
+              aria-invalid={reason.length > 0 && !valid}
+            />
+            {reason.length > 0 && !valid && (
+              <p className="text-xs text-destructive">Escribe al menos {MIN_INTAKE_OVERRIDE_REASON} letras.</p>
+            )}
+          </div>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
+            Volver
+          </Button>
+          <Button type="button" onClick={() => void submit()} disabled={busy || !valid}>
+            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
+            Confirmar ingreso hoy
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

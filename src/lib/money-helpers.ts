@@ -27,7 +27,7 @@ export function calcSuppliesCostFromItems(items: ServiceRecord["serviceItems"], 
   return items
     .flatMap((i) => i.suppliesUsed ?? [])
     .reduce((s, su) => {
-      const unitCost = inventoryMap.get(su.supplyId) ?? su.unitPrice ?? 0;
+      const unitCost = (su.supplyId ? inventoryMap.get(su.supplyId) : undefined) ?? su.unitPrice ?? 0;
       return s + (Number(unitCost) || 0) * Number(su.quantity || 0);
     }, 0);
 }

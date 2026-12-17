@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useCallback, type SetStateAction } from 'react';
 import { isWithinInterval, isValid, startOfDay, endOfDay, compareAsc, compareDesc } from 'date-fns';
 import { parseDate } from '@/lib/forms';
 import { clampPage, isDateSortKey } from '@/lib/table-manager';
@@ -25,17 +25,20 @@ interface UseTableManagerOptions<T> {
   dateSortKeys?: readonly string[];
 }
 
-const getNestedValue = (obj: any, path: string) =>
-  path.split('.').reduce((acc, part) => (acc == null ? acc : acc[part]), obj);
+const getNestedValue = (obj: unknown, path: string): unknown =>
+  path.split('.').reduce<unknown>(
+    (acc, part) => (acc != null && typeof acc === 'object' ? (acc as Record<string, unknown>)[part] : undefined),
+    obj,
+  );
 
-const getSortDate = (item: any, sortKey: string) => {
+const getSortDate = (item: Record<string, unknown>, sortKey: string) => {
   if (item.status === 'Cancelado' && sortKey.includes('deliveryDateTime')) {
     return parseDate(item.cancellationTimestamp || item.deliveryDateTime);
   }
   return parseDate(getNestedValue(item, sortKey));
 };
 
-export function useTableManager<T extends Record<string, any>>({
+export function useTableManager<T extends Record<string, unknown>>({
   initialData,
   initialSortOption = 'date_desc',
   searchKeys,
@@ -47,7 +50,7 @@ export function useTableManager<T extends Record<string, any>>({
 }: UseTableManagerOptions<T>) {
   const [searchTerm, setSearchTerm] = useState('');
   const [sortOption, setSortOption] = useState<string>(initialSortOption);
-  const [otherFilters, setOtherFilters] = useState<Record<string, any>>({});
+  const [otherFilters, setOtherFilters] = useState<Record<string, unknown>>({});
   const [currentPage, setCurrentPage] = useState(1);
   const [dateRange, setDateRange] = useState<DateRange | undefined>(initialDateRange);
 
@@ -99,7 +102,11 @@ export function useTableManager<T extends Record<string, any>>({
           if (Array.isArray(value)) {
             if (value.length === 0) return true;
             if (Array.isArray(raw)) {
-               return raw.some(subItem => subItem && (value.includes(subItem.method) || value.includes(subItem)));
+               return raw.some((subItem) => {
+                 if (!subItem) return false;
+                 const method = typeof subItem === 'object' && 'method' in subItem ? (subItem as { method?: unknown }).method : undefined;
+                 return value.includes(method) || value.includes(subItem);
+               });
             }
             if (typeof raw === 'string') {
                 return value.some(v => raw.toLowerCase().includes(String(v).toLowerCase()));
@@ -157,18 +164,30 @@ export function useTableManager<T extends Record<string, any>>({
     return data;
   }, [initialData, searchTerm, sortOption, dateRange, otherFilters, searchKeys, dateFilterKey, minSearchLength, dateSortKeys]);
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchTerm, sortOption, dateRange, otherFilters]);
-
   const totalItems = fullFilteredData.length;
   const totalPages = Math.ceil(totalItems / itemsPerPage);
 
   const page = clampPage(currentPage, totalPages);
 
-  useEffect(() => {
-    setCurrentPage(p => clampPage(p, totalPages));
-  }, [totalPages]);
+  const onSearchTermChange = useCallback((value: SetStateAction<string>) => {
+    setSearchTerm(value);
+    setCurrentPage(1);
+  }, []);
+
+  const onSortOptionChange = useCallback((value: SetStateAction<string>) => {
+    setSortOption(value);
+    setCurrentPage(1);
+  }, []);
+
+  const onDateRangeChange = useCallback((value: SetStateAction<DateRange | undefined>) => {
+    setDateRange(value);
+    setCurrentPage(1);
+  }, []);
+
+  const onOtherFiltersChange = useCallback((value: SetStateAction<Record<string, unknown>>) => {
+    setOtherFilters(value);
+    setCurrentPage(1);
+  }, []);
 
   const paginatedData = useMemo(() => {
     const startIndex = (page - 1) * itemsPerPage;
@@ -180,13 +199,13 @@ export function useTableManager<T extends Record<string, any>>({
 
   return {
     searchTerm,
-    onSearchTermChange: setSearchTerm,
+    onSearchTermChange,
     sortOption,
-    onSortOptionChange: setSortOption,
+    onSortOptionChange,
     dateRange,
-    onDateRangeChange: setDateRange,
+    onDateRangeChange,
     otherFilters,
-    setOtherFilters,
+    setOtherFilters: onOtherFiltersChange,
     paginatedData,
     filteredData: paginatedData,
     fullFilteredData,

@@ -1,4 +1,6 @@
 // Lógica pura de scripts/cancelar-citas-vencidas.ts y scripts/sincronizar-ultimo-servicio.ts (Corte 18, CAT-07 y CAT-09).
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   camposDeCancelacion,
@@ -87,5 +89,18 @@ describe('último servicio de un vehículo', () => {
     const plan = planearUltimoServicio([{ id: 'v2', lastServiceDate: timestamp }], ult);
     expect(plan.cambios).toEqual([]);
     expect(plan.formatoNoTexto).toEqual(['v2']);
+  });
+});
+
+describe('guarda de carril en scripts/*.ts', () => {
+  it('todo script ejecutable de scripts/ protege contra correr en producción desde un carril', () => {
+    const dir = join(process.cwd(), 'scripts');
+    const files = readdirSync(dir).filter((f) => f.endsWith('.ts')).sort();
+    expect(files.length).toBeGreaterThan(10);
+    const sinGuarda = files.filter((f) => {
+      const src = readFileSync(join(dir, f), 'utf8');
+      return !/\b(iniciarFirestore|guardaDeCarril)\s*\(/.test(src) && !src.includes('RANORO_CARRIL_A_PRODUCCION');
+    });
+    expect(sinGuarda).toEqual([]);
   });
 });

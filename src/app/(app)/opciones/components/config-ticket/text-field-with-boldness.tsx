@@ -1,5 +1,6 @@
 
 import React from 'react';
+import type { Control, FieldValues } from 'react-hook-form';
 import { FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -9,7 +10,7 @@ import { Bold } from 'lucide-react';
 interface TextFieldWithBoldnessProps {
   name: string;
   label: string;
-  control: any;
+  control: Control<FieldValues>;
   isTextarea?: boolean;
 }
 

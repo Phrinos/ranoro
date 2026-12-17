@@ -10,12 +10,19 @@ import {
   QuoteRequestError,
   createQuoteRequest,
   prepareQuotePhotos,
+  quoteRequestDocId,
+  quoteRequestExists,
   releaseQuoteQuota,
   reserveQuoteQuota,
 } from "@/lib/server/quote-requests";
 import { quoteFieldErrors, quoteFieldsFromFormData, quoteFieldsSchema } from "@/lib/quote-requests/schema";
 import { clientIpFromForwardedFor } from "@/lib/client-ip";
-import { QUOTE_FORM_FIELDS, QUOTE_LIMITS, type SubmitQuoteResult } from "@/lib/quote-requests/shared";
+import {
+  QUOTE_FORM_FIELDS,
+  QUOTE_LIMITS,
+  normalizeQuoteRequestId,
+  type SubmitQuoteResult,
+} from "@/lib/quote-requests/shared";
 
 // Antes de leer las fotos o tocar Firestore: corta a quien martilla el formulario (también con envíos inválidos).
 const allowAttempt = createRateLimiter({ windowMs: 10 * 60_000, max: 8, maxKeys: 2_000 });
@@ -52,7 +59,16 @@ export async function submitQuoteRequest(form: FormData): Promise<SubmitQuoteRes
       throw e;
     }
 
+    const requestId = normalizeQuoteRequestId(form.get(QUOTE_FORM_FIELDS.requestId));
+
     const db = getAdminDb();
+    // Reintento tras corte de red (C19-COTIZA-REQID): si esta llave ya guardó su solicitud, responde ok sin cobrar otro
+    // cupo ni volver a subir fotos.
+    if (requestId && (await quoteRequestExists(db, requestId))) {
+      console.info("[cotiza] reintento idempotente", { id: quoteRequestDocId(requestId) });
+      return { ok: true };
+    }
+
     const now = new Date();
     const quota = await reserveQuoteQuota(db, ip, now);
     if (quota === "ip") {
@@ -62,16 +78,21 @@ export async function submitQuoteRequest(form: FormData): Promise<SubmitQuoteRes
       return { ok: false, error: "Hoy recibimos muchas solicitudes. Inténtalo mañana o escríbenos por correo." };
     }
 
-    let id: string;
+    let created;
     try {
-      id = await createQuoteRequest(db, getAdminBucket(), { fields: parsed.data, photos, now });
+      created = await createQuoteRequest(db, getAdminBucket(), { fields: parsed.data, photos, now, requestId });
     } catch (e) {
       await releaseQuoteQuota(db, ip, now).catch(() => undefined);
       throw e;
     }
+    if (created.alreadyCreated) {
+      await releaseQuoteQuota(db, ip, now).catch(() => undefined);
+      console.info("[cotiza] reintento concurrente idempotente", { id: created.id });
+      return { ok: true };
+    }
     // Cuántas entradas trae X-Forwarded-For (nunca las IP): con eso se confirma en producción de cuál sale la del cliente.
     const hops = forwardedFor ? forwardedFor.split(",").length : 0;
-    console.info("[cotiza] solicitud recibida", { id, fotos: photos.length, xffEntradas: hops });
+    console.info("[cotiza] solicitud recibida", { id: created.id, fotos: photos.length, xffEntradas: hops });
     return { ok: true };
   } catch (e) {
     // Mensajes de Firestore o Storage (rutas y códigos), nunca los campos del cliente.

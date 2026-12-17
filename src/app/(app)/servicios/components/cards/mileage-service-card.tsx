@@ -1,7 +1,7 @@
 // src/app/(app)/servicios/components/cards/mileage-service-card.tsx
 "use client";
 
-import React, { useState, useEffect, useId } from "react";
+import React, { useState, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -27,25 +27,18 @@ export function MileageServiceCard({
 }: MileageServiceCardProps) {
   const mileageId = useId();
   const [calOpen, setCalOpen] = useState(false);
-  const [date, setDate] = useState<Date | undefined>(undefined);
-  const [nextMileage, setNextMileage] = useState<number | "">("");
-
-  useEffect(() => {
-    setDate(nextServiceInfo?.date ? (parseDate(nextServiceInfo.date) ?? undefined) : undefined);
-    setNextMileage(typeof nextServiceInfo?.mileage === "number" ? nextServiceInfo.mileage : "");
-  }, [nextServiceInfo]);
+  const date = nextServiceInfo?.date ? (parseDate(nextServiceInfo.date) ?? undefined) : undefined;
+  const nextMileage: number | "" = typeof nextServiceInfo?.mileage === "number" ? nextServiceInfo.mileage : "";
 
   const baseMileage = typeof currentMileage === "number" && !isNaN(currentMileage) ? currentMileage : 0;
 
   const handleSetDateOffset = (months: number) => {
     const newDate = addMonths(new Date(), months);
-    setDate(newDate);
     onUpdate({ date: newDate.toISOString(), mileage: Number(nextMileage) || undefined });
   };
 
   const handleSetMileageOffset = (km: number) => {
     const nm = baseMileage + km;
-    setNextMileage(nm);
     onUpdate({ date: date?.toISOString(), mileage: nm });
   };
 
@@ -95,7 +88,6 @@ export function MileageServiceCard({
                 <NewCalendar
                   onChange={(d) => {
                     if (d && !Array.isArray(d)) {
-                      setDate(d);
                       setCalOpen(false);
                       onUpdate({ date: d.toISOString(), mileage: Number(nextMileage) || undefined });
                     }
@@ -137,12 +129,10 @@ export function MileageServiceCard({
               onChange={(e) => {
                 const v = e.target.value;
                 if (v === "") {
-                  setNextMileage("");
                   onUpdate({ date: date?.toISOString(), mileage: undefined });
                   return;
                 }
                 const nm = Number(v);
-                setNextMileage(nm);
                 onUpdate({ date: date?.toISOString(), mileage: isFinite(nm) ? nm : undefined });
               }}
             />

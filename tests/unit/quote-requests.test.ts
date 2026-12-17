@@ -303,4 +303,52 @@ describe('conversión en cotización', () => {
     expect(orderPhoneOf('14155550100')).toBe('14155550100');
     expect(orderPhoneOf(null)).toBeNull();
   });
+
+  it('C19-COTIZA-REQID: createQuoteRequest ante ALREADY_EXISTS borra solo sus archivos y devuelve alreadyCreated: true', async () => {
+    const { createQuoteRequest, prepareQuotePhotos, quoteRequestDocId } = await import('@/lib/server/quote-requests');
+    const requestId = '550e8400-e29b-41d4-a716-446655440002';
+    const expectedDocId = quoteRequestDocId(requestId);
+    const savedPaths: string[] = [];
+    const deletedPaths: string[] = [];
+    const fakeDb = {
+      collection: () => ({
+        doc: (id?: string) => ({
+          id: id ?? 'rand',
+          get: async () => ({ exists: false }),
+          create: async () => {
+            throw Object.assign(new Error('6 ALREADY_EXISTS'), { code: 6 });
+          },
+        }),
+      }),
+    };
+    const fakeBucket = {
+      file: (path: string) => ({
+        save: async () => {
+          savedPaths.push(path);
+        },
+        delete: async () => {
+          deletedPaths.push(path);
+        },
+      }),
+    };
+    const photos = await prepareQuotePhotos([new Blob([WEBP], { type: 'image/webp' })]);
+    const res = await createQuoteRequest(fakeDb as never, fakeBucket as never, {
+      fields: {
+        customerName: 'Ana López',
+        customerPhone: '526181234567',
+        customerEmail: null,
+        vehicle: { make: 'Nissan', model: 'Versa', year: 2018, color: null },
+        panels: ['front_bumper'],
+        otherPanel: null,
+        description: null,
+      },
+      photos,
+      now: new Date('2026-12-17T18:00:00Z'),
+      requestId,
+    });
+    expect(res).toEqual({ id: expectedDocId, alreadyCreated: true });
+    expect(savedPaths).toHaveLength(1);
+    expect(savedPaths[0]).toMatch(new RegExp(`^quote-requests/${expectedDocId}/[0-9a-f]{8}-1\\.webp$`));
+    expect(deletedPaths).toEqual(savedPaths);
+  });
 });

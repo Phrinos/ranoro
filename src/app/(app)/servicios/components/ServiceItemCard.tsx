@@ -5,8 +5,10 @@ import React, { useMemo } from "react";
 import { useFormContext, Controller, useWatch } from "react-hook-form";
 import type { ServiceFormValues } from "@/schemas/service-form";
 import type {
+  InventoryCategory,
   InventoryItem,
   ServiceTypeRecord,
+  Supplier,
 } from "@/types";
 import { Button } from "@/components/ui/button";
 import { FormField, FormItem } from "@/components/ui/form";
@@ -32,8 +34,8 @@ interface ServiceItemCardProps {
   inventoryItems: InventoryItem[];
   serviceTypes: ServiceTypeRecord[];
   onNewInventoryItemCreated: (formData: InventoryItemFormValues) => Promise<InventoryItem>;
-  categories: any[];
-  suppliers: any[];
+  categories: InventoryCategory[];
+  suppliers: Supplier[];
 }
 
 export function ServiceItemCard({
@@ -57,14 +59,14 @@ export function ServiceItemCard({
   const sellingPrice = useWatch({ control, name: `serviceItems.${serviceIndex}.sellingPrice` });
   const serviceTypeStr = useWatch({ control, name: `serviceItems.${serviceIndex}.name` });
   const itemNameStr = useWatch({ control, name: `serviceItems.${serviceIndex}.itemName` });
-  const suppliesUsed = useWatch({ control, name: `serviceItems.${serviceIndex}.suppliesUsed` }) as any[] | undefined;
+  const suppliesUsed = useWatch({ control, name: `serviceItems.${serviceIndex}.suppliesUsed` });
 
   const { totalCostOfSupplies, profit } = useMemo(() => {
     const price = parseMoney(sellingPrice);
     const supplies = Array.isArray(suppliesUsed) ? suppliesUsed : [];
     const suppliesCost = supplies.reduce((sum, s) => {
-      const unit = parseMoney((s as any)?.unitPrice);
-      const qty = parseMoney((s as any)?.quantity);
+      const unit = parseMoney(s?.unitPrice);
+      const qty = parseMoney(s?.quantity);
       return sum + unit * qty;
     }, 0);
     // Utilidad sin IVA (D25), igual que serviceMetrics: precio sin IVA − insumos.
@@ -222,7 +224,7 @@ export function ServiceItemCard({
           <dl className="space-y-1 border-t pt-3 text-sm">
             <div className="flex items-center justify-between gap-3 text-base font-semibold">
               <dt>Total del trabajo</dt>
-              <dd className="type-figure text-lg">{formatCurrency(sellingPrice as any)}</dd>
+              <dd className="type-figure text-lg">{formatCurrency(parseMoney(sellingPrice))}</dd>
             </div>
             {canViewCosts && (
               <div className="flex items-center justify-between gap-3">

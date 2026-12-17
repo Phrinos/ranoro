@@ -330,7 +330,7 @@ describe.skipIf(!emulatorTestsEnabled)('carrocería antes del ingreso: anticipo,
     expect(audits[0].description).toContain('Se fue con otro taller');
   });
 
-  it('cancelar una orden entregada revierte el saldo y retiene el anticipo si la pintura se pidió', async () => {
+  it('cancelar una orden entregada anula la venta completa: revierte el saldo y también el anticipo', async () => {
     const id = await seedOrder('cancela-entregada');
     await readyForIntake(id);
     await svc.proposeIntake(id, { appointmentDateTime: futureSlot(1) }, ACTOR);
@@ -338,14 +338,18 @@ describe.skipIf(!emulatorTestsEnabled)('carrocería antes del ingreso: anticipo,
     await svc.completeService({ serviceId: id, payments: [{ method: 'Efectivo', amount: 2000 }], actor: ACTOR });
 
     expect(await svc.cancelService(id, { reason: 'x', actor: ACTOR, allowDelivered: false }).catch(codeOf)).toBe('NOT_DELIVERABLE');
-    const result = await svc.cancelService(id, { reason: 'Garantía: se devolvió el saldo', actor: ACTOR, allowDelivered: true });
-    expect(result).toMatchObject({ wasDelivered: true, reversals: 1, deposit: { deposit: 2000, refund: false, retained: 2000 } });
+    const result = await svc.cancelService(id, { reason: 'Garantía: se devolvió el importe total', actor: ACTOR, allowDelivered: true });
+    expect(result).toMatchObject({ wasDelivered: true, reversals: 2, deposit: { deposit: 2000, refund: true, retained: 0 } });
     expect(await cashSummary(id)).toEqual([
       '__deposit:Entrada:2000:service',
+      '__deposit__rev:Salida:2000:service',
       '__pay_0:Entrada:2000:service',
       '__pay_0__rev:Salida:2000:service',
     ]);
-    expect((await getMain(id)).retainedDeposit).toBe(2000);
+    const main = await getMain(id);
+    expect(main.depositRefunded).toBe(true);
+    expect(main).not.toHaveProperty('retainedDeposit');
+    expect((await getPublic(id)).depositOutcome).toBe('refunded');
   });
 
   it('desde En Taller la orden no regresa, y la pintura solo se desmarca en Autorizado', async () => {

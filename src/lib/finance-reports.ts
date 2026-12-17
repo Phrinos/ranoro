@@ -72,18 +72,25 @@ const SOURCE_LABEL: Record<CashOrigin, { in: string; out: string }> = {
 // devolución es el contra-asiento `<orden>__deposit__rev`, con `reversalOf` apuntando al anticipo. Solo se rotulan:
 // siguen siendo cobros de la orden (origin 'service') y cuentan igual que antes en el corte y en los reportes.
 export const DEPOSIT_CASH_SUFFIX = '__deposit';
+export const DEPOSIT_EXCESS_SUFFIX = '__deposit_excess';
 
 const endsWithDeposit = (v: unknown): boolean => typeof v === 'string' && v.endsWith(DEPOSIT_CASH_SUFFIX);
+const endsWithDepositExcess = (v: unknown): boolean => typeof v === 'string' && v.endsWith(DEPOSIT_EXCESS_SUFFIX);
 
 /** Cobro del anticipo de una orden (no su comisión ni su devolución). */
 export const isDepositCashTx = (t: CashTxLike): boolean => endsWithDeposit(t.id) && !endsWithDeposit(t.reversalOf);
 
-/** Devolución del anticipo al cancelar sin la pintura pedida (D31). */
+/** Devolución del anticipo al cancelar sin la pintura pedida (D31) o al cancelar una orden entregada. */
 export const isDepositRefundCashTx = (t: CashTxLike): boolean => endsWithDeposit(t.reversalOf);
+
+/** Devolución de excedente cuando el anticipo superó el total final de la orden al entregarla. */
+export const isDepositExcessCashTx = (t: CashTxLike): boolean =>
+  endsWithDepositExcess(t.id) && !endsWithDepositExcess(t.reversalOf);
 
 export function cashSourceLabel(t: CashTxLike): string {
   const c = classifyCashTx(t);
   if (c.origin === 'service' && isDepositRefundCashTx(t)) return 'Devolución de anticipo';
+  if (c.origin === 'service' && !c.isReversal && isDepositExcessCashTx(t)) return 'Devolución de excedente';
   if (c.origin === 'service' && !c.isReversal && isDepositCashTx(t)) return 'Anticipo de orden';
   return c.isReversal ? 'Reversa' : SOURCE_LABEL[c.origin][c.direction];
 }
@@ -92,7 +99,7 @@ export interface DepositCashSummary {
   /** Anticipos cobrados (con IVA), aunque después se hayan devuelto. */
   collected: number;
   collectedCount: number;
-  /** Anticipos devueltos con contra-asiento. */
+  /** Anticipos o excedentes de anticipo devueltos. */
   refunded: number;
   refundedCount: number;
 }
@@ -103,7 +110,7 @@ export function summarizeDepositCash(txs: readonly Loose[]): DepositCashSummary 
   for (const t of txs) {
     const c = classifyCashTx(t);
     if (c.origin !== 'service') continue;
-    if (isDepositRefundCashTx(t)) { refunded += c.amount; refundedCount++; }
+    if (isDepositRefundCashTx(t) || (!c.isReversal && isDepositExcessCashTx(t))) { refunded += c.amount; refundedCount++; }
     else if (!c.isReversal && isDepositCashTx(t)) { collected += c.amount; collectedCount++; }
   }
   return { collected: round2(collected), collectedCount, refunded: round2(refunded), refundedCount };
@@ -142,6 +149,32 @@ export function cutDrift(saved: { income?: unknown; expenses?: unknown; transact
   const expenses = round2(live.expenses - toNumber(saved.expenses));
   const count = live.count - toNumber(saved.transactionCount);
   return { income, expenses, net: round2(income - expenses), count, changed: income !== 0 || expenses !== 0 || count !== 0 };
+}
+
+// ── Arqueo de efectivo del corte (H19) ───────────────────────────────────────
+export interface CashCutExpectation {
+  /** Fondo de caja inicial del día en efectivo (≥ 0). */
+  openingFloat: number;
+  /** Efectivo esperado en caja física: fondo inicial + entradas en efectivo − salidas en efectivo. */
+  expectedCash: number;
+  /** Efectivo contado físicamente al cerrar; null si no se capturó arqueo. */
+  countedCash: number | null;
+  /** Contado − esperado (> 0 sobrante, < 0 faltante, 0 cuadrado); null si no se capturó contado. */
+  cashDifference: number | null;
+}
+
+export function cashCutExpectation(input: {
+  openingFloat?: unknown;
+  cashNet: number;
+  countedCash?: unknown;
+}): CashCutExpectation {
+  const openingFloat = round2(Math.max(0, toNumber(input.openingFloat)));
+  const expectedCash = round2(openingFloat + toNumber(input.cashNet));
+  const hasCounted = input.countedCash !== null && input.countedCash !== undefined && input.countedCash !== '';
+  const countedNum = hasCounted ? Number(input.countedCash) : NaN;
+  const countedCash = Number.isFinite(countedNum) ? round2(Math.max(0, countedNum)) : null;
+  const cashDifference = countedCash === null ? null : round2(countedCash - expectedCash);
+  return { openingFloat, expectedCash, countedCash, cashDifference };
 }
 
 // ── Movimientos ──────────────────────────────────────────────────────────────

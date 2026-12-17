@@ -6,7 +6,7 @@ import { mxDayKey } from '@/lib/date-mx';
 export { sanitizeCsvCell } from '@/lib/csv';
 
 interface ExportToCsvOptions {
-  data: any[];
+  data: readonly unknown[];
   headers: { key: string; label: string }[];
   fileName: string;
 }

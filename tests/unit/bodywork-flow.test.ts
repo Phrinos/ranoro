@@ -84,11 +84,13 @@ describe('anticipo (D30): 50 % fijo con round2', () => {
 });
 
 describe('máquina de estados de carrocería', () => {
-  it('el anticipo es lo único que abre Autorizado y En Taller', () => {
+  it('el anticipo abre Autorizado, y pasar a En Taller por el selector exige además pintura y piezas recibidas', () => {
     expect(bodyworkTransitionError(order(), 'Autorizado')).toMatch(/Registra el anticipo/);
     expect(bodyworkTransitionError(order(), 'En Taller')).toMatch(/Registra el anticipo antes/);
     expect(bodyworkTransitionError(order({ status: 'Agendado', appointmentKind: 'valuation' }), 'En Taller')).toMatch(/anticipo/);
-    expect(bodyworkTransitionError(deposited(), 'En Taller')).toBeNull();
+    // Con anticipo pero sin pintura/piezas recibidas: exige «Registrar ingreso hoy» con motivo.
+    expect(bodyworkTransitionError(deposited(), 'En Taller')).toMatch(/Falta recibir la pintura.*Registrar ingreso hoy/);
+    expect(bodyworkTransitionError(ready(), 'En Taller')).toBeNull();
     expect(bodyworkTransitionError(ready({ status: 'Agendado', appointmentKind: 'intake' }), 'En Taller')).toBeNull();
   });
 
@@ -120,7 +122,8 @@ describe('máquina de estados de carrocería', () => {
 
   it('el selector ofrece solo los pasos permitidos', () => {
     expect(selectableStatuses(order(), EDITABLE_STATUSES)).toEqual(['Cotizacion', 'Agendado']);
-    expect(selectableStatuses(deposited(), EDITABLE_STATUSES)).toEqual(['Autorizado', 'En Taller']);
+    expect(selectableStatuses(deposited(), EDITABLE_STATUSES)).toEqual(['Autorizado']);
+    expect(selectableStatuses(ready(), EDITABLE_STATUSES)).toEqual(['Autorizado', 'En Taller']);
     expect(selectableStatuses(ready({ status: 'Agendado', appointmentKind: 'intake' }), EDITABLE_STATUSES)).toEqual(['Agendado', 'En Taller']);
     expect(selectableStatuses(ready({ status: 'En Taller' }), EDITABLE_STATUSES)).toEqual(['En Taller']);
   });
@@ -185,9 +188,16 @@ describe('cancelación con anticipo (D31)', () => {
     expect(depositCancellation(deposited())).toEqual({ deposit: 2250.5, refund: true, retained: 0 });
   });
 
-  it('con la pintura pedida no se devuelve: queda retenido', () => {
+  it('con la pintura pedida (antes de entregar) no se devuelve: queda retenido', () => {
     const ordered = deposited({ paint: { orderedAt: '2026-12-01T18:00:00.000Z' } });
     expect(depositCancellation(ordered)).toEqual({ deposit: 2250.5, refund: false, retained: 2250.5 });
+  });
+
+  it('al cancelar una orden ya Entregada (aun con pintura pedida) se anula toda la venta y se devuelve el anticipo', () => {
+    const delivered = ready({ status: 'Entregado' });
+    expect(depositCancellation(delivered)).toEqual({ deposit: 2250.5, refund: true, retained: 0 });
+    const cancelledFromDelivered = ready({ status: 'Cancelado', previousStatus: 'Entregado' });
+    expect(depositCancellation(cancelledFromDelivered)).toEqual({ deposit: 2250.5, refund: true, retained: 0 });
   });
 
   it('sin anticipo no hay nada que devolver ni retener', () => {

@@ -11,6 +11,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import { guardaDeCarril } from './lib/script-base.ts';
 
 const TOLERANCIA = 0.01;
 const FINALES = new Set(['Entregado', 'Cancelado']);
@@ -35,8 +36,10 @@ function iniciar(): { db: Firestore; destino: string } {
     initializeApp({ projectId });
     return { db: getFirestore(), destino: `emulador ${process.env.FIRESTORE_EMULATOR_HOST} (${projectId})` };
   }
+  guardaDeCarril('medir-ordenes-cobro');
   const projectId = proyectoDeFirebaserc();
   if (!process.env.FIREBASE_SERVICE_ACCOUNT_KEY && existsSync('.env.local')) process.loadEnvFile('.env.local');
+  if (process.env.FIRESTORE_EMULATOR_HOST) abortar('.env.local define FIRESTORE_EMULATOR_HOST: destino ambiguo, no sigo');
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
   if (!raw) abortar('falta FIREBASE_SERVICE_ACCOUNT_KEY (en el entorno o en .env.local)');
   const sa = JSON.parse(raw) as { project_id?: string };

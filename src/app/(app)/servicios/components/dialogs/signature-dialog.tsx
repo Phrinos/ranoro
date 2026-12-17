@@ -30,7 +30,7 @@ export function SignatureDialog({
   title = "Panel de Firma",
   description = "Firme en el recuadro a continuación.",
 }: SignatureDialogProps) {
-  const sigCanvas = useRef<any>(null);
+  const sigCanvas = useRef<InstanceType<typeof SignatureCanvas> | null>(null);
   const { toast } = useToast();
 
   const handleClear = () => sigCanvas.current?.clear();

@@ -63,9 +63,9 @@ export function RegisterPurchaseDialog({ open, onOpenChange, suppliers, items, c
   const { toast } = useToast();
   const permissions = usePermissions();
   const { currentUser } = useAuthContext();
-  const [purchaseId, setPurchaseId] = useState("");
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [newItemDraft, setNewItemDraft] = useState<Partial<PosInventoryItem> | null>(null);
+  const purchaseIdRef = useRef<string | null>(null);
   const lockRef = useRef(false);
   const canCreateItems = permissions.has("inventory:create");
 
@@ -82,9 +82,12 @@ export function RegisterPurchaseDialog({ open, onOpenChange, suppliers, items, c
   const declaredTotal = useWatch({ control: form.control, name: "invoiceTotal" });
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      purchaseIdRef.current = null;
+      return;
+    }
     form.reset(emptyPurchase());
-    setPurchaseId(purchaseService.newPurchaseId());
+    purchaseIdRef.current = purchaseService.newPurchaseId();
   }, [open, form]);
 
   const itemsById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
@@ -142,7 +145,8 @@ export function RegisterPurchaseDialog({ open, onOpenChange, suppliers, items, c
   };
 
   const onSubmit = async (values: RegisterPurchaseFormValues) => {
-    if (lockRef.current || !purchaseId) return;
+    if (lockRef.current) return;
+    const purchaseId = (purchaseIdRef.current ??= purchaseService.newPurchaseId());
     const dayKey = dayKeyFromPickerDate(values.purchaseDate);
     if (dayKey > mxDayKey()) {
       form.setError("purchaseDate", { message: "La fecha de compra no puede ser futura." });
@@ -214,7 +218,7 @@ export function RegisterPurchaseDialog({ open, onOpenChange, suppliers, items, c
           </DialogHeader>
 
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col md:h-[min(74vh,640px)] md:flex-row">
+            <form onSubmit={(e) => void form.handleSubmit(onSubmit)(e)} className="flex flex-col md:h-[min(74vh,640px)] md:flex-row">
               {/* ── Artículos ── */}
               <div className="flex min-w-0 flex-1 flex-col border-b md:border-b-0 md:border-r">
                 <div className="flex items-center justify-between gap-3 px-4 py-3">
@@ -536,7 +540,7 @@ export function RegisterPurchaseDialog({ open, onOpenChange, suppliers, items, c
                 </div>
 
                 <div className="space-y-2 border-t p-4">
-                  <Button type="submit" disabled={isSubmitting || fields.length === 0 || !purchaseId} className="w-full gap-2">
+                  <Button type="submit" disabled={isSubmitting || fields.length === 0} className="w-full gap-2">
                     <Receipt className="h-4 w-4" />
                     {isSubmitting ? "Registrando…" : "Registrar compra"}
                   </Button>

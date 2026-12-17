@@ -226,7 +226,7 @@ export function HistoryList({
     return tm.fullFilteredData.filter((s) => passesQuickFilters(s, activeQuickFilters));
   }, [tm.fullFilteredData, activeQuickFilters]);
 
-  const statusFilter: string = tm.otherFilters["status"] ?? "all";
+  const statusFilter: string = typeof tm.otherFilters["status"] === "string" ? tm.otherFilters["status"] : "all";
 
   // Lo que la búsqueda en toda la historia encontró y la lista del rango no muestra ya.
   const searchExtras = useMemo(() => {
@@ -235,7 +235,7 @@ export function HistoryList({
     if (!currentSearch) return { extra, open };
     const shown = new Set(tm.fullFilteredData.map((s) => s.id));
     for (const s of currentSearch.services) {
-      if (!HISTORY_STATUSES.has(s.status)) {
+      if (!s.status || !HISTORY_STATUSES.has(s.status)) {
         open += 1;
         continue;
       }

@@ -170,26 +170,29 @@ export interface DayKeyRange {
   toKey: string;
 }
 
+const EMPTY_DOCS: never[] = [];
+const IDLE_META: LiveMeta = { loaded: true, fromCache: false, error: null };
+
 function useRangeDocs<T>(collectionName: string, field: string, range: DayKeyRange | null, enabled: boolean) {
-  const [docs, setDocs] = useState<T[]>([]);
-  const [meta, setMeta] = useState<LiveMeta>(LIVE_META_LOADING);
   const fromKey = range?.fromKey ?? "";
   const toKey = range?.toKey ?? "";
+  const activeKey = enabled && fromKey && toKey ? `${collectionName}|${field}|${fromKey}|${toKey}` : "";
+  const [snapshot, setSnapshot] = useState<{ key: string; docs: T[]; meta: LiveMeta }>({
+    key: "",
+    docs: EMPTY_DOCS,
+    meta: LIVE_META_LOADING,
+  });
 
   useEffect(() => {
-    if (!enabled || !fromKey || !toKey) {
-      setDocs([]);
-      setMeta({ loaded: true, fromCache: false, error: null });
-      return;
-    }
-    setMeta(LIVE_META_LOADING);
+    if (!activeKey) return;
     return subscribeDateRange(collectionName, field, mxDayKeysRange(fromKey, toKey), (list, m) => {
-      setDocs(list as unknown as T[]);
-      setMeta(m);
+      setSnapshot({ key: activeKey, docs: list as unknown as T[], meta: m });
     });
-  }, [collectionName, field, fromKey, toKey, enabled]);
+  }, [collectionName, field, fromKey, toKey, activeKey]);
 
-  return { docs, meta };
+  if (!activeKey) return { docs: EMPTY_DOCS as T[], meta: IDLE_META };
+  if (snapshot.key !== activeKey) return { docs: EMPTY_DOCS as T[], meta: LIVE_META_LOADING };
+  return { docs: snapshot.docs, meta: snapshot.meta };
 }
 
 export function useSalesInRange(range: DayKeyRange | null, enabled = true) {
@@ -212,55 +215,59 @@ export function usePurchasesInRange(range: DayKeyRange | null, enabled = true) {
 
 // ── Saldos abiertos ───────────────────────────────────────────────────────────
 export function useOpenPayables(enabled = true) {
-  const [payables, setPayables] = useState<PosPayableAccount[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [prevEnabled, setPrevEnabled] = useState(enabled);
+  const [state, setState] = useState<{ payables: PosPayableAccount[]; loaded: boolean; error: string | null }>({
+    payables: [],
+    loaded: !enabled,
+    error: null,
+  });
+  if (prevEnabled !== enabled) {
+    setPrevEnabled(enabled);
+    setState({ payables: [], loaded: !enabled, error: null });
+  }
   useEffect(() => {
-    if (!enabled) {
-      setPayables([]);
-      setLoaded(true);
-      setError(null);
-      return;
-    }
-    setLoaded(false);
+    if (!enabled) return;
     return purchaseService.onOpenPayables(
       (list) => {
-        setPayables(list as PosPayableAccount[]);
-        setLoaded(true);
-        setError(null);
+        setState({ payables: list as PosPayableAccount[], loaded: true, error: null });
       },
       () => {
-        setLoaded(true);
-        setError('No se pudieron leer las cuentas por pagar. Revisa tu conexión y recarga la página.');
+        setState((prev) => ({
+          ...prev,
+          loaded: true,
+          error: 'No se pudieron leer las cuentas por pagar. Revisa tu conexión y recarga la página.',
+        }));
       },
     );
   }, [enabled]);
-  return { payables, loaded, error };
+  return state;
 }
 
 export function useOpenCreditSales(enabled = true) {
-  const [sales, setSales] = useState<SaleReceipt[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [prevEnabled, setPrevEnabled] = useState(enabled);
+  const [state, setState] = useState<{ sales: SaleReceipt[]; loaded: boolean; error: string | null }>({
+    sales: [],
+    loaded: !enabled,
+    error: null,
+  });
+  if (prevEnabled !== enabled) {
+    setPrevEnabled(enabled);
+    setState({ sales: [], loaded: !enabled, error: null });
+  }
   useEffect(() => {
-    if (!enabled) {
-      setSales([]);
-      setLoaded(true);
-      setError(null);
-      return;
-    }
-    setLoaded(false);
+    if (!enabled) return;
     return saleService.onOpenCreditSales(
       (list) => {
-        setSales(list);
-        setLoaded(true);
-        setError(null);
+        setState({ sales: list, loaded: true, error: null });
       },
       () => {
-        setLoaded(true);
-        setError('No se pudieron leer las ventas a crédito. Revisa tu conexión y recarga la página.');
+        setState((prev) => ({
+          ...prev,
+          loaded: true,
+          error: 'No se pudieron leer las ventas a crédito. Revisa tu conexión y recarga la página.',
+        }));
       },
     );
   }, [enabled]);
-  return { sales, loaded, error };
+  return state;
 }

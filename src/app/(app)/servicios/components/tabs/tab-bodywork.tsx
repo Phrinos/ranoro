@@ -40,13 +40,15 @@ const formatInstant = (iso: unknown): string => {
 export interface TabBodyworkProps {
   meta: BodyworkOrderMeta;
   isReadOnly?: boolean;
+  /** El Técnico agrega fotos pero no borra las existentes. */
+  canDeletePhotos?: boolean;
   /** Asesor o administrador: registra el ingreso y mueve la fecha con motivo. El Técnico solo la ve. */
   canManagePromise: boolean;
   onFixPromise?: () => Promise<void>;
   onReschedulePromise?: (input: { extraBusinessDays: number; reason: string }) => Promise<void>;
 }
 
-export function TabBodywork({ meta, isReadOnly, canManagePromise, onFixPromise, onReschedulePromise }: TabBodyworkProps) {
+export function TabBodywork({ meta, isReadOnly, canDeletePhotos = true, canManagePromise, onFixPromise, onReschedulePromise }: TabBodyworkProps) {
   return (
     // En móvil: etapa, fecha compromiso y fotos. Desde xl la fecha va a la derecha y ocupa las dos filas.
     <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12 xl:grid-rows-[auto_1fr]">
@@ -58,7 +60,7 @@ export function TabBodywork({ meta, isReadOnly, canManagePromise, onFixPromise, 
         onReschedulePromise={onReschedulePromise}
         className="xl:col-span-5 xl:row-span-2"
       />
-      <PanelPhotos isReadOnly={isReadOnly} className="xl:col-span-7" />
+      <PanelPhotos isReadOnly={isReadOnly} canDeletePhotos={canDeletePhotos} className="xl:col-span-7" />
     </div>
   );
 }
@@ -410,7 +412,7 @@ const OTHER_PANEL = "other";
 
 type PanelSection = { key: string; panel: string; itemId: string | null; label: string };
 
-function PanelPhotos({ isReadOnly, className }: { isReadOnly?: boolean; className?: string }) {
+function PanelPhotos({ isReadOnly, canDeletePhotos = true, className }: { isReadOnly?: boolean; canDeletePhotos?: boolean; className?: string }) {
   const { watch, getValues, setValue } = useFormContext<ServiceFormValues>();
   const serviceId = watch("id") ?? "";
   const items = watch("serviceItems");
@@ -517,7 +519,7 @@ function PanelPhotos({ isReadOnly, className }: { isReadOnly?: boolean; classNam
                                   {sideLabel} · <span className="tabular-nums">{photos.length}</span>
                                 </span>
                               )}
-                              {!isReadOnly && (
+                              {!isReadOnly && canDeletePhotos && (
                                 <button
                                   type="button"
                                   onClick={() => removePhoto(section, side, url)}

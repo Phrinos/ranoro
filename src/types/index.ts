@@ -33,6 +33,17 @@ export const PAYMENT_METHODS = [
   "Crédito",
 ] as const;
 
+/** Métodos permitidos al cobrar órdenes de servicio (sin «Crédito»: no genera cuenta por cobrar). */
+export const SERVICE_PAYMENT_METHODS = [
+  "Efectivo",
+  "Tarjeta",
+  "Tarjeta 3 MSI",
+  "Tarjeta 6 MSI",
+  "Transferencia",
+  "Transferencia/Contadora",
+] as const;
+export type ServicePaymentMethod = (typeof SERVICE_PAYMENT_METHODS)[number];
+
 // Revisión de seguridad de la mecánica (D13: detrás de features.mecanica). Se guarda como un objeto con un valor por
 // punto (`luces_*`, `fugas_*`…) más las notas y la firma, no como arreglo (SHARED-16).
 export type SafetyCheckStatus = "ok" | "atencion" | "inmediata" | "na";
@@ -55,6 +66,25 @@ export function safetyPoint(inspection: SafetyInspection | null | undefined, key
   return value && typeof value === "object" ? value : undefined;
 }
 
+export interface SupplyUsage {
+  supplyId?: string;
+  supplyName?: string;
+  quantity?: number;
+  unitPrice?: number;
+  unitCost?: number;
+  sellingPrice?: number;
+  isService?: boolean;
+  [k: string]: unknown;
+}
+
+export interface PhotoReportEntry {
+  description?: string;
+  photos?: string[];
+  category?: "before" | "after" | string;
+  panel?: BodyPanelId | null;
+  [k: string]: unknown;
+}
+
 // ✅ Items/Payments: tu ticket usa sellingPrice y folio
 export type ServiceItem = {
   id?: string;
@@ -63,7 +93,7 @@ export type ServiceItem = {
   quantity?: number;
   sellingPrice?: number;
   price?: number;
-  suppliesUsed?: any[];
+  suppliesUsed?: SupplyUsage[];
   /** Descripción del trabajo; en carrocería, la pieza (editable). */
   itemName?: string;
   /** Carrocería: pieza reparada (BODY_PANELS). */
@@ -76,7 +106,7 @@ export type ServiceItem = {
   promoApplied?: boolean;
   /** Carrocería, partida de reemplazo: la pieza nueva está pendiente, pedida o recibida (D32). */
   supplyStatus?: SupplyStatus;
-  [k: string]: any;
+  [k: string]: unknown;
 };
 
 export type Payment = {
@@ -90,12 +120,61 @@ export type Payment = {
   kind?: 'deposit';
   /** Llave de la petición que registró el anticipo: un reintento o un doble clic no lo cobran dos veces. */
   requestId?: string;
-  [k: string]: any;
+  [k: string]: unknown;
 };
+
+export type FirestoreDateLike =
+  | string
+  | Date
+  | { seconds: number; nanoseconds?: number; toDate?: () => Date }
+  | null;
 
 // ✅ ServiceRecord
 export type ServiceRecord = {
   id: string;
+  folio?: string | null;
+  status?: string;
+  publicId?: string | null;
+  isPublic?: boolean;
+  customerName?: string;
+  customerPhone?: string;
+  phone?: string;
+  vehicleIdentifier?: string;
+  serviceDate?: FirestoreDateLike;
+  receptionDateTime?: FirestoreDateLike;
+  deliveryDateTime?: FirestoreDateLike;
+  appointmentDateTime?: FirestoreDateLike;
+  quoteDate?: FirestoreDateLike;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  serviceAdvisorId?: string;
+  serviceAdvisorName?: string;
+  serviceAdvisorSignatureDataUrl?: string | null;
+  technicianId?: string;
+  technicianName?: string;
+  technicianSignatureDataUrl?: string | null;
+  description?: string;
+  serviceTypeLabel?: string;
+  notes?: string;
+  recommendations?: string;
+  vehicleConditions?: string;
+  customerItems?: string;
+  fuelLevel?: number | null;
+  mileage?: number | null;
+  nextServiceInfo?: NextServiceInfo | null;
+  photoReports?: PhotoReportEntry[];
+  customerSignatureReception?: string | null;
+  customerSignatureDelivery?: string | null;
+  cancellationReason?: string | null;
+  cancellationTimestamp?: string | null;
+  cancelledByUid?: string | null;
+  cancelledByName?: string | null;
+  previousStatus?: string | null;
+  deliveredByUid?: string;
+  deliveredByName?: string;
+  invoiceId?: string | null;
+  invoiceStatus?: string | null;
+  invoiceUrl?: string | null;
   appointmentStatus?: string;
   /** Subestado de la operación mecánica (o un valor legado); las órdenes de carrocería usan bodyworkStage. */
   subStatus?: ServiceSubStatus;
@@ -104,7 +183,7 @@ export type ServiceRecord = {
   cardCommission?: number;
   serviceItems: ServiceItem[];
   vehicleId?: string;
-  vehicle?: any;
+  vehicle?: Partial<Vehicle> | null;
   safetyInspection?: SafetyInspection;
   totalAmount?: number;
   totalCost?: number;
@@ -127,13 +206,20 @@ export type ServiceRecord = {
   depositAmount?: number;
   /** Instante del cobro del anticipo (ISO); entra al corte de ese día. */
   depositPaidAt?: string;
+  depositRefunded?: boolean;
+  depositOutcome?: "retained" | "refunded";
   /** Cuándo fue la cita de valoración que terminó con el anticipo (ISO). */
   valuationDateTime?: string;
   /** Pintura: color revisado en la valoración y cuándo se pidió y se recibió (D31, D32). */
   paint?: PaintSupply;
   /** D31: anticipo que no se devolvió al cancelar (ya se había pedido la pintura); ingreso del día de la cancelación. */
   retainedDeposit?: number;
-  [k: string]: any;
+  /** Excedente de anticipo devuelto al entregar cuando el total final fue menor que el anticipo cobrado. */
+  depositExcessRefunded?: number;
+  depositExcessRefundMethod?: string;
+  /** Excepción auditable cuando la orden pasó a En Taller sin pintura o piezas de reemplazo listas. */
+  intakeOverride?: { reason: string; at: string; byUid: string; byName: string } | null;
+  [k: string]: unknown;
 };
 
 // ✅ Appointment – standalone appointment record (nueva agenda unificada)
@@ -161,7 +247,10 @@ export interface Appointment {
   appointmentKind?: AppointmentKind;
   createdAt?: string;
   updatedAt?: string;
-  [k: string]: any;
+  vehicleMake?: string;
+  vehicleModel?: string;
+  vehicleYear?: string | number;
+  [k: string]: unknown;
 }
 
 // ✅ SaleReceipt
@@ -195,6 +284,10 @@ export type SaleReceipt = {
   costBasis?: "frozen";
   cashReceived?: number;
   changeGiven?: number;
+  cancellationReason?: string | null;
+  cancellationTimestamp?: string | null;
+  cancelledByUid?: string | null;
+  cancelledByName?: string | null;
 };
 
 // ✅ AuditLog
@@ -225,7 +318,7 @@ export type AuditLog = {
   entityId?: string;
   userId?: string;
   userName?: string;
-  [k: string]: any;
+  [k: string]: unknown;
 };
 
 export type InventoryCategory = {
@@ -366,8 +459,8 @@ export interface PricingGroup {
   defaultOilId?: string;       // ID del aceite global usado por default
   parts: VehiclePart[];        // Insumos específicos de este vehículo
   services: ServiceTemplate[]; // Trabajos/recetas
-  createdAt?: any;
-  updatedAt?: any;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 /** Aceite — precio GLOBAL por litro (aplica a todos los vehículos) */

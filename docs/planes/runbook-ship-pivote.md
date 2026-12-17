@@ -330,39 +330,32 @@ Volver solo el front NO basta: el front viejo no cumple las reglas nuevas. Su gu
 5. **Lo demás:** cada script tiene su `--revertir`, salvo la parte 3 de `sanear-facturacion` (secretos, sin respaldo por
    diseño). El export de §1.2 es la red de último recurso.
 
-## 6. Decisiones abiertas del dueño (no bloquean el ship)
+## 6. Decisiones del dueño (no bloquean el ship)
 **Dinero**
-- **Total menor que el anticipo** (acta 021): hoy la orden no se entrega. Se recomienda devolver el excedente con un
-  movimiento de caja propio.
-- **Cancelar una orden ya entregada con la pintura pedida** retiene el anticipo (D31 literal). Se recomienda anular la
-  venta completa.
-- **`En Taller` con solo el anticipo** arranca los 7 días sin pintura ni piezas. Se recomienda exigir los materiales
-  listos, salvo «Registrar ingreso hoy» con motivo.
+- **Total menor que el anticipo (resuelto, Corte B):** `completeService` registra la devolución del excedente en caja (`__deposit_excess`) con método y folio opcional desde el diálogo de cobro.
+- **Cancelar una orden ya entregada con la pintura pedida (resuelto, Corte B):** `cancelService(..., { allowDelivered: true })` anula la venta completa, incluyendo la devolución del anticipo.
+- **`En Taller` con solo el anticipo (resuelto, Corte B):** exige pintura pedida y piezas de reemplazo recibidas, salvo «Registrar ingreso hoy» con motivo explícito (`forceBodyworkIntake`).
 - **Comisión de terminal al cancelar** (acta 006): `cancelService` la revierte. Si el banco no la devuelve, se excluye
   `origin: 'card_fee'` de la reversa (una línea y su prueba).
-- **Órdenes cobradas con «Crédito»** no crean cuenta por cobrar (actas 010 y 018). Se recomienda quitar «Crédito» de los
-  métodos de pago de órdenes.
-- **H29:** las comisiones del personal se calculan sobre el total con IVA. La propuesta es sobre el ingreso sin IVA o
-  sobre la utilidad.
-- **H16:** el Resumen muestra lo devengado y no lo cobrado; solo se cambió el rótulo.
-- **H19:** el corte no tiene fondo de caja ni efectivo esperado.
-- **H36:** el precio de la promo se queda al cambiar el tratamiento a reemplazo.
+- **Órdenes cobradas con «Crédito» (resuelto, Corte B):** retirado de `SERVICE_PAYMENT_METHODS`, esquema y UI de órdenes (en POS se mantiene el crédito de mostrador).
+- **H29 (resuelto, Corte B):** las comisiones del personal se calculan sobre el ingreso **sin IVA** (`splitIva`).
+- **H16 (decidido, sin cambio de código):** el Resumen se mantiene en base devengada con su rótulo ya aclarado.
+- **H19 (resuelto, Corte B):** el corte diario registra fondo inicial (`openingFloat`), efectivo esperado y diferencia.
+- **H36 (resuelto, Corte B):** al cambiar el tratamiento de una pieza a uno no elegible (p. ej. reemplazo), se limpia `promoApplied` y el precio de la promoción.
 
 **Portal, copy y marca**
-- **H10:** el portal de una orden cancelada no dice si el anticipo se devolvió o se retuvo (`depositOutcome` en la lista
-  blanca).
-- **Saldo de una orden entregada:** hoy dice «Saldo al entregar»; «Pagado al entregar» sería falso si el saldo se paga
-  a crédito.
+- **H10 (resuelto, Corte B):** el portal de una orden cancelada indica si el anticipo se devolvió o se retuvo (`depositOutcome` en lista blanca de `publicServices` y `firestore.rules`).
+- **Saldo de una orden entregada (resuelto por retirada de Crédito en órdenes):** «Saldo al entregar» es exacto al no admitirse crédito en órdenes de servicio.
 - **H35 (resuelto, acta 022):** sitio, admin, login, `/facturar`, OG e íconos ya usan el emblema oficial `RanoroLogo` (`825×211`, `#D12027`).
 - **R6:** confirmar que el correo de contacto de `/facturar` (`BUSINESS`) es el correcto.
 - **Robots:** los bots de entrenamiento de IA siguen permitidos (status quo).
 
 **Flujo y permisos**
-- **H04:** el autoguardado crea la cotización en silencio en `/servicios/nuevo` y consume un folio.
+- **H04 (resuelto, Corte B):** sin autoguardado en `/servicios/nuevo` hasta el primer guardado explícito (no consume folio en silencio).
 - **H05:** el `stageLog` omite las etapas intermedias.
 - **H39:** el asesor no se entera del rechazo de la fecha de ingreso.
 - **H45:** la bitácora del cambio de rol no dice el rol anterior ni el nuevo.
-- **Fotos:** el Técnico puede borrar reportes de fotos (`photoReports` está en `TECHNICIAN_FIELDS`).
+- **Fotos (resuelto, Corte B):** el Técnico agrega fotos nuevas pero no puede borrar reportes existentes (`canDeletePhotos=false` en UI y validación en `saveServiceAsTechnicianAction`).
 - **Vehículos para el Técnico:** decidir si conserva `vehicles:view` (ver §1.5.3) y validar la ampliación del mapa D15
   (acta 007).
 - **Cliente congelado:** si la orden congela el nombre y el teléfono del cliente del día del servicio. Hoy guardar una
@@ -378,33 +371,15 @@ Volver solo el front NO basta: el front viejo no cumple las reglas nuevas. Su gu
 - Fusionar los 39 grupos de vehículos duplicados y las marcas RAM/Ram.
 - `createdAt` está corrupto en las 796 órdenes y `updatedAt` en 131: ningún `orderBy('createdAt')` de órdenes sirve.
 
-## 7. Pendientes técnicos tras el plan (backlog; ids propuestos, sin reservar)
-- **Ya propuestos por los cortes 18 y 19.** Los `C18-*` vienen del acta 018. Los `C19-*` vienen del reporte del Corte
-  19 en la bitácora del plan; los temas, del acta 019 («Pendientes técnicos para el Corte 20»).
-  - `C18-STOCK-DUP`: el alta de insumo desde la compra suma dos veces el stock inicial.
-  - `C18-VENCE-MIN`: falta el mensaje de fecha mínima de vencimiento en la compra de la orden.
-  - `C18-HOOKS-4`: 4 reglas de `react-hooks` con 47 avisos.
-  - `C18-ANY-55`: 55 `as any`.
-  - `C19-SIDEBAR-FOCO`: H12 y H44 en `app-sidebar.tsx`.
-  - `C19-SALE-CANCEL-TIPO`: a `SaleReceipt` le faltan `cancellationReason` y `cancellationTimestamp`.
-  - `C19-COTIZA-REQID`: idempotencia de `submitQuoteRequest`.
-  - `C19-ETAPA-TRAS-COBRO`: la etapa del formulario no se refresca tras «Entregar y cobrar».
-  - `C19-VEHICULOS-PALETA`: unas 37 clases de paleta cruda en `vehicles-table.tsx`.
-- **Dinero:** el movimiento de caja del saldo (`__pay_<i>`) no guarda el folio.
-- **Reglas y seguridad:**
-  - SHARED-10: regla `userId == auth.uid`;
-  - tras el borrado de originales (§4.1), quitar `monthlySalary` y `commissionRate` de los campos inmutables de `users`
-    en `firestore.rules`, y `monthlySalary?` y `commissionRate?` de los tipos;
-  - `apis.google.com` falta en `connect-src` de la CSP (H43, ping muestreado);
-  - un usuario archivado conserva hasta 1 h su token ya emitido (las reglas no miran `auth_time`).
-- **Órdenes y portal:**
-  - H23: el editor no recibe en vivo lo que guarda el Técnico;
-  - H22: queda un `auditLog` aunque se descarte lo que mandó el Técnico;
-  - `/s/no-existe` responde 200 por el streaming;
-  - la pestaña vieja del portal no se refresca cuando falla una acción.
-- **Facturación:** falta un caso de prueba de un enlace sin copia pública que falle si se quita `if (!copy.exists)` en
-  `findOrderByLink` (acta 014).
-- **Scripts y arnés:**
-  - guarda de carril en `medir-finanzas`, `medir-ordenes-cobro`, `medir-integridad-ordenes`, `rellenar-fecha-entrega` y
-    `seed-workshop-config`;
-  - `partTypes` en el seed del emulador (CAT-17 y CAT-31).
+## 7. Pendientes técnicos tras el plan
+**Resueltos en Cortes A–D (post-acta 022, sin shipear aún):**
+- `C18-STOCK-DUP`, `C18-VENCE-MIN`, `C18-HOOKS-4` (4 reglas de `react-hooks` v7 en `error`), `C18-ANY-55` (`@typescript-eslint/no-explicit-any: error`, 0 `as any` en `src/`), `C19-SIDEBAR-FOCO` (`H12`/`H44`), `C19-SALE-CANCEL-TIPO`, `C19-COTIZA-REQID`, `C19-ETAPA-TRAS-COBRO`, `C19-VEHICULOS-PALETA`.
+- **Dinero:** folio guardado en `__pay_<i>`.
+- **Reglas y seguridad:** `SHARED-10` (`userId`/`createdByUid == auth.uid` en `firestore.rules` + pruebas de emulador) y `https://apis.google.com` en `connect-src` de la CSP (`H43`).
+- **Órdenes y portal:** `H23`, `H22`, HTTP 404 real en `/s/no-existe` y cierre de diálogo/refresco tras rechazo del servidor en `/s/[id]`.
+- **Facturación:** prueba de `findOrderByLink` sin copia pública endurecida y validada por mutación.
+- **Scripts y arnés:** `guardaDeCarril` en los 5 scripts que faltaban (todos cubiertos por `mantenimiento-scripts.test.ts`) y `partTypesCatalog`, `oilsCatalog` y `pricingGroups` en `scripts/dev/seed-emulador.ts`.
+
+**Aún abiertos:**
+- **Reglas y tipos (tras §4.1, 48 h post-ship):** quitar `monthlySalary` y `commissionRate` de los campos inmutables de `users` en `firestore.rules` y de los tipos cuando ya se hayan borrado los originales.
+- **Sesión de usuario archivado:** un usuario archivado conserva hasta 1 h su token ya emitido en Firebase Auth (las reglas no miran `auth_time`; limitación conocida mientras no se revoquen tokens con Admin SDK).

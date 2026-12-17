@@ -2,7 +2,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useToast } from "@/hooks/use-toast";
@@ -72,7 +72,7 @@ export function CreditPaymentDialog({ open, onOpenChange, target }: Props) {
     defaultValues: defaultsFor(target),
   });
   const { isSubmitting } = form.formState;
-  const method = form.watch("method");
+  const method = useWatch({ control: form.control, name: "method" });
 
   useEffect(() => {
     if (open) form.reset(defaultsFor(target));
@@ -143,7 +143,7 @@ export function CreditPaymentDialog({ open, onOpenChange, target }: Props) {
         </DialogHeader>
 
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-4">
+          <form onSubmit={(e) => void form.handleSubmit(onSubmit)(e)} noValidate className="space-y-4">
             <FormField
               control={form.control}
               name="amount"

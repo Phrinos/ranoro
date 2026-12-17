@@ -1,7 +1,8 @@
-// Nómina por mes de la pestaña Comisiones (AUTH-19). Sin React ni Firebase, para probarla en Node.
+// Nómina por mes de la pestaña Comisiones (AUTH-19, H29). Sin React ni Firebase, para probarla en Node.
+// H29: el ingreso generado y la comisión del personal se calculan sobre el importe sin IVA (coherente con D25).
 import type { User } from '@/types';
 import { visibleHr, type HrEntry } from '@/lib/hr';
-import { round2, toNumber } from '@/lib/money';
+import { round2, splitIva, toNumber } from '@/lib/money';
 import type { DocWithId } from '@/lib/services/range-query';
 
 export interface CommissionRow {
@@ -11,6 +12,7 @@ export interface CommissionRow {
   servicesCount: number;
   /** null: no se puede leer el sueldo (se muestra «—»). */
   baseSalary: number | null;
+  /** Ingreso generado sin IVA (base de cálculo de la comisión, H29). */
   generatedRevenue: number;
   commission: number | null;
   commissionRate: number | null;
@@ -53,13 +55,14 @@ export function commissionRows(
         const advisor = matchByIdOrName(user, asText(service.serviceAdvisorId), asText(service.serviceAdvisorName));
         const technician = matchByIdOrName(user, asText(service.technicianId), asText(service.technicianName));
         if (advisor || technician) {
-          generatedRevenue += getServiceTotal(service);
+          generatedRevenue += splitIva(getServiceTotal(service)).net;
           servicesCount += 1;
           counted.add(sid);
         }
       }
 
-      const commission = commissionRate === null ? null : round2((generatedRevenue * commissionRate) / 100);
+      const generatedNet = round2(generatedRevenue);
+      const commission = commissionRate === null ? null : round2((generatedNet * commissionRate) / 100);
       const baseSalary = user.isArchived ? (hr ? 0 : null) : hr ? hr.monthlySalary || 0 : null;
       const totalSalary = baseSalary === null || commission === null ? null : round2(baseSalary + commission);
 
@@ -69,7 +72,7 @@ export function commissionRows(
         role: user.role,
         servicesCount,
         baseSalary,
-        generatedRevenue: round2(generatedRevenue),
+        generatedRevenue: generatedNet,
         commission,
         commissionRate: commissionRate === null ? null : round2(commissionRate),
         totalSalary,

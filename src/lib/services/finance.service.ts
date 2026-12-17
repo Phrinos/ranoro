@@ -17,7 +17,7 @@ import { db } from '../firebaseClient';
 import { cleanObjectForFirestore } from '../forms';
 import { formatMXN, round2 } from '../money';
 import { isDayKey, mxDayKey, mxDayRange, shiftMonthKey, type DateRange } from '../date-mx';
-import { summarizeCashDay, type CashDaySummary } from '../finance-reports';
+import { cashCutExpectation, summarizeCashDay, type CashDaySummary } from '../finance-reports';
 import { expenseFrequency, type ExpenseFrequency } from '../finance-metrics';
 import type { CashActor } from '../finance-reversal';
 import { logAudit } from './admin.service';
@@ -92,6 +92,10 @@ export interface DailyCutHistoryEntry {
   expenses: number;
   netBalance: number;
   transactionCount: number;
+  openingFloat?: number | null;
+  expectedCash?: number | null;
+  countedCash?: number | null;
+  cashDifference?: number | null;
   closedByName: string;
   closedAt: unknown;
   reopenedByName?: string;
@@ -108,6 +112,11 @@ export interface DailyCut {
   breakdown?: { cash: ChannelSnapshot; card: ChannelSnapshot; transfer: ChannelSnapshot };
   bySource?: Record<string, { total: number; count: number }>;
   transactionCount: number;
+  /** H19: fondo inicial en efectivo, efectivo esperado y arqueo contado al cerrar el corte. */
+  openingFloat?: number | null;
+  expectedCash?: number | null;
+  countedCash?: number | null;
+  cashDifference?: number | null;
   closedBy: string;
   closedByName: string;
   closedAt?: unknown;
@@ -118,6 +127,14 @@ export interface DailyCut {
   reopenedAt?: unknown;
   reopenReason?: string;
   history?: DailyCutHistoryEntry[];
+}
+
+export interface CloseDailyCutOptions {
+  notes?: string;
+  /** Fondo de caja inicial en efectivo del día (≥ 0). */
+  openingFloat?: number | null;
+  /** Efectivo contado físicamente al cierre (≥ 0, opcional). */
+  countedCash?: number | null;
 }
 
 export const isCutClosed = (cut: Pick<DailyCut, 'status'> | null | undefined): boolean => !!cut && cut.status !== 'reopened';
@@ -156,13 +173,30 @@ const onDailyCutsInMonth = (monthKey: string, onChange: (cuts: DailyCut[], meta:
  * permiso, lanza y no guarda nada. Un día ya cerrado solo se vuelve a cerrar si un Superadmin lo reabrió; el cierre
  * anterior queda en `history`.
  */
-const closeDailyCut = async (dayKey: string, actor: FinanceActor | null, notes?: string): Promise<CashDaySummary> => {
+const closeDailyCut = async (
+  dayKey: string,
+  actor: FinanceActor | null,
+  options?: string | CloseDailyCutOptions,
+): Promise<CashDaySummary> => {
   assertActor(actor);
   if (!isDayKey(dayKey)) throw new FinanceError('INVALID', 'Día inválido.');
   if (dayKey > mxDayKey()) throw new FinanceError('FUTURE_DAY', 'No se puede cerrar el corte de un día que no ha llegado.');
 
+  const opts: CloseDailyCutOptions = typeof options === 'string' ? { notes: options } : (options ?? {});
+  if (opts.openingFloat !== undefined && opts.openingFloat !== null && (!Number.isFinite(opts.openingFloat) || opts.openingFloat < 0)) {
+    throw new FinanceError('INVALID', 'El fondo de caja no puede ser negativo.');
+  }
+  if (opts.countedCash !== undefined && opts.countedCash !== null && (!Number.isFinite(opts.countedCash) || opts.countedCash < 0)) {
+    throw new FinanceError('INVALID', 'El efectivo contado no puede ser negativo.');
+  }
+
   const txs = await fetchDateRangeFromServer('cashDrawerTransactions', RANGE_FIELD.cashDrawerTransactions, mxDayRange(dayKey));
   const summary = summarizeCashDay(txs);
+  const cashCount = cashCutExpectation({
+    openingFloat: opts.openingFloat ?? 0,
+    cashNet: summary.cash.net,
+    countedCash: opts.countedCash,
+  });
   const ref = doc(db, 'dailyCuts', dayKey);
 
   await runTransaction(db, async (tx) => {
@@ -174,6 +208,8 @@ const closeDailyCut = async (dayKey: string, actor: FinanceActor | null, notes?:
           ...(prev.history ?? []),
           {
             income: prev.income, expenses: prev.expenses, netBalance: prev.netBalance, transactionCount: prev.transactionCount,
+            openingFloat: prev.openingFloat ?? null, expectedCash: prev.expectedCash ?? null,
+            countedCash: prev.countedCash ?? null, cashDifference: prev.cashDifference ?? null,
             closedByName: prev.closedByName, closedAt: prev.closedAt ?? null,
             reopenedByName: prev.reopenedByName, reopenedAt: prev.reopenedAt ?? null, reopenReason: prev.reopenReason,
           },
@@ -187,16 +223,25 @@ const closeDailyCut = async (dayKey: string, actor: FinanceActor | null, notes?:
       breakdown: { cash: summary.cash, card: summary.card, transfer: summary.transfer },
       bySource: summary.bySource,
       transactionCount: summary.count,
+      openingFloat: cashCount.openingFloat,
+      expectedCash: cashCount.expectedCash,
+      countedCash: cashCount.countedCash,
+      cashDifference: cashCount.cashDifference,
       closedBy: actor.id,
       closedByName: actor.name,
-      notes: notes?.trim() || null,
+      notes: opts.notes?.trim() || null,
       status: 'closed',
       history,
       closedAt: serverTimestamp(),
     }));
   });
 
-  await logAudit('Registrar', `Cerró el corte de caja del ${dayKey}: ingresos ${formatMXN(summary.income)}, egresos ${formatMXN(summary.expenses)}, neto ${formatMXN(summary.net)} (${summary.count} movimientos).`, {
+  const cashAudit = cashCount.countedCash !== null
+    ? `; fondo ${formatMXN(cashCount.openingFloat)}, efectivo esperado ${formatMXN(cashCount.expectedCash)}, contado ${formatMXN(cashCount.countedCash)} (dif. ${formatMXN(cashCount.cashDifference ?? 0)})`
+    : cashCount.openingFloat > 0
+      ? `; fondo ${formatMXN(cashCount.openingFloat)}, efectivo esperado ${formatMXN(cashCount.expectedCash)}`
+      : '';
+  await logAudit('Registrar', `Cerró el corte de caja del ${dayKey}: ingresos ${formatMXN(summary.income)}, egresos ${formatMXN(summary.expenses)}, neto ${formatMXN(summary.net)} (${summary.count} movimientos${cashAudit}).`, {
     entityType: 'Corte de caja',
     entityId: dayKey,
     userId: actor.id,

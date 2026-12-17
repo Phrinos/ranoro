@@ -78,17 +78,27 @@ export function InventorySearchDialog({
   onNewItemRequest,
   includeServices = true,
 }: InventorySearchDialogProps) {
+  const [prevOpen, setPrevOpen] = useState(open);
   const [searchTerm, setSearchTerm] = useState("");
   const [fetched, setFetched] = useState<SearchableItem[] | null>(null);
   const [fetchError, setFetchError] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const hasList = inventoryItems !== undefined;
 
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      setSearchTerm("");
+      if (!hasList) {
+        setFetched(null);
+        setFetchError(false);
+      }
+    }
+  }
+
   useEffect(() => {
     if (!open || hasList) return;
     let cancelled = false;
-    setFetched(null);
-    setFetchError(false);
     inventoryService
       .getActiveItemDocs()
       .then((docs) => {
@@ -108,7 +118,6 @@ export function InventorySearchDialog({
 
   useEffect(() => {
     if (!open) return;
-    setSearchTerm("");
     const t = setTimeout(() => inputRef.current?.focus(), 80);
     return () => clearTimeout(t);
   }, [open]);

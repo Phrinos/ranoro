@@ -8,6 +8,7 @@ import {
   type SaveMode,
 } from '@/lib/service-record';
 import { createServiceSaveQueue, SaveBlockedError, type PersistedOrder } from '@/lib/service-save-queue';
+import { TECHNICIAN_FIELDS } from '@/lib/service-permissions';
 import type { SaveServiceInput, SaveServiceResult } from '@/lib/services/service.service';
 import type { ServiceRecord } from '@/types';
 
@@ -198,5 +199,54 @@ describe('fila de guardados del editor', () => {
     const again = await run('autosave');
     expect(again.result?.plan.conflicts).toEqual([]);
     expect(store.doc.recommendations).toBe('mía');
+  });
+
+  it('H23: syncRemote actualiza en vivo etapa y fotos del Técnico sin tocar campos sucios ni mover el indicador de guardado', async () => {
+    const store = fakeFirestore({ ...order(), status: 'En Taller', serviceLine: 'bodywork', bodyworkStage: 'reception' });
+    const { form, queue, run, pendingLog } = editor(store);
+    // El Asesor edita sus notas (aún sin guardar) mientras el Técnico cambia etapa y agrega una foto.
+    form.notes = 'borrador del asesor';
+    const remoteFromTech = { ...store.doc, bodyworkStage: 'paint_booth', photoReports: [R1, R2], subStatus: 'En cabina' };
+    store.writeBeforeNextSave({ bodyworkStage: 'paint_booth', photoReports: [R1, R2], subStatus: 'En cabina' });
+
+    let appliedFields: string[] = [];
+    let nextDefaults: Doc = {};
+    const applied = await queue.syncRemote(remoteFromTech, TECHNICIAN_FIELDS, (fields, defs) => {
+      appliedFields = fields;
+      nextDefaults = defs;
+    });
+
+    expect(applied.sort()).toEqual(['bodyworkStage', 'photoReports', 'subStatus']);
+    expect(appliedFields.sort()).toEqual(['bodyworkStage', 'photoReports', 'subStatus']);
+    expect(form.bodyworkStage).toBe('paint_booth');
+    expect(form.photoReports).toEqual([R1, R2]);
+    expect(form.subStatus).toBe('En cabina');
+    expect(nextDefaults.bodyworkStage).toBe('paint_booth');
+    // Las notas sucias del Asesor no se pisan, y syncRemote no dispara el contador visual `pending`.
+    expect(form.notes).toBe('borrador del asesor');
+    expect(pendingLog).toEqual([]);
+
+    // Al guardar después el Asesor sus notas, no hay falsos conflictos ni se revierte lo del Técnico.
+    const saved = await run('explicit');
+    expect(saved.result?.plan.conflicts).toEqual([]);
+    expect(store.doc.notes).toBe('borrador del asesor');
+    expect(store.doc.bodyworkStage).toBe('paint_booth');
+    expect(store.doc.photoReports).toEqual([R1, R2]);
+  });
+
+  it('H23: si el Asesor también cambió la etapa sin guardar, syncRemote no la pisa y el siguiente guardado muestra conflicto', async () => {
+    const store = fakeFirestore({ ...order(), status: 'En Taller', serviceLine: 'bodywork', bodyworkStage: 'reception' });
+    const { form, queue, run } = editor(store);
+    form.bodyworkStage = 'priming';
+    const remoteFromTech = { ...store.doc, bodyworkStage: 'paint_booth' };
+    store.writeBeforeNextSave({ bodyworkStage: 'paint_booth' });
+
+    const applied = await queue.syncRemote(remoteFromTech, TECHNICIAN_FIELDS);
+    expect(applied).toEqual([]);
+    expect(form.bodyworkStage).toBe('priming');
+
+    const saved = await run('explicit');
+    expect(saved.result?.plan.conflicts).toEqual(['bodyworkStage']);
+    expect(store.doc.bodyworkStage).toBe('paint_booth');
   });
 });

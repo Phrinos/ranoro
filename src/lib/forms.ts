@@ -8,24 +8,27 @@ import { parseISO, isValid } from 'date-fns';
  * @param d The date value to parse.
  * @returns A Date object or null if invalid.
  */
-export function parseDate(value: any): Date | null {
+export function parseDate(value: unknown): Date | null {
   if (!value) return null;
 
   // Date
   if (value instanceof Date) return isValid(value) ? value : null;
 
-  // Firestore Timestamp (v9) { toDate() }
-  if (typeof value === "object" && typeof value.toDate === "function") {
-    const d = value.toDate();
-    return isValid(d) ? d : null;
-  }
+  if (typeof value === "object") {
+    const rec = value as { toDate?: unknown; seconds?: unknown; _seconds?: unknown; nanoseconds?: unknown; _nanoseconds?: unknown };
+    // Firestore Timestamp (v9) { toDate() }
+    if (typeof rec.toDate === "function") {
+      const d = (rec.toDate as () => unknown)();
+      return d instanceof Date && isValid(d) ? d : null;
+    }
 
-  // Firestore-like { seconds, nanoseconds }
-  if (typeof value === "object" && (value.seconds !== undefined || value._seconds !== undefined)) {
-    const seconds = value.seconds ?? value._seconds;
-    const nanoseconds = value.nanoseconds ?? value._nanoseconds ?? 0;
-    const d = new Date(seconds * 1000 + nanoseconds / 1000000);
-    return isValid(d) ? d : null;
+    // Firestore-like { seconds, nanoseconds }
+    const rawSec = rec.seconds ?? rec._seconds;
+    if (typeof rawSec === "number") {
+      const rawNano = rec.nanoseconds ?? rec._nanoseconds ?? 0;
+      const d = new Date(rawSec * 1000 + (typeof rawNano === "number" ? rawNano : 0) / 1000000);
+      return isValid(d) ? d : null;
+    }
   }
 
   // number (ms)
@@ -69,7 +72,10 @@ export function parseDate(value: any): Date | null {
  * @param obj The object or array to clean.
  * @returns A new object or array ready for Firestore.
  */
-export const cleanObjectForFirestore = (obj: any): any => {
+export function cleanObjectForFirestore(obj: readonly unknown[]): unknown[];
+export function cleanObjectForFirestore(obj: object): Record<string, unknown>;
+export function cleanObjectForFirestore(obj: unknown): unknown;
+export function cleanObjectForFirestore(obj: unknown): unknown {
     if (obj === undefined) {
       return null; // Convert undefined to null for Firestore compatibility.
     }
@@ -82,11 +88,12 @@ export const cleanObjectForFirestore = (obj: any): any => {
       return obj.toISOString();
     }
 
+    const record = obj as Record<string, unknown>;
     // Preservar Firestore Timestamp y FieldValue (serverTimestamp, increment, deleteField, etc.)
     // sin convertirlos en objetos planos que corrompan queries y ordenamientos.
     if (
-      (typeof obj.toDate === 'function' && typeof obj.seconds === 'number' && typeof obj.nanoseconds === 'number') ||
-      '_methodName' in obj ||
+      (typeof record.toDate === 'function' && typeof record.seconds === 'number' && typeof record.nanoseconds === 'number') ||
+      '_methodName' in record ||
       (obj.constructor && obj.constructor.name !== 'Object' && !Array.isArray(obj))
     ) {
       return obj;
@@ -105,10 +112,10 @@ export const cleanObjectForFirestore = (obj: any): any => {
     ];
   
     // If it's an object, process its properties recursively.
-    const cleanedObj: { [key: string]: any } = {};
-    for (const key in obj) {
-      if (Object.prototype.hasOwnProperty.call(obj, key)) {
-        let value = cleanObjectForFirestore(obj[key]);
+    const cleanedObj: Record<string, unknown> = {};
+    for (const key in record) {
+      if (Object.prototype.hasOwnProperty.call(record, key)) {
+        let value = cleanObjectForFirestore(record[key]);
   
         // If the value is null but the key is one of our designated string fields,
         // convert null to an empty string.
@@ -119,4 +126,4 @@ export const cleanObjectForFirestore = (obj: any): any => {
       }
     }
     return cleanedObj;
-  };
+  }

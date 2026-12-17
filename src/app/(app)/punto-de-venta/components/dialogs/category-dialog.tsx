@@ -2,7 +2,7 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { Dialog, DialogContent, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
@@ -34,8 +34,8 @@ export function CategoryDialog({ open, onOpenChange, category, usedCount = 0, on
     resolver: zodResolver(schema),
     defaultValues: { name: "", type: "product" },
   });
-  const type = form.watch("type");
-  const typedName = form.watch("name");
+  const type = useWatch({ control: form.control, name: "type" });
+  const typedName = useWatch({ control: form.control, name: "name" });
   const willRename = isEditing && usedCount > 0 && typedName.trim() !== "" && typedName.trim() !== category?.name;
 
   useEffect(() => {

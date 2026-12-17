@@ -29,6 +29,7 @@ const METHOD_LABELS = { cash: "Efectivo", card: "Tarjeta", transfer: "Transferen
 const SOURCE_BADGE: Record<string, BadgeProps["variant"]> = {
   "Anticipo de orden": "blue",
   "Devolución de anticipo": "waiting",
+  "Devolución de excedente": "waiting",
   Reversa: "waiting",
 };
 
@@ -171,24 +172,56 @@ export function CorteDiarioTab() {
           <Card className="lg:col-span-3">
             <CardHeader className="pb-3">
               <CardTitle className="text-lg">Por método de pago</CardTitle>
-              <CardDescription>Entradas menos salidas del día, por método; no incluye el fondo de caja.</CardDescription>
+              <CardDescription>Entradas menos salidas del día, por método. El fondo inicial se captura al cerrar el corte.</CardDescription>
             </CardHeader>
-            <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {(["cash", "card", "transfer"] as const).map((method) => {
-                const b = summary[method];
-                return (
-                  <div key={method} className="rounded-md border bg-background p-3">
-                    <p className="type-eyebrow">{METHOD_LABELS[method]}</p>
-                    <NetAmount value={b.net} className="type-figure mt-2 block text-xl" />
-                    <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-2 text-xs text-muted-foreground">
-                      <dt>Entradas</dt>
-                      <dd className="text-right tabular-nums text-foreground">{formatCurrency(b.income)}</dd>
-                      <dt>Salidas</dt>
-                      <dd className="text-right tabular-nums text-foreground">{formatCurrency(b.expenses)}</dd>
-                    </dl>
+            <CardContent className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {(["cash", "card", "transfer"] as const).map((method) => {
+                  const b = summary[method];
+                  return (
+                    <div key={method} className="rounded-md border bg-background p-3">
+                      <p className="type-eyebrow">{METHOD_LABELS[method]}</p>
+                      <NetAmount value={b.net} className="type-figure mt-2 block text-xl" />
+                      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-2 text-xs text-muted-foreground">
+                        <dt>Entradas</dt>
+                        <dd className="text-right tabular-nums text-foreground">{formatCurrency(b.income)}</dd>
+                        <dt>Salidas</dt>
+                        <dd className="text-right tabular-nums text-foreground">{formatCurrency(b.expenses)}</dd>
+                      </dl>
+                    </div>
+                  );
+                })}
+              </div>
+              {closed && cut && (cut.expectedCash != null || cut.openingFloat != null) && (
+                <dl className="grid grid-cols-2 gap-3 rounded-md border bg-muted p-3 text-xs sm:grid-cols-4">
+                  <div>
+                    <dt className="type-eyebrow">Fondo inicial</dt>
+                    <dd className="mt-1 font-semibold tabular-nums text-foreground">{formatCurrency(cut.openingFloat ?? 0)}</dd>
                   </div>
-                );
-              })}
+                  <div>
+                    <dt className="type-eyebrow">Efectivo esperado</dt>
+                    <dd className="mt-1 font-semibold tabular-nums text-foreground">{formatCurrency(cut.expectedCash ?? summary.cash.net)}</dd>
+                  </div>
+                  {cut.countedCash != null && (
+                    <div>
+                      <dt className="type-eyebrow">Efectivo contado</dt>
+                      <dd className="mt-1 font-semibold tabular-nums text-foreground">{formatCurrency(cut.countedCash)}</dd>
+                    </div>
+                  )}
+                  {cut.cashDifference != null && (
+                    <div>
+                      <dt className="type-eyebrow">Diferencia</dt>
+                      <dd className={cut.cashDifference === 0 ? "mt-1 font-semibold tabular-nums text-success" : cut.cashDifference > 0 ? "mt-1 font-semibold tabular-nums text-info" : "mt-1 font-semibold tabular-nums text-destructive"}>
+                        {cut.cashDifference === 0
+                          ? "Cuadrado"
+                          : cut.cashDifference > 0
+                            ? `+${formatCurrency(cut.cashDifference)}`
+                            : `−${formatCurrency(Math.abs(cut.cashDifference))}`}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              )}
             </CardContent>
           </Card>
 

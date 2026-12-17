@@ -37,6 +37,7 @@ export const PUBLIC_ORDER_FIELDS = [
   'totalCost',
   'depositAmount',
   'depositPaidAt',
+  'depositOutcome',
   'recommendations',
   'vehicleConditions',
   'customerItems',
@@ -258,6 +259,8 @@ function publicField(field: string, value: unknown): unknown {
       return finite(value);
     case 'appointmentKind':
       return value === 'valuation' || value === 'intake' ? value : undefined;
+    case 'depositOutcome':
+      return value === 'refunded' || value === 'retained' ? value : undefined;
     case 'fuelLevel':
       return typeof value === 'number' && Number.isFinite(value) ? String(value) : text(value);
     case 'serviceItems':
@@ -277,9 +280,21 @@ function publicField(field: string, value: unknown): unknown {
   }
 }
 
+/** H10: en una orden cancelada con anticipo, solo dice si el anticipo se devolvió o se retuvo (nunca fuera de Cancelado). */
+function publicDepositOutcome(source: AnyRecord): 'refunded' | 'retained' | undefined {
+  if (source.status !== 'Cancelado') return undefined;
+  if (source.depositOutcome === 'refunded' || source.depositOutcome === 'retained') return source.depositOutcome;
+  if (source.depositRefunded === true) return 'refunded';
+  const retained = finite(source.retainedDeposit);
+  if (retained !== undefined && retained > 0) return 'retained';
+  return undefined;
+}
+
 function pickPublic(source: AnyRecord, fields: readonly string[]): AnyRecord {
   const out: AnyRecord = {};
-  for (const field of fields) out[field] = publicField(field, source[field]);
+  for (const field of fields) {
+    out[field] = field === 'depositOutcome' ? publicDepositOutcome(source) : publicField(field, source[field]);
+  }
   return compact(out);
 }
 
@@ -333,6 +348,8 @@ export interface PublicServiceView {
   /** D30: anticipo recibido (IVA incluido); el saldo al entregar es el total menos este. */
   depositAmount?: number;
   depositPaidAt?: string;
+  /** H10: solo en órdenes canceladas con anticipo: si se devolvió o quedó retenido por D31. */
+  depositOutcome?: 'refunded' | 'retained';
   recommendations?: string;
   vehicleConditions?: string;
   customerItems?: string;

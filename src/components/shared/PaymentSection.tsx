@@ -11,7 +11,7 @@ import type { Payment } from "@/types";
 import { Button } from "@/components/ui/button";
 import { formatMXN, parseMoney } from "@/lib/money";
 
-const UI_METHODS = ["Efectivo", "Tarjeta", "Tarjeta MSI", "Transferencia", "Transferencia/Contadora", "Crédito"];
+const UI_METHODS = ["Efectivo", "Tarjeta", "Tarjeta MSI", "Transferencia", "Transferencia/Contadora"];
 const MSI_OPTIONS = ["3", "6"];
 
 const paymentMethodIcons: Record<string, React.ElementType> = {
@@ -20,7 +20,6 @@ const paymentMethodIcons: Record<string, React.ElementType> = {
   "Tarjeta MSI": CreditCard,
   Transferencia: Landmark,
   "Transferencia/Contadora": Landmark,
-  "Crédito": CreditCard,
 };
 
 interface PaymentSectionProps {
@@ -37,7 +36,7 @@ export function PaymentSection({
   const { control } = useFormContext();
   const { fields, append, remove } = useFieldArray({ control, name: "payments" });
 
-  const items = useWatch({ control, name: "serviceItems" }) as any[] | undefined;
+  const items = useWatch({ control, name: "serviceItems" }) as Array<{ sellingPrice?: unknown }> | undefined;
   const watchedPayments = useWatch({ control, name: "payments" }) as Payment[] | undefined;
 
   const totalAmountLive = useMemo(

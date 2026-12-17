@@ -2,7 +2,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useToast } from "@/hooks/use-toast";
@@ -71,7 +71,7 @@ export function ManualCashDialog({ open, defaultType = "Entrada", onOpenChange }
     },
   });
 
-  const watchedType = form.watch("type");
+  const watchedType = useWatch({ control: form.control, name: "type" });
   const isIncome = watchedType === "Entrada";
   const concepts = isIncome ? CONCEPTS_INCOME : CONCEPTS_EXPENSE;
 

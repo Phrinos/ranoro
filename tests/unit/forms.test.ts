@@ -38,6 +38,6 @@ describe('cleanObjectForFirestore', () => {
 
     expect(result.createdAt).toBe(fakeTimestamp);
     expect(result.updatedAt).toBe(fakeServerTs);
-    expect(result.nested.ts).toBe(fakeTimestamp);
+    expect((result.nested as Record<string, unknown>).ts).toBe(fakeTimestamp);
   });
 });

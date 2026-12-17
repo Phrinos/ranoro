@@ -361,10 +361,18 @@ describe('búsqueda (BILL-05, BILL-23)', () => {
     expect(ticketOf('serviceRecords', 'ord_secret_1')).toEqual(order());
   });
 
-  it('un enlace sin copia pública no encuentra la orden aunque el publicId de la orden coincida', async () => {
-    seed({ serviceRecords: { ord_secret_1: order() }, publicServices: {} });
-    expect(await findTicketAction(LINK)).toEqual({ success: false, error: INVOICE_MESSAGES.linkNotFound });
-    expect(await createInvoiceAction(customer, LINK)).toEqual({ success: false, error: INVOICE_MESSAGES.linkNotFound });
+  it('un enlace sin copia pública no encuentra la orden aunque coincida el publicId o el id legado', async () => {
+    seed({
+      serviceRecords: {
+        ord_secret_1: order(),
+        ord_legada_sin_copia: order({ publicId: undefined }),
+      },
+      publicServices: {},
+    });
+    for (const query of [LINK, { link: 'ord_legada_sin_copia' }]) {
+      expect(await findTicketAction(query)).toEqual({ success: false, error: INVOICE_MESSAGES.linkNotFound });
+      expect(await createInvoiceAction(customer, query)).toEqual({ success: false, error: INVOICE_MESSAGES.linkNotFound });
+    }
     expect(h.sat.create).not.toHaveBeenCalled();
   });
 

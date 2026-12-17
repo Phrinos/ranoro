@@ -94,8 +94,9 @@ describe.skipIf(!emulatorTestsEnabled)('firestore.rules por rol (emulador, Corte
       [`vehicles/${ID('veh')}`]: { licensePlate: 'ABC123' },
       [`appointments/${ID('cita')}`]: { status: 'Pendiente' },
       [`suppliers/${ID('prov')}`]: { name: 'Proveedor' },
-      [`purchases/${ID('compra')}`]: { status: 'Completado', invoiceTotal: 100 },
-      [`purchases/${ID('compra-cancelada')}`]: { status: 'Cancelado', invoiceTotal: 100 },
+      [`purchases/${ID('compra')}`]: { status: 'Completado', invoiceTotal: 100, createdBy: { userId: UID.super, userName: 'Super' } },
+      [`purchases/${ID('compra-cancelada')}`]: { status: 'Cancelado', invoiceTotal: 100, createdBy: { userId: UID.super, userName: 'Super' }, voidedByUid: UID.super, voidReason: 'x' },
+      [`payableAccounts/${ID('cxp')}`]: { status: 'Pendiente', totalAmount: 100, paidAmount: 0, payments: [] },
       [`inventoryItems/${ID('item')}`]: { name: 'Pintura', stock: 3 },
       [`system/dashboard_stats`]: { updatedAt: nowIso() },
       [`settings/workshopContact`]: { contactPersonName: 'Contacto' },
@@ -475,6 +476,57 @@ describe.skipIf(!emulatorTestsEnabled)('firestore.rules por rol (emulador, Corte
     it('una compra cancelada no la revive el Asesor', async () => {
       await assertFails(as(UID.asesor).doc(`purchases/${ID('compra-cancelada')}`).update({ status: 'Completado' }));
       await assertSucceeds(as(UID.asesor).doc(`purchases/${ID('compra-cancelada')}`).update({ note: 'x' }));
+    });
+  });
+
+  describe('autoría firmada en inventario, compras, cuentas por pagar y órdenes (SHARED-10)', () => {
+    it('inventoryMovements solo se crea firmado por quien escribe', async () => {
+      const db = as(UID.asesor);
+      await assertFails(db.doc(`inventoryMovements/${ID('mov-ajeno')}`).set({ itemId: 'x', type: 'adjustment', quantityChanged: 1, userId: UID.super }));
+      await assertFails(db.doc(`inventoryMovements/${ID('mov-sin-uid')}`).set({ itemId: 'x', type: 'adjustment', quantityChanged: 1 }));
+      await assertSucceeds(db.doc(`inventoryMovements/${ID('mov-propio')}`).set({ itemId: 'x', type: 'adjustment', quantityChanged: 1, userId: UID.asesor }));
+    });
+
+    it('purchases exige firma propia en alta, edición con updatedBy y anulación, y protege createdBy', async () => {
+      const db = as(UID.asesor);
+      await assertFails(db.doc(`purchases/${ID('c-ajena')}`).set({ status: 'Completado', invoiceTotal: 50, createdBy: { userId: UID.super } }));
+      await assertFails(db.doc(`purchases/${ID('c-cancel')}`).set({ status: 'Cancelado', invoiceTotal: 50, createdBy: { userId: UID.asesor } }));
+      await assertSucceeds(db.doc(`purchases/${ID('c-propia')}`).set({ status: 'Completado', invoiceTotal: 50, createdBy: { userId: UID.asesor } }));
+      await assertFails(db.doc(`purchases/${ID('c-propia')}`).update({ createdBy: { userId: UID.super } }));
+      await assertFails(db.doc(`purchases/${ID('c-propia')}`).update({ updatedBy: { userId: UID.super }, note: 'x' }));
+      await assertSucceeds(db.doc(`purchases/${ID('c-propia')}`).update({ updatedBy: { userId: UID.asesor }, note: 'x' }));
+      await assertFails(db.doc(`purchases/${ID('c-propia')}`).update({ status: 'Cancelado', voidedByUid: UID.super, voidReason: 'error' }));
+      await assertFails(db.doc(`purchases/${ID('c-propia')}`).update({ status: 'Cancelado', voidedByUid: UID.asesor, voidReason: '' }));
+      await assertSucceeds(db.doc(`purchases/${ID('c-propia')}`).update({ status: 'Cancelado', voidedByUid: UID.asesor, voidReason: 'Duplicada' }));
+      await assertFails(db.doc(`purchases/${ID('c-propia')}`).update({ voidedByUid: deleteField() }));
+    });
+
+    it('payableAccounts nace sin pagos y solo anexa pagos firmados por quien paga', async () => {
+      const db = as(UID.asesor);
+      await assertFails(db.doc(`payableAccounts/${ID('cxp-falsa')}`).set({ status: 'Pendiente', payments: [{ amount: 50, userId: UID.asesor }] }));
+      await assertSucceeds(db.doc(`payableAccounts/${ID('cxp-ok')}`).set({ status: 'Pendiente', payments: [] }));
+      const p1 = { requestId: 'r1', amount: 40, method: 'Efectivo', userId: UID.asesor };
+      await assertFails(db.doc(`payableAccounts/${ID('cxp')}`).update({ payments: [{ ...p1, userId: UID.super }] }));
+      await assertSucceeds(db.doc(`payableAccounts/${ID('cxp')}`).update({ payments: [p1], paidAmount: 40 }));
+      await assertFails(db.doc(`payableAccounts/${ID('cxp')}`).update({ payments: deleteField() }));
+      await assertFails(db.doc(`payableAccounts/${ID('cxp')}`).update({ payments: [] }));
+    });
+
+    it('inventoryItems exige firma propia al archivar y permite restaurar con null', async () => {
+      const db = as(UID.asesor);
+      await assertFails(db.doc(`inventoryItems/${ID('it-falso')}`).set({ name: 'Lija', archivedBy: { userId: UID.super } }));
+      await assertFails(db.doc(`inventoryItems/${ID('item')}`).update({ isArchived: true, archivedBy: { userId: UID.super } }));
+      await assertSucceeds(db.doc(`inventoryItems/${ID('item')}`).update({ isArchived: true, archivedBy: { userId: UID.asesor } }));
+      await assertSucceeds(db.doc(`inventoryItems/${ID('item')}`).update({ isArchived: false, archivedBy: null }));
+    });
+
+    it('serviceRecords exige firma propia al escribir depositByUid, deliveredByUid o intakeOverride', async () => {
+      const db = as(UID.asesor);
+      await assertFails(db.doc(`serviceRecords/${ID('o-falsa')}`).set({ ...ORDER, status: 'Cotizacion', depositByUid: UID.super }));
+      await assertFails(db.doc(`serviceRecords/${ID('abierta-2')}`).update({ depositByUid: UID.super }));
+      await assertFails(db.doc(`serviceRecords/${ID('abierta-2')}`).update({ deliveredByUid: UID.super }));
+      await assertFails(db.doc(`serviceRecords/${ID('abierta-2')}`).update({ intakeOverride: { byUid: UID.super, reason: 'urgente' } }));
+      await assertSucceeds(db.doc(`serviceRecords/${ID('abierta-2')}`).update({ depositByUid: UID.asesor, intakeOverride: { byUid: UID.asesor, reason: 'urgente' } }));
     });
   });
 

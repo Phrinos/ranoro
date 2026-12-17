@@ -188,7 +188,9 @@ export function PublicServicePortal({
     }
   }, [pendingSignature]);
 
-  const run = async (action: () => Promise<{ success: boolean; error?: string }>, success: string): Promise<boolean> => {
+  type ActionOutcome = "ok" | "rejected" | "network";
+
+  const run = async (action: () => Promise<{ success: boolean; error?: string }>, success: string): Promise<ActionOutcome> => {
     setPendingAction(true);
     setNotice(null);
     try {
@@ -198,14 +200,14 @@ export function PublicServicePortal({
         // El rechazo suele venir de un estado que cambió en otra pestaña o en el taller: se relee para no dejar
         // botones de una fase que ya pasó junto al aviso.
         startRefresh(() => router.refresh());
-        return false;
+        return "rejected";
       }
       setNotice({ kind: "success", text: success });
       startRefresh(() => router.refresh());
-      return true;
+      return "ok";
     } catch {
       setNotice({ kind: "error", text: "No hay conexión con el taller. Revisa tu internet e inténtalo de nuevo." });
-      return false;
+      return "network";
     } finally {
       setPendingAction(false);
     }
@@ -214,11 +216,13 @@ export function PublicServicePortal({
   const handleSaveSignature = async (dataUrl: string) => {
     if (!signatureType) return;
     const type = signatureType;
-    const ok = await run(
+    const outcome = await run(
       () => saveSignatureAction(publicId, dataUrl, type),
       type === "reception" ? "Gracias: tu autorización quedó registrada." : "Gracias: tu conformidad de entrega quedó registrada.",
     );
-    if (ok) setSignatureType(null);
+    // Si el servidor rechazó (p. ej. la orden ya avanzó o ya se firmó en otra pestaña), cerramos el diálogo para dejar
+    // visible el aviso de error y la vista refrescada; en error de red se conserva abierta para no perder la firma.
+    if (outcome !== "network") setSignatureType(null);
   };
 
   // Fondo de página de la línea A: el layout de (public) todavía pinta el suyo.
@@ -292,16 +296,18 @@ export function PublicServicePortal({
           closedDates={workshop.closedDates}
           title={isBodywork ? "Agendar valoración" : undefined}
           intro={isBodywork ? VALUATION_INTRO : undefined}
-          onConfirm={(scheduledAt) =>
-            run(
+          onConfirm={async (scheduledAt) => {
+            const outcome = await run(
               () => scheduleAppointmentAction(publicId, scheduledAt.toISOString()),
               !isBodywork
                 ? "Tu cita quedó agendada. Te esperamos."
                 : service.status === "Agendado"
                   ? "Tu cita de valoración cambió de fecha. Te esperamos."
                   : "Tu cita de valoración quedó agendada. Te esperamos.",
-            )
-          }
+            );
+            // En rechazo del servidor (p. ej. pestaña vieja cuya orden ya cambió), cerramos para mostrar aviso + fase actual.
+            return outcome !== "network";
+          }}
         />
       )}
 

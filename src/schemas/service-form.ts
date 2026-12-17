@@ -1,5 +1,6 @@
 
 import { z } from 'zod';
+import type { NextServiceInfo } from '@/types';
 import { BODY_PANELS, BODYWORK_STAGES, TREATMENTS, isPromoEligible } from '@/lib/bodywork';
 import { SUPPLY_STATUSES } from '@/lib/bodywork-flow';
 import { PROMO } from '@/lib/constants/business';
@@ -9,6 +10,7 @@ const supplySchema = z.object({
   supplyName: z.string(),
   quantity: z.number(),
   unitPrice: z.number(), // Costo para el taller
+  unitCost: z.preprocess((v) => (v == null || v === '' ? undefined : Number(v)), z.number().optional()),
   unitType: z.string().optional(),
   isService: z.boolean().optional(),
   sellingPrice: z.number().optional(), // Precio de venta del insumo (si se vende por separado)
@@ -164,6 +166,17 @@ type WithoutIndexSignature<T> = {
         : K]: T[K]
 };
 
-export type ServiceFormValues = WithoutIndexSignature<_ServiceFormValuesRaw>;
-export type ServiceItem = z.infer<typeof serviceItemSchema>;
-export type PhotoReport = z.infer<typeof photoReportSchema>;
+export type ServiceSupply = WithoutIndexSignature<z.infer<typeof supplySchema>>;
+export type ServiceItem = Omit<WithoutIndexSignature<z.infer<typeof serviceItemSchema>>, 'suppliesUsed'> & {
+  suppliesUsed?: ServiceSupply[];
+};
+export type PhotoReport = WithoutIndexSignature<z.infer<typeof photoReportSchema>>;
+
+export type ServiceFormValues = Omit<WithoutIndexSignature<_ServiceFormValuesRaw>, 'serviceItems' | 'photoReports'> & {
+  serviceItems: ServiceItem[];
+  photoReports?: PhotoReport[];
+  receptionDateTime?: string | Date | null;
+  appointmentDateTime?: string | Date | null;
+  subStatus?: string | null;
+  nextServiceInfo?: NextServiceInfo | null;
+};

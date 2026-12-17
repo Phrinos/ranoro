@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useForm, FormProvider } from 'react-hook-form';
+import { useForm, useWatch, FormProvider } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -78,7 +78,7 @@ export function ConfigTallerPageContent() {
       cancelled = true;
     };
   }, [methods]);
-  const watchedLogoUrl = methods.watch('logoUrl');
+  const watchedLogoUrl = useWatch({ control: methods.control, name: 'logoUrl' });
 
   const onSubmit = useCallback(async (values: WorkshopProfileFormValues) => {
     if (!canSave || !currentUser || !hydrated) {

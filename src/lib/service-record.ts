@@ -573,6 +573,14 @@ export function reconcileAfterSave(args: {
   return { setFields, defaults, base };
 }
 
+/**
+ * ¿El guardado realmente escribió cambios del usuario en Firestore? Si todo fue descartado (p. ej. campos bloqueados del
+ * Técnico o una orden ya cerrada sin cambios permitidos), no se registra un «Actualizó el servicio» fantasma (H22).
+ */
+export function shouldAuditServiceSave(result: { created: boolean; plan: Pick<ServiceWritePlan, 'writes'> }): boolean {
+  return result.created || Object.keys(result.plan.writes).length > 0;
+}
+
 /** Quita las llaves con null, undefined o '' para que una copia (p. ej. `publicServices`) no borre lo que ya tiene. */
 export function omitEmpty<T extends AnyRecord>(obj: T): Partial<T> {
   const out: Partial<T> = {};

@@ -238,9 +238,25 @@ describe('Corte 21: anticipo y tipo de cita en la copia pública', () => {
     }
   });
 
-  it('lo retenido o devuelto no se publica aunque venga escrito como texto (lista blanca, no saneado)', () => {
-    const data = toPublicServiceData({ ...bodyworkOrder(), retainedDeposit: '1500', depositRefunded: 'true', depositByName: 'Asesor' });
-    for (const key of ['retainedDeposit', 'depositRefunded', 'depositByName']) expect(data).not.toHaveProperty(key);
+  it('lo retenido o devuelto crudo no se publica nunca; depositOutcome solo sale cuando la orden está Cancelada (H10)', () => {
+    const active = toPublicServiceData({ ...bodyworkOrder(), retainedDeposit: '1500', depositRefunded: 'true', depositByName: 'Asesor' });
+    for (const key of ['retainedDeposit', 'depositRefunded', 'depositByName', 'depositOutcome']) {
+      expect(active).not.toHaveProperty(key);
+    }
+
+    const refunded = toPublicServiceData({ ...bodyworkOrder(), status: 'Cancelado', depositRefunded: true, retainedDeposit: 0 });
+    expect(refunded.depositOutcome).toBe('refunded');
+    expect(refunded).not.toHaveProperty('depositRefunded');
+    expect(refunded).not.toHaveProperty('retainedDeposit');
+
+    const retained = toPublicServiceData({ ...bodyworkOrder(), status: 'Cancelado', depositRefunded: false, retainedDeposit: 1500 });
+    expect(retained.depositOutcome).toBe('retained');
+    expect(retained).not.toHaveProperty('retainedDeposit');
+
+    // En la lectura pública del portal, depositOutcome también se restringe a Cancelado.
+    expect(toPublicServiceView('pub-1', { ...refunded }).depositOutcome).toBe('refunded');
+    expect(toPublicServiceView('pub-1', { ...retained }).depositOutcome).toBe('retained');
+    expect(toPublicServiceView('pub-1', { ...bodyworkOrder(), status: 'En Taller', depositOutcome: 'retained' }).depositOutcome).toBeUndefined();
   });
 
   it('la fecha compromiso llega al navegador solo desde el ingreso (D8), aunque la copia vieja la traiga', () => {

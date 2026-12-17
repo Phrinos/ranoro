@@ -95,7 +95,7 @@ export function VehicleSelectorDialog({
           >
             <div className="sticky top-0 z-10 border-b bg-card">
               <CommandInput
-                ref={inputRef as any}
+                ref={inputRef}
                 placeholder="Buscar por placa, marca, modelo, propietario…"
                 value={searchTerm}
                 onValueChange={setSearchTerm}

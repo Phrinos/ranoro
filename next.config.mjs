@@ -37,6 +37,8 @@ function contentSecurityPolicy() {
     "font-src": ["'self'"],
     "connect-src": [
       "'self'",
+      // Ping muestreado del cargador gapi de Firebase Auth (H43).
+      "https://apis.google.com",
       "https://identitytoolkit.googleapis.com",
       "https://securetoken.googleapis.com",
       "https://firestore.googleapis.com",

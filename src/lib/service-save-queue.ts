@@ -12,6 +12,7 @@ import {
   pendingIntentFields,
   recordToPayload,
   reconcileAfterSave,
+  sameValue,
   toServicePayload,
   type PlannedField,
   type SaveMode,
@@ -79,6 +80,13 @@ export function createServiceSaveQueue(deps: ServiceSaveQueueDeps) {
     return job;
   };
 
+  /** Paso en memoria serializado en la misma fila FIFO, sin mover el contador visual de guardados en vuelo. */
+  const enqueueSilent = <T>(step: () => T | Promise<T>): Promise<T> => {
+    const job = chain.catch(() => undefined).then(step);
+    chain = job;
+    return job;
+  };
+
   const execute = async (mode: SaveMode): Promise<SaveOutcome> => {
     // Foto y base juntas: la foto ya trae lo que el guardado anterior puso en el formulario y la base es su ancestro.
     const snapshot = cloneFormValues(deps.getValues());
@@ -140,6 +148,54 @@ export function createServiceSaveQueue(deps: ServiceSaveQueueDeps) {
           persisted = { ...persisted, base };
         }
         apply?.();
+      }),
+    /**
+     * Sincronización en vivo (H23): trae al formulario los campos de `fields` que cambiaron en Firestore y el usuario
+     * local NO ha tocado (`local === base`), actualizando la base en la misma fila FIFO. Si el usuario local ya editó un
+     * campo, no se toca ni se mueve su base para que el siguiente guardado abra el diálogo de conflicto normal.
+     */
+    syncRemote: (
+      remoteRaw: object,
+      fields: readonly PlannedField[],
+      onApplied?: (applied: PlannedField[], defaults: FormRecord) => void,
+    ): Promise<PlannedField[]> =>
+      enqueueSilent(() => {
+        if (!persisted) return [];
+        const remote = recordToPayload(remoteRaw);
+        const local = toServicePayload(deps.getValues());
+        const hydrated: FormRecord = { ...hydrateServiceRecord(remoteRaw, deps.getUsers()) };
+        const defaults: FormRecord = { ...deps.getDefaults() };
+        const nextBase: ServicePayload = { ...persisted.base };
+        const applied: PlannedField[] = [];
+
+        for (const field of fields) {
+          if (sameValue(remote[field], persisted.base[field])) continue;
+          if (!sameValue(local[field], persisted.base[field])) continue;
+          nextBase[field] = remote[field];
+          deps.setField(field, hydrated[field]);
+          defaults[field] = hydrated[field];
+          if (field === 'technicianId') {
+            deps.setField('technicianName', hydrated.technicianName);
+            deps.setField('technicianSignatureDataUrl', hydrated.technicianSignatureDataUrl);
+            defaults.technicianName = hydrated.technicianName;
+            defaults.technicianSignatureDataUrl = hydrated.technicianSignatureDataUrl;
+          }
+          applied.push(field);
+        }
+
+        if (applied.length === 0) return [];
+        const remoteObj = remoteRaw as FormRecord;
+        const nextRecord: FormRecord = { ...(persisted.record as FormRecord) };
+        for (const field of applied) {
+          nextRecord[field] = remoteObj[field];
+          if (field === 'technicianId') {
+            nextRecord.technicianName = remoteObj.technicianName;
+            nextRecord.technicianSignatureDataUrl = remoteObj.technicianSignatureDataUrl;
+          }
+        }
+        persisted = { record: nextRecord, base: nextBase };
+        onApplied?.(applied, defaults);
+        return applied;
       }),
   };
 }

@@ -114,4 +114,18 @@ describe('firestore.rules en sincronía con TypeScript', () => {
     const block = matchBlock(firestoreRules, 'match /settings/{id}');
     expect(block).toMatch(/!\(id in \['billing', 'whatsapp-agent'\]\)/);
   });
+
+  it('SHARED-10: inventario, compras, cuentas por pagar y órdenes exigen autoría firmada', () => {
+    expect(matchBlock(firestoreRules, 'match /inventoryMovements/{id}')).toContain("signedBy('userId')");
+    const purchases = matchBlock(firestoreRules, 'match /purchases/{id}');
+    expect(purchases).toContain("signedByMap('createdBy', 'userId')");
+    expect(purchases).toContain("signedBy('voidedByUid')");
+    expect(purchases).toContain("signedByMap('updatedBy', 'userId')");
+    expect(matchBlock(firestoreRules, 'match /payableAccounts/{id}')).toContain("appendsOneOwnEntry('payments', 'userId')");
+    expect(matchBlock(firestoreRules, 'match /inventoryItems/{id}')).toContain("signedByMap('archivedBy', 'userId')");
+    const orders = matchBlock(firestoreRules, 'match /serviceRecords/{id}');
+    expect(orders).toContain("signedBy('depositByUid')");
+    expect(orders).toContain("signedBy('deliveredByUid')");
+    expect(orders).toContain("signedByMap('intakeOverride', 'byUid')");
+  });
 });

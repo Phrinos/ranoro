@@ -60,31 +60,42 @@ function QuoteInboxList() {
   const raw = searchParams.get("estado");
   const status: QuoteRequestStatus = isQuoteRequestStatus(raw) ? raw : "nueva";
 
-  const [requests, setRequests] = useState<QuoteRequest[]>([]);
-  const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
   const [reloadKey, setReloadKey] = useState(0);
+  const queryKey = `${status}:${reloadKey}`;
+  const [snapshot, setSnapshot] = useState<{ key: string; requests: QuoteRequest[]; loadState: "loading" | "ready" | "error" }>({
+    key: "",
+    requests: [],
+    loadState: "loading",
+  });
 
   useEffect(() => {
     let cancelled = false;
-    setLoadState("loading");
-    setRequests([]);
     const unsub = quoteRequestService.onQuoteRequestsUpdate(
       status,
       (list) => {
         if (cancelled) return;
-        setRequests(list);
-        setLoadState("ready");
+        setSnapshot({ key: queryKey, requests: list, loadState: "ready" });
       },
       // Un permission-denied pasajero (renovación del token) no vacía la lista ya cargada.
       () => {
-        if (!cancelled) setLoadState((prev) => (prev === "ready" ? prev : "error"));
+        if (!cancelled) {
+          setSnapshot((prev) =>
+            prev.key === queryKey && prev.loadState === "ready"
+              ? prev
+              : { key: queryKey, requests: [], loadState: "error" },
+          );
+        }
       },
     );
     return () => {
       cancelled = true;
       unsub();
     };
-  }, [status, reloadKey]);
+  }, [status, queryKey]);
+
+  const active = snapshot.key === queryKey;
+  const requests = active ? snapshot.requests : [];
+  const loadState = active ? snapshot.loadState : "loading";
 
   const changeTab = (value: string) => {
     const params = new URLSearchParams(searchParams.toString());

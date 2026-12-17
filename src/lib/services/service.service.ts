@@ -19,7 +19,7 @@ import {
   type Transaction,
 } from 'firebase/firestore';
 import { db } from '../firebaseClient';
-import type { Payment, ServiceRecord, User } from '@/types';
+import type { Payment, ServiceRecord, User, Vehicle } from '@/types';
 import { cleanObjectForFirestore } from '../forms';
 import {
   DERIVED_FIELDS,
@@ -63,6 +63,7 @@ import { needsPaymentFolio } from '../pos/sale-math';
 import {
   APPOINTMENT_FIELDS,
   APPOINTMENT_KIND_LABELS,
+  MIN_INTAKE_OVERRIDE_REASON,
   appointmentKindOf,
   balancePaymentsOf,
   depositAmountFor,
@@ -80,7 +81,7 @@ import {
 } from '../bodywork-flow';
 
 // `totalCost` primero: es el que guarda el editor (Σ partidas) y el que se cobra. El `total` legacy solo si falta (SRV-25).
-const pickTotal = (o: any): number => {
+const pickTotal = (o: Record<string, unknown> | null | undefined): number => {
   if (!o) return 0;
   const candidates = [o.totalCost, o.total, o.Total, o.serviceTotal];
   for (const c of candidates) {
@@ -90,7 +91,7 @@ const pickTotal = (o: any): number => {
   return 0;
 };
 
-const buildVehicleIdentifier = (v: any | null | undefined) => {
+const buildVehicleIdentifier = (v: Partial<Vehicle> | null | undefined) => {
   if (!v) return undefined;
   const parts = [v.make, v.model].filter(Boolean).join(' ');
   const year = v.year ? ` (${v.year})` : '';
@@ -100,32 +101,32 @@ const buildVehicleIdentifier = (v: any | null | undefined) => {
 };
 
 // --- DENORMALIZATION: Central function to enrich service data ---
-async function denormalizeService(base: any): Promise<any> {
-  const serviceData = { ...base };
+async function denormalizeService(base: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const serviceData: Record<string, unknown> = { ...base };
   // Caja y reportes cuentan la orden por su fecha de entrega: una «Entregado» sin ella no existe para el dinero.
   Object.assign(serviceData, deliveryDatePatch(serviceData));
 
   // 1. Vehicle Denormalization
-  let vehicle = serviceData.vehicle || null;
-  if (!vehicle && serviceData.vehicleId) {
+  let vehicle = (serviceData.vehicle as Partial<Vehicle> | null | undefined) || null;
+  if (!vehicle && typeof serviceData.vehicleId === 'string' && serviceData.vehicleId) {
     vehicle = (await vehicleService.getVehicleById(serviceData.vehicleId)) || null;
   }
   if (vehicle) {
     serviceData.vehicleIdentifier = buildVehicleIdentifier(vehicle);
     serviceData.customerName = vehicle.ownerName || serviceData.customerName;
-    const vp = (vehicle as any).ownerPhone;
+    const vp = vehicle.ownerPhone;
     if (vp !== null && vp !== undefined && String(vp).trim()) {
       serviceData.customerPhone = String(vp);
     }
   }
 
   // 2. User (Advisor/Technician) Denormalization
-  const getUser = async (id?: string, name?: string): Promise<User | null> => {
-    if (id) {
+  const getUser = async (id?: unknown, name?: unknown): Promise<User | null> => {
+    if (typeof id === 'string' && id) {
       const userDoc = await adminService.getDocById('users', id);
-      if (userDoc) return userDoc as User;
+      if (userDoc) return userDoc as unknown as User;
     }
-    if (name) {
+    if (typeof name === 'string' && name) {
       const users = await adminService.onUsersUpdatePromise();
       const normName = name.toLowerCase().trim();
       return users.find((u) => typeof u.name === 'string' && u.name.toLowerCase().trim() === normName) || null;
@@ -250,11 +251,11 @@ const onServiceRecordUpdate = (serviceId: string, callback: (service: ServiceRec
   );
 };
 
-const getDocById = async (collectionName: 'serviceRecords', id: string): Promise<any> => {
+const getDocById = async (collectionName: 'serviceRecords', id: string): Promise<ServiceRecord | null> => {
   if (!db) throw new Error('Database not initialized.');
   const ref = doc(db, collectionName, id);
   const snap = await getDoc(ref);
-  return snap.exists() ? ({ id: snap.id, ...snap.data() } as any) : null;
+  return snap.exists() ? ({ id: snap.id, ...snap.data() } as ServiceRecord) : null;
 };
 
 export interface SaveServiceInput {
@@ -393,7 +394,7 @@ const updateService = async (id: string, data: Partial<ServiceRecord>) => {
   const serviceSnap = await getDoc(serviceRef);
   if (!serviceSnap.exists()) throw new Error('Service to update not found.');
 
-  const merged = { ...(serviceSnap.data() as any), ...data, id };
+  const merged: Record<string, unknown> = { ...serviceSnap.data(), ...data, id };
   const denormalized = await denormalizeService(merged);
 
   const batch = writeBatch(db);
@@ -402,7 +403,7 @@ const updateService = async (id: string, data: Partial<ServiceRecord>) => {
   // campos de texto (cancellationReason…), y con CFDI vigente las reglas lo toman como cambio de un campo bloqueado.
   batch.set(serviceRef, cleanObjectForFirestore(data), { merge: true });
 
-  const publicId = denormalized.publicId || id;
+  const publicId = typeof denormalized.publicId === 'string' && denormalized.publicId ? denormalized.publicId : id;
   const publicRef = doc(db, 'publicServices', publicId);
   const publicData: Record<string, unknown> = buildPublicData(denormalized);
   // En producción el createdAt de las órdenes viejas es el centinela serializado ({_methodName}): no se copia.
@@ -448,6 +449,46 @@ export const serviceFeeCashId = (serviceId: string, index: number) => `${service
 /** Ids fijos del anticipo (D30): uno por orden, así un reintento o un doble clic no lo cobran dos veces. */
 export const serviceDepositCashId = (serviceId: string) => `${serviceId}__deposit`;
 export const serviceDepositFeeCashId = (serviceId: string) => `${serviceId}__deposit_fee`;
+/** Id fijo de la devolución en caja cuando el anticipo cobrado superó el total final de la orden al entregarla. */
+export const serviceDepositExcessCashId = (serviceId: string) => `${serviceId}__deposit_excess`;
+
+export interface ServiceCashWrite {
+  id: string;
+  type: 'Entrada' | 'Salida';
+  amount: number;
+  method: string;
+  folio?: string;
+  fee: boolean;
+}
+
+/** Movimientos de caja (cobros y comisiones de terminal) del cobro final de una orden, conservando el folio de cada pago. */
+export function buildServicePaymentCashWrites(serviceId: string, payments: ReadonlyArray<Payment>): ServiceCashWrite[] {
+  const cashWrites: ServiceCashWrite[] = [];
+  payments.forEach((payment, i) => {
+    if (payment.method !== 'Crédito') {
+      const folio = typeof payment.folio === 'string' && payment.folio.trim() ? payment.folio.trim() : undefined;
+      cashWrites.push({
+        id: servicePaymentCashId(serviceId, i),
+        type: 'Entrada',
+        amount: payment.amount,
+        method: payment.method,
+        ...(folio ? { folio } : {}),
+        fee: false,
+      });
+    }
+    const fee = round2(payment.amount * commissionRate(payment.method));
+    if (fee > 0) {
+      cashWrites.push({
+        id: serviceFeeCashId(serviceId, i),
+        type: 'Salida',
+        amount: fee,
+        method: payment.method,
+        fee: true,
+      });
+    }
+  });
+  return cashWrites;
+}
 
 /** Insumos de inventario de las partidas, sumados por artículo (los repetidos no se pisan). */
 export function aggregateServiceSupplies(serviceItems: unknown): Record<string, number> {
@@ -485,6 +526,10 @@ export const isBeingInvoiced = (record: Record<string, unknown>, now: Date): boo
 export interface CompleteServiceInput {
   serviceId: string;
   payments: ReadonlyArray<{ method?: unknown; amount?: unknown; folio?: unknown }>;
+  /** Cuando el anticipo supera el total al entregar: método de devolución de la diferencia (default: Efectivo). */
+  refundMethod?: DepositPaymentMethod;
+  /** Folio o referencia si la devolución de excedente es por Tarjeta o Transferencia. */
+  refundFolio?: string;
   nextServiceInfo?: unknown;
   actor: CashActor | null;
 }
@@ -493,6 +538,8 @@ export interface CompleteServiceResult {
   /** La orden como quedó (para el ticket y el enlace). */
   record: ServiceRecord;
   deliveryDateTime: string;
+  /** Excedente de anticipo devuelto al cliente en caja (0 si no hubo). */
+  excessRefunded: number;
 }
 
 function normalizePayments(raw: CompleteServiceInput['payments'], date: string): Payment[] {
@@ -503,6 +550,9 @@ function normalizePayments(raw: CompleteServiceInput['payments'], date: string):
     if (amount === 0) continue;
     const method = typeof p?.method === 'string' ? p.method.trim() : '';
     if (!method) throw new ServiceOrderError('INVALID', 'Falta el método de un pago.');
+    if (method === 'Crédito') {
+      throw new ServiceOrderError('INVALID', 'Las órdenes de servicio no se cobran a crédito: elige Efectivo, Tarjeta o Transferencia.');
+    }
     if (!isOfferedPaymentMethod(method)) throw new ServiceOrderError('INVALID', `«${method}» ya no se ofrece como forma de pago.`);
     const folio = typeof p?.folio === 'string' ? p.folio.trim() : '';
     out.push({ method: method as Payment['method'], amount, date, ...(folio ? { folio } : {}) });
@@ -551,30 +601,46 @@ const completeService = async (input: CompleteServiceInput): Promise<CompleteSer
     const total = round2(Number(data.totalCost) || 0);
     const deposit = depositPaid(data);
     const due = round2(total - deposit);
-    if (due < 0) {
-      throw new ServiceOrderError(
-        'TOTAL_MISMATCH',
-        `El anticipo (${formatMXN(deposit)}) es mayor que el total de la orden (${formatMXN(total)}): corrige las piezas antes de entregar.`,
-      );
-    }
-    const paid = round2(payments.reduce((sum, p) => sum + p.amount, 0));
-    if (Math.abs(due - paid) > 0.005) {
-      throw new ServiceOrderError(
-        'TOTAL_MISMATCH',
-        deposit > 0
-          ? `Faltan por cobrar ${formatMXN(due)} (total ${formatMXN(total)} menos el anticipo de ${formatMXN(deposit)}) y los pagos suman ${formatMXN(paid)}. Vuelve a abrir el cobro.`
-          : `La orden suma ${formatMXN(total)} y los pagos ${formatMXN(paid)}. Vuelve a abrir el cobro.`,
-      );
+    const excessRefund = due < -0.005 ? round2(Math.abs(due)) : 0;
+    const refundMethod: DepositPaymentMethod = input.refundMethod ?? 'Efectivo';
+    const refundFolio = typeof input.refundFolio === 'string' ? input.refundFolio.trim() : '';
+
+    if (excessRefund > 0) {
+      if (payments.length > 0) {
+        throw new ServiceOrderError(
+          'TOTAL_MISMATCH',
+          `El anticipo (${formatMXN(deposit)}) ya supera el total (${formatMXN(total)}): no captures pagos nuevos; se devolverán ${formatMXN(excessRefund)}.`,
+        );
+      }
+      if (!isDepositPaymentMethod(refundMethod)) {
+        throw new ServiceOrderError('INVALID', 'Método inválido para devolver el excedente del anticipo.');
+      }
+      if (needsPaymentFolio(refundMethod) && !refundFolio) {
+        throw new ServiceOrderError('INVALID', `Falta el folio o referencia de la devolución con ${refundMethod}.`);
+      }
+    } else {
+      const paid = round2(payments.reduce((sum, p) => sum + p.amount, 0));
+      if (Math.abs(due - paid) > 0.005) {
+        throw new ServiceOrderError(
+          'TOTAL_MISMATCH',
+          deposit > 0
+            ? `Faltan por cobrar ${formatMXN(due)} (total ${formatMXN(total)} menos el anticipo de ${formatMXN(deposit)}) y los pagos suman ${formatMXN(paid)}. Vuelve a abrir el cobro.`
+            : `La orden suma ${formatMXN(total)} y los pagos ${formatMXN(paid)}. Vuelve a abrir el cobro.`,
+        );
+      }
     }
 
-    const cashWrites: Array<{ id: string; type: 'Entrada' | 'Salida'; amount: number; method: string; fee: boolean }> = [];
-    payments.forEach((payment, i) => {
-      if (payment.method !== 'Crédito') {
-        cashWrites.push({ id: servicePaymentCashId(serviceId, i), type: 'Entrada', amount: payment.amount, method: payment.method, fee: false });
-      }
-      const fee = round2(payment.amount * commissionRate(payment.method));
-      if (fee > 0) cashWrites.push({ id: serviceFeeCashId(serviceId, i), type: 'Salida', amount: fee, method: payment.method, fee: true });
-    });
+    const cashWrites = buildServicePaymentCashWrites(serviceId, payments);
+    if (excessRefund > 0) {
+      cashWrites.push({
+        id: serviceDepositExcessCashId(serviceId),
+        type: 'Salida',
+        amount: excessRefund,
+        method: refundMethod,
+        ...(refundFolio ? { folio: refundFolio } : {}),
+        fee: false,
+      });
+    }
     for (const w of cashWrites) {
       if ((await tx.get(doc(db, 'cashDrawerTransactions', w.id))).exists()) throw alreadyCharged();
     }
@@ -605,6 +671,7 @@ const completeService = async (input: CompleteServiceInput): Promise<CompleteSer
       stockDiscounted,
       deliveredByUid: actor.id,
       deliveredByName: actor.name,
+      ...(excessRefund > 0 ? { depositExcessRefunded: excessRefund, depositExcessRefundMethod: refundMethod } : {}),
       updatedAt: serverTimestamp(),
     };
     if (nextServiceInfo !== undefined) update.nextServiceInfo = nextServiceInfo;
@@ -633,30 +700,41 @@ const completeService = async (input: CompleteServiceInput): Promise<CompleteSer
       source: 'taller',
       createdAt: serverTimestamp(),
     };
+    const excessId = serviceDepositExcessCashId(serviceId);
     for (const w of cashWrites) {
-      tx.set(doc(db, 'cashDrawerTransactions', w.id), {
+      const concept = w.fee
+        ? `Comisión Terminal (${w.method}) - Servicio #${folio}`
+        : w.id === excessId
+          ? `Devolución de excedente de anticipo - Servicio #${folio}`
+          : `Pago de servicio #${folio}`;
+      tx.set(doc(db, 'cashDrawerTransactions', w.id), cleanObjectForFirestore({
         ...cashBase,
         type: w.type,
         amount: w.amount,
-        concept: w.fee ? `Comisión Terminal (${w.method}) - Servicio #${folio}` : `Pago de servicio #${folio}`,
+        concept,
         paymentMethod: w.method,
+        ...(w.fee ? {} : { folio: w.folio ?? null }),
         origin: (w.fee ? 'card_fee' : 'service') satisfies CashOrigin,
-      });
+      }));
     }
 
-    return { ...data, ...update, id: serviceId, updatedAt: deliveryDateTime } as unknown as ServiceRecord;
+    return { record: { ...data, ...update, id: serviceId, updatedAt: deliveryDateTime } as unknown as ServiceRecord, excessRefunded: excessRefund };
   });
 
-  const folio = displayServiceFolio(written);
-  const deposit = depositPaid(written);
-  const depositText = deposit > 0 ? `; anticipo previo de ${formatMXN(deposit)}, saldo cobrado ${formatMXN(payments.reduce((sum, p) => sum + p.amount, 0))}` : '';
-  await logAudit('Pagar', `Entregó y cobró la orden #${folio} por ${formatMXN(written.totalCost)} (${payments.map((p) => p.method).join(', ') || 'sin cobro'}${depositText}).`, {
+  const folio = displayServiceFolio(written.record);
+  const deposit = depositPaid(written.record);
+  const depositText = written.excessRefunded > 0
+    ? `; anticipo previo de ${formatMXN(deposit)}, excedente devuelto ${formatMXN(written.excessRefunded)} (${written.record.depositExcessRefundMethod ?? 'Efectivo'})`
+    : deposit > 0
+      ? `; anticipo previo de ${formatMXN(deposit)}, saldo cobrado ${formatMXN(payments.reduce((sum, p) => sum + p.amount, 0))}`
+      : '';
+  await logAudit('Pagar', `Entregó y cobró la orden #${folio} por ${formatMXN(written.record.totalCost)} (${payments.map((p) => p.method).join(', ') || (written.excessRefunded > 0 ? 'devolución de excedente' : 'sin cobro')}${depositText}).`, {
     entityType: 'Servicio',
     entityId: serviceId,
     userId: actor.id,
     userName: actor.name,
   });
-  return { record: written, deliveryDateTime };
+  return { record: written.record, deliveryDateTime, excessRefunded: written.excessRefunded };
 };
 
 export interface CancelServiceInput {
@@ -729,8 +807,10 @@ const cancelService = async (serviceId: string, input: CancelServiceInput): Prom
         ids.add(servicePaymentCashId(serviceId, i));
         ids.add(serviceFeeCashId(serviceId, i));
       });
+      ids.add(serviceDepositExcessCashId(serviceId));
     }
-    // El anticipo sigue D31 aunque la orden ya se hubiera entregado: se devuelve solo si la pintura no se pidió.
+    // Anticipo: si la orden ya se había entregado se anula la venta completa (incluye el anticipo); antes de entregar,
+    // sigue D31 (se devuelve solo si la pintura no se pidió).
     for (const id of depositIds) {
       if (deposit.refund) ids.add(id);
       else ids.delete(id);
@@ -771,7 +851,18 @@ const cancelService = async (serviceId: string, input: CancelServiceInput): Prom
       ...(deposit.refund ? { depositRefunded: true } : {}),
       updatedAt: serverTimestamp(),
     }));
-    if (publicSnap.exists()) tx.set(publicRef, { status: 'Cancelado', updatedAt: serverTimestamp() }, { merge: true });
+    if (publicSnap.exists()) {
+      const depositOutcome = deposit.refund ? 'refunded' : deposit.retained > 0 ? 'retained' : undefined;
+      tx.set(
+        publicRef,
+        cleanObjectForFirestore({
+          status: 'Cancelado',
+          ...(depositOutcome ? { depositOutcome } : {}),
+          updatedAt: serverTimestamp(),
+        }),
+        { merge: true },
+      );
+    }
     return { alreadyCancelled: false, wasDelivered, reversals: reversals.length, depositReversals, deposit, data };
   });
 
@@ -1279,6 +1370,75 @@ const withdrawIntakeProposal = async (serviceId: string, actorInput: CashActor |
   );
 };
 
+/**
+ * «Registrar ingreso hoy» (excepción con motivo): pasa una orden de carrocería con anticipo a «En Taller» aunque aún
+ * falten pintura o piezas de reemplazo, fijando la fecha compromiso, la etapa inicial y dejando el motivo auditable.
+ */
+const forceBodyworkIntake = async (
+  serviceId: string,
+  input: { reason: string },
+  actorInput: CashActor | null,
+): Promise<void> => {
+  if (!db) throw new Error('Database not initialized.');
+  const actor = requireActor(actorInput);
+  const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+  if (reason.length < MIN_INTAKE_OVERRIDE_REASON) {
+    throw new ServiceOrderError('INVALID', `Escribe el motivo del ingreso (al menos ${MIN_INTAKE_OVERRIDE_REASON} letras).`);
+  }
+  const closures = await promiseClosures();
+  const serviceRef = doc(db, 'serviceRecords', serviceId);
+  const now = new Date();
+  const nowIso = now.toISOString();
+
+  const out = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(serviceRef);
+    if (!snap.exists()) throw new ServiceOrderError('NOT_FOUND', 'La orden ya no existe.');
+    const current = snap.data() as Record<string, unknown>;
+    if (!isBodyworkOrder(current)) throw new ServiceOrderError('INVALID', 'El ingreso con excepción solo aplica a órdenes de carrocería.');
+    if (current.status === 'Entregado' || current.status === 'Cancelado') {
+      throw new ServiceOrderError('INVALID', 'La orden ya está cerrada.');
+    }
+    if (current.status === INTAKE_STATUS) {
+      throw new ServiceOrderError('INVALID', 'La orden ya está en el taller.');
+    }
+    if (!hasDeposit(current)) {
+      throw new ServiceOrderError('INVALID', 'Registra el anticipo antes de ingresar el vehículo al taller.');
+    }
+    const publicRef = publicRefOf(current, serviceId);
+    const publicSnap = await tx.get(publicRef);
+
+    const extras = bodyworkWriteExtras({
+      remote: current,
+      writes: { status: INTAKE_STATUS },
+      actor,
+      now,
+      options: { closures },
+    });
+    const update: Record<string, unknown> = {
+      status: INTAKE_STATUS,
+      receptionDateTime: nowIso,
+      intakeOverride: { reason, at: nowIso, byUid: actor.id, byName: actor.name },
+      ...extras,
+    };
+    const write: Record<string, unknown> = { ...cleanObjectForFirestore(update), updatedAt: serverTimestamp() };
+    for (const field of APPOINTMENT_FIELDS) write[field] = deleteField();
+    tx.update(serviceRef, write);
+
+    const nextOrder = withoutFields({ ...current, ...update, id: serviceId }, APPOINTMENT_FIELDS);
+    writePublicCopy(tx, publicRef, publicSnap, nextOrder, APPOINTMENT_FIELDS);
+    return nextOrder;
+  });
+
+  const promiseText = typeof out.promisedDeliveryDate === 'string' && out.promisedDeliveryDate
+    ? ` (compromiso ${formatDayKey(out.promisedDeliveryDate, 'dd/MM/yyyy')})`
+    : '';
+  await logAudit(
+    'Editar',
+    `Registró el ingreso hoy de la orden #${displayServiceFolio({ ...out, id: serviceId })} por excepción${promiseText}. Motivo: ${reason}`,
+    { entityType: 'Servicio', entityId: serviceId, userId: actor.id, userName: actor.name },
+  );
+};
+
 export const serviceService = {
   onActiveServicesUpdate,
   onHistoricalServicesUpdate,
@@ -1298,4 +1458,5 @@ export const serviceService = {
   updatePaintSupply,
   proposeIntake,
   withdrawIntakeProposal,
+  forceBodyworkIntake,
 };

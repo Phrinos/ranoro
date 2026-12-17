@@ -81,6 +81,8 @@ export const QUOTE_FORM_FIELDS = {
   // contraseñas lo llenaría y el cliente vería «enviado» sin que se guardara nada.
   honeypot: 'cq_x7',
   elapsedMs: 'elapsedMs',
+  /** Llave idempotente del intento: un reintento tras corte de red devuelve ok sin duplicar solicitud ni cupo (C19-COTIZA-REQID). */
+  requestId: 'requestId',
 } as const;
 
 export type QuoteFieldName = keyof typeof QUOTE_FORM_FIELDS;
@@ -168,6 +170,15 @@ export function sniffImageType(bytes: Uint8Array): QuotePhoto['contentType'] | n
 }
 
 export const photoExtension = (contentType: QuotePhoto['contentType']): string => (contentType === 'image/webp' ? 'webp' : 'jpg');
+
+const QUOTE_REQUEST_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
+
+/** Llave de idempotencia del formulario /cotiza: exige entropía mínima (16–64 chars URL-safe) para evitar colisiones. */
+export function normalizeQuoteRequestId(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return QUOTE_REQUEST_ID_RE.test(trimmed) ? trimmed : null;
+}
 
 /** La IP del cliente sale de una sola fuente para todo el sitio (Corte 14): src/lib/client-ip.ts. */
 export { clientIpFromForwardedFor } from '@/lib/client-ip';

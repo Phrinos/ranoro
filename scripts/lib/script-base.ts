@@ -45,7 +45,7 @@ export function enteroPositivo(nombre: string, bandera: string, v: string | unde
   return n;
 }
 
-function guardaDeCarril(nombre: string) {
+export function guardaDeCarril(nombre: string) {
   const declaran = ['.env.development.local', '.env.production.local'].filter((f) => {
     const ruta = join(RAIZ, f);
     return existsSync(ruta) && /^\s*(export\s+)?FIRESTORE_EMULATOR_HOST\s*=\s*\S/m.test(readFileSync(ruta, 'utf8'));

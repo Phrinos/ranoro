@@ -63,7 +63,7 @@ export function GlobalPricesTab({ groups, oils, partTypes, onSaveOils, onSavePar
     }
   }, [oils]);
 
-  const updateOilField = (id: string, field: keyof OilType, value: any) => {
+  const updateOilField = <K extends keyof OilType>(id: string, field: K, value: OilType[K]) => {
     setDraftOils(prev => prev.map(o => o.id === id ? { ...o, [field]: value } : o));
   };
 

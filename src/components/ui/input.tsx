@@ -29,7 +29,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
 
     // Mantener no-controlado si no pasan `value`
     const hasValue = Object.prototype.hasOwnProperty.call(props, "value");
-    const valueProp = hasValue ? { value: (props as any).value ?? "" } : {};
+    const valueProp = hasValue ? { value: props.value ?? "" } : {};
 
     const sizeClasses =
       size === "sm"
@@ -54,7 +54,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
           {...valueProp}
           aria-invalid={invalid || undefined}
           // Bloquear rueda del mouse en inputs numéricos (evita cambios accidentales)
-          onWheel={type === "number" ? (e) => (e.target as HTMLInputElement).blur() : (props as any).onWheel}
+          onWheel={type === "number" ? (e) => (e.target as HTMLInputElement).blur() : props.onWheel}
           className={cn(
             // Base
             "block w-full rounded-md border bg-card text-foreground placeholder:text-subtle-foreground outline-hidden transition",

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   forwardedFor: null as string | null,
+  exists: vi.fn(),
   reserve: vi.fn(),
   create: vi.fn(),
   release: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock('@/lib/server/quote-requests', async (importActual) => {
   const actual = await importActual<typeof import('@/lib/server/quote-requests')>();
   return {
     ...actual,
+    quoteRequestExists: mocks.exists,
     reserveQuoteQuota: mocks.reserve,
     createQuoteRequest: mocks.create,
     releaseQuoteQuota: mocks.release,
@@ -27,8 +29,8 @@ vi.mock('@/lib/server/quote-requests', async (importActual) => {
 });
 
 import { submitQuoteRequest } from '@/app/(site)/cotiza/actions';
-import { prepareQuotePhotos } from '@/lib/server/quote-requests';
-import { QUOTE_FORM_FIELDS, QUOTE_LIMITS } from '@/lib/quote-requests/shared';
+import { prepareQuotePhotos, quoteRequestDocId } from '@/lib/server/quote-requests';
+import { QUOTE_FORM_FIELDS, QUOTE_LIMITS, normalizeQuoteRequestId } from '@/lib/quote-requests/shared';
 
 const WEBP_HEADER = [0x52, 0x49, 0x46, 0x46, 0x20, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x4c];
 /** Foto WebP (por sus bytes) del tamaño exacto pedido. */
@@ -71,8 +73,9 @@ function nextClient(): string {
 }
 
 beforeEach(() => {
+  mocks.exists.mockReset().mockResolvedValue(false);
   mocks.reserve.mockReset().mockResolvedValue('ok');
-  mocks.create.mockReset().mockResolvedValue('req-nueva');
+  mocks.create.mockReset().mockResolvedValue({ id: 'req-nueva', alreadyCreated: false });
   mocks.release.mockReset().mockResolvedValue(undefined);
   vi.spyOn(console, 'info').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -147,6 +150,44 @@ describe('submitQuoteRequest: cortes antes de guardar', () => {
     const r = await submitQuoteRequest(quoteForm({ [QUOTE_FORM_FIELDS.photos]: photos }));
     expect(r).toMatchObject({ ok: false, fieldErrors: { photos: expect.stringMatching(/hasta 6 fotos/) } });
     expect(mocks.reserve).not.toHaveBeenCalled();
+  });
+
+  it('C19-COTIZA-REQID: un reintento con requestId ya guardado devuelve ok sin reservar cupo ni crear otra solicitud', async () => {
+    nextClient();
+    const requestId = '550e8400-e29b-41d4-a716-446655440000';
+    mocks.exists.mockResolvedValue(true);
+    const r = await submitQuoteRequest(quoteForm({ [QUOTE_FORM_FIELDS.requestId]: requestId }));
+    expect(r).toEqual({ ok: true });
+    expect(mocks.exists).toHaveBeenCalledWith({ fake: 'db' }, requestId);
+    expect(mocks.reserve).not.toHaveBeenCalled();
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it('C19-COTIZA-REQID: si dos envíos concurrentes chocan en create (alreadyCreated), devuelve el cupo y responde ok', async () => {
+    const ip = nextClient();
+    const requestId = '550e8400-e29b-41d4-a716-446655440001';
+    mocks.create.mockResolvedValue({ id: quoteRequestDocId(requestId), alreadyCreated: true });
+    const r = await submitQuoteRequest(quoteForm({ [QUOTE_FORM_FIELDS.requestId]: requestId }));
+    expect(r).toEqual({ ok: true });
+    expect(mocks.create).toHaveBeenCalledWith(
+      { fake: 'db' },
+      { fake: 'bucket' },
+      expect.objectContaining({ requestId }),
+    );
+    expect(mocks.release).toHaveBeenCalledTimes(1);
+    expect(mocks.release.mock.calls[0][1]).toBe(ip);
+  });
+
+  it('C19-COTIZA-REQID: normalizeQuoteRequestId y quoteRequestDocId validan entropía y determinismo', () => {
+    expect(normalizeQuoteRequestId('corto')).toBeNull();
+    expect(normalizeQuoteRequestId('invalid space 12345678')).toBeNull();
+    expect(normalizeQuoteRequestId('550e8400-e29b-41d4-a716-446655440000')).toBe('550e8400-e29b-41d4-a716-446655440000');
+    const a = quoteRequestDocId('550e8400-e29b-41d4-a716-446655440000');
+    const b = quoteRequestDocId('550e8400-e29b-41d4-a716-446655440000');
+    const c = quoteRequestDocId('550e8400-e29b-41d4-a716-446655440009');
+    expect(a).toMatch(/^req_[0-9a-f]{24}$/);
+    expect(a).toBe(b);
+    expect(a).not.toBe(c);
   });
 });
 

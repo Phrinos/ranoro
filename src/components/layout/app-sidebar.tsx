@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { LogOut, Menu, Plus, UserRound } from "lucide-react";
@@ -110,7 +110,7 @@ function NavPanel({
             if (guardLeave(event)) onNavigate?.();
           }}
           aria-label="Ranoro, ir al inicio"
-          className="inline-flex rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+          className="inline-flex min-h-touch items-center rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring lg:min-h-0"
         >
           <RanoroLogo className="h-8" alt="" priority />
         </Link>
@@ -212,6 +212,8 @@ function NavPanel({
  */
 function AppSidebarInner({ currentUser, onLogout }: AppSidebarProps) {
   const [open, setOpen] = useState(false);
+  const drawerId = useId();
+  const sheetContentRef = useRef<HTMLDivElement>(null);
   const { permissions } = usePermissionsState();
   const { config } = useWorkshopConfig();
   const home = homeHref(permissions, config.features, currentUser.role) ?? "/dashboard";
@@ -230,6 +232,7 @@ function AppSidebarInner({ currentUser, onLogout }: AppSidebarProps) {
           className="size-touch"
           aria-label="Abrir menú"
           aria-expanded={open}
+          aria-controls={drawerId}
           onClick={() => setOpen(true)}
         >
           <Menu className="h-5 w-5" aria-hidden="true" />
@@ -238,7 +241,7 @@ function AppSidebarInner({ currentUser, onLogout }: AppSidebarProps) {
           href={home}
           onClick={(event) => void guardLeave(event)}
           aria-label="Ranoro, ir al inicio"
-          className="inline-flex items-center rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+          className="inline-flex min-h-touch items-center rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
           <RanoroLogo className="h-7" alt="" priority />
         </Link>
@@ -252,7 +255,20 @@ function AppSidebarInner({ currentUser, onLogout }: AppSidebarProps) {
       </header>
 
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="left" className="w-[85vw] max-w-xs border-sidebar-border bg-sidebar p-0 print:hidden">
+        <SheetContent
+          ref={sheetContentRef}
+          id={drawerId}
+          side="left"
+          // H44: evita que el foco inicial del menú móvil caiga en «Salir»; lo coloca en el botón Cerrar del cajón.
+          onOpenAutoFocus={(event) => {
+            const closeBtn = sheetContentRef.current?.querySelector<HTMLElement>("[data-sheet-close]");
+            if (closeBtn) {
+              event.preventDefault();
+              closeBtn.focus({ preventScroll: true });
+            }
+          }}
+          className="w-[85vw] max-w-xs border-sidebar-border bg-sidebar p-0 print:hidden"
+        >
           <SheetHeader className="sr-only">
             <SheetTitle>Menú</SheetTitle>
             <SheetDescription>Módulos de Ranoro</SheetDescription>

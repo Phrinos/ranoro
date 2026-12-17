@@ -39,7 +39,6 @@ export function ServicesProvider({ children }: { children: React.ReactNode }) {
   const [shareDialog, setShareDialog] = useState<DialogState<ServiceRecord>>(CLOSED_DIALOG);
 
   useEffect(() => {
-    setIsLoading(true);
     const unsubs = [
       vehicleService.onVehiclesUpdate(setVehicles),
       inventoryService.onServiceTypesUpdate(setServiceTypes),

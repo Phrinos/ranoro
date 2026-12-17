@@ -23,6 +23,7 @@ import type * as BodyworkFlow from '../../src/lib/bodywork-flow';
 import type * as BodyworkOrder from '../../src/lib/bodywork-order';
 import type * as BusinessDays from '../../src/lib/business-days';
 import type * as FinanceMetrics from '../../src/lib/finance-metrics';
+import type * as PricingCatalog from '../../src/lib/pricing/catalog';
 import type * as PublicService from '../../src/lib/public-service';
 
 const TZ = 'America/Mexico_City';
@@ -57,6 +58,7 @@ const { depositAmountFor, depositCancellation } = (await import(deLib('bodywork-
 const { appendStageLog, bodyworkWriteExtras, deliveryStageExtras } = (await import(deLib('bodywork-order.ts'))) as typeof BodyworkOrder;
 const { isBusinessDayMX } = (await import(deLib('business-days.ts'))) as typeof BusinessDays;
 const { classifyCashTx, commissionRate, paymentsCommission } = (await import(deLib('finance-metrics.ts'))) as typeof FinanceMetrics;
+const { DEFAULT_PART_TYPES } = (await import(deLib('pricing/catalog.ts'))) as typeof PricingCatalog;
 const { toPublicServiceData } = (await import(deLib('public-service.ts'))) as typeof PublicService;
 
 initializeApp({ projectId });
@@ -223,6 +225,43 @@ poner('purchases', 'emu-pur-1', {
 poner('payableAccounts', 'emu-pur-1', {
   supplierId: 'emu-sup-1', supplierName: 'Proveedor Sintético', invoiceId: 'EMU-F-0001', invoiceDate: iso(-1, '10:30'), dueDate: dia(14),
   totalAmount: 300, paidAmount: 0, payments: [], status: 'Pendiente', purchaseId: 'emu-pur-1', ...meta,
+});
+
+// ── Lista de precios de mecánica (CAT-16, CAT-17, CAT-31; visible con features.mecanica=true) ─────────────────
+for (const [i, pt] of DEFAULT_PART_TYPES.entries()) {
+  poner('partTypesCatalog', `emu-part-${i + 1}`, { name: pt.name, unit: pt.unit, order: i, ...meta });
+}
+poner('oilsCatalog', 'main', {
+  oils: [
+    { id: 'emu-oil-1', name: 'Sintético 5W-30', brand: 'Mobil 1', viscosity: '5W-30', costPerLiter: 95, pricePerLiter: 160 },
+    { id: 'emu-oil-2', name: 'Semisintético 10W-30', brand: 'Castrol', viscosity: '10W-30', costPerLiter: 70, pricePerLiter: 120 },
+  ],
+  ...meta,
+});
+poner('pricingGroups', 'emu-pg-1', {
+  name: 'Sedán 4 cil. (EMU)',
+  vehicles: [{ make: 'NISSAN', model: 'VERSA', yearFrom: 2015, yearTo: 2022, engine: '1.6L' }],
+  oilCapacityLiters: 4.3,
+  defaultOilId: 'emu-oil-1',
+  parts: [
+    { id: 'emu-vp-1', typeName: 'Filtro de Aceite', typeId: 'emu-part-4', brand: 'Fram', partNumber: 'PH6607', cost: 60, price: 120, unit: 'pieza' },
+    { id: 'emu-vp-2', typeName: 'Bujía Iridio', typeId: 'emu-part-3', brand: 'NGK', partNumber: 'LZKAR6AP-11', cost: 110, price: 210, unit: 'pieza' },
+  ],
+  services: [
+    {
+      id: 'emu-st-1',
+      name: 'Cambio de aceite sintético',
+      laborCost: 120,
+      laborPrice: 250,
+      components: [
+        { type: 'oil', oilId: 'emu-oil-1', oilName: 'Sintético 5W-30', useOilCapacity: true },
+        { type: 'part', partId: 'emu-vp-1', partName: 'Filtro de Aceite', quantity: 1 },
+      ],
+    },
+  ],
+  createdAt: iso(-60, '10:00'),
+  updatedAt: iso(-60, '10:00'),
+  ...meta,
 });
 
 // ── Servicios (uno por estado) ────────────────────────────────────────────────

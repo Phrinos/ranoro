@@ -45,8 +45,7 @@ export default tseslint.config(
       ...nextPlugin.configs['core-web-vitals'].rules,
       '@next/next/no-img-element': 'off',
 
-      // React Hooks (v7). Fuera por ahora, medidas el 15-dic-2026: set-state-in-effect (24), refs (11),
-      // incompatible-library (11) y preserve-manual-memoization (1); se encienden al refactorizar esos efectos (acta 018).
+      // React Hooks (v7) completo (C18-HOOKS-4).
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
       'react-hooks/static-components': 'error',
@@ -57,13 +56,17 @@ export default tseslint.config(
       'react-hooks/error-boundaries': 'error',
       'react-hooks/purity': 'error',
       'react-hooks/set-state-in-render': 'error',
+      'react-hooks/set-state-in-effect': 'error',
+      'react-hooks/refs': 'error',
+      'react-hooks/incompatible-library': 'error',
+      'react-hooks/preserve-manual-memoization': 'error',
       'react-hooks/unsupported-syntax': 'warn',
       'react-hooks/config': 'error',
       'react-hooks/gating': 'error',
 
       // TypeScript
       '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
-      '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/no-empty-object-type': 'off',
       '@typescript-eslint/ban-ts-comment': 'off',
       '@typescript-eslint/triple-slash-reference': 'off',

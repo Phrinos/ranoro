@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PAYMENT_METHODS } from '@/types';
+import { PAYMENT_METHODS, SERVICE_PAYMENT_METHODS } from '@/types';
 import { isOfferedPaymentMethod } from '@/lib/finance-metrics';
 import { posFormSchema } from '@/schemas/pos-form-schema';
 import { paymentDetailsSchema } from '@/schemas/payment-details-form-schema';
@@ -28,5 +28,14 @@ describe('D25: los plazos de 9 a 24 MSI ya no entran por ningún formulario de c
   it.each(['Efectivo', 'Tarjeta', 'Tarjeta 3 MSI', 'Tarjeta 6 MSI', 'Transferencia'])('%s sigue entrando', (method) => {
     expect(posFormSchema.safeParse(venta(method)).success).toBe(true);
     expect(paymentDetailsSchema.safeParse(cobro(method)).success).toBe(true);
+  });
+
+  it('las órdenes de servicio ya no aceptan «Crédito» (no genera CxC); POS sí lo conserva (D19)', () => {
+    expect(SERVICE_PAYMENT_METHODS).not.toContain('Crédito');
+    expect(PAYMENT_METHODS).toContain('Crédito');
+    const orderCredit = paymentDetailsSchema.safeParse(cobro('Crédito'));
+    expect(orderCredit.success).toBe(false);
+    expect(mensajes(orderCredit)).toContain('Las órdenes de servicio no se cobran a crédito: elige Efectivo, Tarjeta o Transferencia.');
+    expect(posFormSchema.safeParse({ ...venta('Crédito'), customerName: 'Ana López' }).success).toBe(true);
   });
 });

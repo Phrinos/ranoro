@@ -13,7 +13,7 @@ import { serviceLineOf } from "@/lib/bodywork";
 
 interface VehicleInfoCardProps {
   vehicles: Vehicle[];
-  onEditVehicle?: (vehicle: Vehicle) => void;
+  onEditVehicle?: (vehicle: Partial<Vehicle>) => void;
   initialVehicleId?: string;
   /** Sin «Cambiar vehículo» ni alta: el rol no puede cambiar el vehículo de la orden. */
   readOnly?: boolean;
@@ -190,7 +190,7 @@ export function VehicleInfoCard({
         onNewVehicle={(plate) => {
           // Caller handles new vehicle dialog since we need full vehicle creation flow
           setDialogOpen(false);
-          if (onEditVehicle) onEditVehicle({ licensePlate: plate } as any);
+          if (onEditVehicle) onEditVehicle({ licensePlate: plate });
         }}
       />
     </>

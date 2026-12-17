@@ -73,7 +73,6 @@ function SolicitudDetail({ id }: { id: string }) {
   useEffect(() => {
     let cancelled = false;
     let unsub: (() => void) | null = null;
-    setState("loading");
     quoteRequestService
       .getQuoteRequest(id)
       .then((first) => {
@@ -117,7 +116,7 @@ function SolicitudDetail({ id }: { id: string }) {
     return (
       <Card className="mx-auto mt-10 flex max-w-md flex-col items-center gap-3 p-8 text-center">
         <p className="font-semibold">No se pudo cargar la solicitud.</p>
-        <Button variant="outline" onClick={() => setReloadKey((k) => k + 1)}>
+        <Button variant="outline" onClick={() => { setState("loading"); setReloadKey((k) => k + 1); }}>
           <RotateCcw className="mr-2 h-4 w-4" aria-hidden="true" />
           Reintentar
         </Button>

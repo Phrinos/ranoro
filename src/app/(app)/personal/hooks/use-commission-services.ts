@@ -14,28 +14,39 @@ interface CommissionServices {
 
 /** Órdenes entregadas en el mes (CDMX, por `deliveryDateTime`): lo único que necesita el cálculo de comisiones. */
 export function useCommissionServices(monthKey: string): CommissionServices {
-  const [services, setServices] = useState<DocWithId[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState<Error | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const queryKey = `${monthKey}:${attempt}`;
+  const [snapshot, setSnapshot] = useState<{ key: string; services: DocWithId[]; loaded: boolean; error: Error | null }>({
+    key: "",
+    services: [],
+    loaded: false,
+    error: null,
+  });
 
   useEffect(() => {
     let cancelled = false;
-    setLoaded(false);
-    setError(null);
     const unsub = subscribeDateRange("serviceRecords", "deliveryDateTime", mxMonthRange(monthKey), (docs, meta) => {
       if (cancelled) return;
-      setServices(docs.filter((d) => d.status === "Entregado"));
-      setError(meta.error);
-      setLoaded(meta.loaded);
+      setSnapshot({
+        key: queryKey,
+        services: docs.filter((d) => d.status === "Entregado"),
+        loaded: meta.loaded,
+        error: meta.error,
+      });
     });
     return () => {
       cancelled = true;
       unsub();
     };
-  }, [monthKey, attempt]);
+  }, [monthKey, queryKey]);
 
   const retry = useCallback(() => setAttempt((a) => a + 1), []);
 
-  return { services, isLoading: !loaded && !error, error, retry };
+  const active = snapshot.key === queryKey;
+  return {
+    services: active ? snapshot.services : [],
+    isLoading: !active || (!snapshot.loaded && !snapshot.error),
+    error: active ? snapshot.error : null,
+    retry,
+  };
 }

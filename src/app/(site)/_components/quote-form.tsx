@@ -2,7 +2,7 @@
 
 // «Cotiza con fotos» (D18, Corte 11): la única isla del formulario. Sin `cn`, lucide ni react-hook-form para no cargar
 // el sitio: estado mínimo, mensajes por campo y la validación que manda es la del servidor (submitQuoteRequest).
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import Link from 'next/link';
 import { submitQuoteRequest } from '../cotiza/actions';
 import { PhotoCompressionError, compressQuotePhoto } from '@/lib/quote-requests/compress';
@@ -34,6 +34,20 @@ const ERROR = 'mt-1.5 text-sm font-semibold text-destructive';
 /** Orden en que se enfoca el primer campo con error. */
 const FIELD_ORDER: QuoteFieldName[] = ['name', 'phone', 'email', 'make', 'model', 'year', 'color', 'panels', 'otherPanel', 'description', 'photos', 'consent'];
 
+/** Llave idempotente por envío (se conserva si el intento falla por red para no duplicar al reintentar). */
+function newQuoteRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 function clientErrors(form: HTMLFormElement, photos: number): QuoteFieldErrors {
   const data = new FormData(form);
   const text = (k: string) => String(data.get(k) ?? '').trim();
@@ -54,6 +68,10 @@ function clientErrors(form: HTMLFormElement, photos: number): QuoteFieldErrors {
   return errors;
 }
 
+const EMPTY_SUBSCRIBE = () => () => {};
+const CLIENT_READY = () => true;
+const SERVER_READY = () => false;
+
 export function QuoteForm({ hoursText }: { hoursText: string }) {
   const uid = useId();
   const id = (name: string) => `${uid}-${name}`;
@@ -64,6 +82,8 @@ export function QuoteForm({ hoursText }: { hoursText: string }) {
   const startedAt = useRef<number>(0);
   // El estado de React no cambia hasta el siguiente render: dos clics seguidos verían 'idle' y mandarían dos solicitudes.
   const inFlight = useRef(false);
+  // Se reutiliza al reintentar tras un corte de red para que el servidor reconozca si ya guardó la solicitud.
+  const requestIdRef = useRef('');
 
   const [photos, setPhotos] = useState<PreparedPhoto[]>([]);
   const [processing, setProcessing] = useState(0);
@@ -74,16 +94,17 @@ export function QuoteForm({ hoursText }: { hoursText: string }) {
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
   // Antes de hidratar, el navegador mandaría el formulario solo (y por GET, con los datos en la URL): sin botón activo
   // no hay envío nativo.
-  const [ready, setReady] = useState(false);
+  const ready = useSyncExternalStore(EMPTY_SUBSCRIBE, CLIENT_READY, SERVER_READY);
 
   useEffect(() => {
     startedAt.current = performance.now();
-    setReady(true);
   }, []);
 
   // Las vistas previas son URLs de objeto: se sueltan al quitar la foto o al salir.
   const photosRef = useRef(photos);
-  photosRef.current = photos;
+  useEffect(() => {
+    photosRef.current = photos;
+  }, [photos]);
   useEffect(() => () => photosRef.current.forEach((p) => URL.revokeObjectURL(p.previewUrl)), []);
 
   useEffect(() => {
@@ -173,10 +194,12 @@ export function QuoteForm({ hoursText }: { hoursText: string }) {
       return;
     }
 
+    if (!requestIdRef.current) requestIdRef.current = newQuoteRequestId();
     const data = new FormData(form);
     data.delete(F.photos);
     photos.forEach((p, i) => data.append(F.photos, p.blob, `foto-${i + 1}.${p.contentType === 'image/webp' ? 'webp' : 'jpg'}`));
     data.set(F.elapsedMs, String(Math.round(performance.now() - startedAt.current)));
+    data.set(F.requestId, requestIdRef.current);
 
     inFlight.current = true;
     setState('sending');
@@ -184,6 +207,7 @@ export function QuoteForm({ hoursText }: { hoursText: string }) {
     try {
       const result = await submitQuoteRequest(data);
       if (result.ok) {
+        requestIdRef.current = '';
         photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
         setPhotos([]);
         setState('sent');

@@ -25,7 +25,7 @@ export function Calendar({ selected, onSelect, value, onChange, locale, ...props
       {...props}
       locale={locale}
       value={v}
-      onChange={(next: any) => {
+      onChange={(next) => {
         const d = Array.isArray(next) ? next[0] : next;
         const date = d ?? undefined;
         onSelect?.(date);
@@ -37,7 +37,7 @@ export function Calendar({ selected, onSelect, value, onChange, locale, ...props
 
 export type NewCalendarProps = Omit<ReactCalendarProps, "value" | "onChange"> & {
   value?: CalendarValue;
-  onChange?: (value: CalendarValue, event?: any) => void; // 👈 flexible
+  onChange?: (value: CalendarValue, event?: React.MouseEvent<HTMLButtonElement>) => void;
   locale?: string;
 };
 
@@ -46,8 +46,8 @@ export function NewCalendar({ value, onChange, locale, ...props }: NewCalendarPr
     <ReactCalendar
       {...props}
       locale={locale}
-      value={(value ?? null) as any}
-      onChange={(v: any, e: any) => onChange?.(v as CalendarValue, e)}
+      value={value ?? null}
+      onChange={(v, e) => onChange?.(v, e)}
     />
   );
 }

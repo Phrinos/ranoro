@@ -40,13 +40,13 @@ export const logAudit = async (
   const uid = auth?.currentUser?.uid;
   const newLog: Omit<AuditLog, "id"> = {
     ...details,
-    userId: uid ?? (details as { userId?: string }).userId,
-    actionType: actionType,
+    userId: uid ?? details.userId,
+    actionType,
     description,
     createdAt: new Date().toISOString(),
-  } as any;
+  };
   try {
-    await addDoc(collection(db, 'auditLogs'), newLog as any);
+    await addDoc(collection(db, 'auditLogs'), cleanObjectForFirestore(newLog));
   } catch (error) {
     console.error("Failed to write audit log:", error instanceof Error ? error.message : String(error));
   }
@@ -281,7 +281,7 @@ const deleteRole = async (roleId: string, adminUser: User): Promise<void> => {
     }
 };
 
-const getDocById = async (collectionName: string, id: string): Promise<any> => {
+const getDocById = async (collectionName: string, id: string): Promise<Record<string, unknown> | null> => {
     if (!db) return null;
     const snap = await getDoc(doc(db, collectionName, id));
     return snap.exists() ? { id: snap.id, ...snap.data() } : null;

@@ -94,6 +94,7 @@ describe('cabeceras de seguridad en producción', () => {
     expect(csp.get('connect-src')).toEqual(
       expect.arrayContaining([
         "'self'",
+        'https://apis.google.com',
         'https://identitytoolkit.googleapis.com',
         'https://securetoken.googleapis.com',
         'https://firestore.googleapis.com',

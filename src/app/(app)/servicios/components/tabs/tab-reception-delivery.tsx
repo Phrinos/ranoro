@@ -20,11 +20,13 @@ const PhotoReportTab = React.lazy(() =>
 
 interface TabReceptionDeliveryProps {
   isReadOnly?: boolean;
+  canDeletePhotos?: boolean;
   onOpenSignature: (type: "reception" | "delivery") => void;
 }
 
 export function TabReceptionDelivery({
   isReadOnly,
+  canDeletePhotos = true,
   onOpenSignature,
 }: TabReceptionDeliveryProps) {
   const { control, watch } = useFormContext();
@@ -43,7 +45,7 @@ export function TabReceptionDelivery({
         <div className="space-y-2">
           <h4 className="type-eyebrow">Fotografías de recepción</h4>
           <React.Suspense fallback={<div className="h-32 animate-pulse rounded-lg bg-muted" />}>
-            <PhotoReportTab category="reception" bare />
+            <PhotoReportTab category="reception" bare isReadOnly={isReadOnly} canDelete={canDeletePhotos} />
           </React.Suspense>
         </div>
 

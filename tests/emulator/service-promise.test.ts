@@ -155,12 +155,15 @@ describe.skipIf(!emulatorTestsEnabled)('carrocería: etapas y fecha compromiso (
     for (const f of PROMISE_FIELDS) expect(quote[f]).toBeUndefined();
     expect(quote.bodyworkStage).toBeUndefined();
 
-    // Sin anticipo no entra al taller (Corte 21); con anticipo pasa a Autorizado y todavía no hay promesa.
+    // Sin anticipo ni pintura recibida no entra al taller por guardado normal; con ambos sí pasa y fija promesa.
     await expect(saveFromEditor(id, { status: 'En Taller' })).rejects.toBeInstanceOf(rec.ServiceStateError);
     await svc.registerServiceDeposit(id, { requestId: `${id}-dep`, method: 'Efectivo', expectedAmount: 2750, actor: ACTOR });
     const authorizedQuote = await getMain(id);
     expect(authorizedQuote.status).toBe('Autorizado');
     for (const f of PROMISE_FIELDS) expect(authorizedQuote[f]).toBeUndefined();
+    await expect(saveFromEditor(id, { status: 'En Taller' })).rejects.toBeInstanceOf(rec.ServiceStateError);
+    await svc.updatePaintSupply(id, { colorCode: 'Blanco 040', ordered: true }, ACTOR);
+    await svc.updatePaintSupply(id, { received: true }, ACTOR);
 
     const closures = await workshopClosures();
     const before = new Date();
@@ -269,8 +272,9 @@ describe.skipIf(!emulatorTestsEnabled)('carrocería: etapas y fecha compromiso (
     await configRef.set({ closedDates: [closure] }, { merge: true });
     try {
       await loadWorkshopConfig({ force: true });
-      const viaEditor = await seedOrder('cierre-editor', { status: 'Autorizado', ...DEPOSIT });
-      const viaButton = await seedOrder('cierre-boton', { status: 'En Taller', ...DEPOSIT });
+      const paintReady = { paint: { orderedAt: '2026-12-15T16:00:00.000Z', receivedAt: '2026-12-15T17:00:00.000Z' } };
+      const viaEditor = await seedOrder('cierre-editor', { status: 'Autorizado', ...DEPOSIT, ...paintReady });
+      const viaButton = await seedOrder('cierre-boton', { status: 'En Taller', ...DEPOSIT, ...paintReady });
 
       const before = new Date();
       await saveFromEditor(viaEditor, { status: 'En Taller' });

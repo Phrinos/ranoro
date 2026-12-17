@@ -17,6 +17,7 @@ import {
   isFinalStatus,
   planServiceWrite,
   recordToPayload,
+  sameValue,
   type PlannedField,
   type SaveMode,
   type ServicePayload,
@@ -108,10 +109,82 @@ export function toPlain(value: unknown): unknown {
   return value;
 }
 
+type RawPhotoReport = Record<string, unknown>;
+
+const photoReportList = (raw: unknown): RawPhotoReport[] =>
+  Array.isArray(raw) ? raw.filter((r): r is RawPhotoReport => typeof r === 'object' && r !== null && !Array.isArray(r)) : [];
+
+const photoUrlsOf = (report: RawPhotoReport): string[] =>
+  Array.isArray(report.photos) ? report.photos.filter((u): u is string => typeof u === 'string' && u.trim() !== '') : [];
+
+const reportMatchKey = (report: RawPhotoReport): string | null => {
+  if (typeof report.id === 'string' && report.id.trim()) return `id:${report.id.trim()}`;
+  const cat = typeof report.category === 'string' ? report.category : 'service';
+  if (cat === 'before' || cat === 'after') {
+    const panel = typeof report.panel === 'string' ? report.panel : '';
+    const itemId = typeof report.itemId === 'string' ? report.itemId : '';
+    return `panel:${cat}:${panel}:${itemId}`;
+  }
+  return null;
+};
+
+/**
+ * El Técnico puede agregar fotos y reportes, pero nunca borrar fotos ya guardadas en la orden. Si `incoming` omitió
+ * alguna URL que ya existía en `remote`, se conservan todas las fotos guardadas junto con cualquier foto nueva agregada
+ * y se marca `strippedDeletion: true` para avisarle y restaurarlas en su editor.
+ */
+export function protectTechnicianPhotos(
+  remoteRaw: unknown,
+  incomingRaw: unknown,
+): { next: RawPhotoReport[]; strippedDeletion: boolean } {
+  const remote = photoReportList(remoteRaw);
+  const incoming = photoReportList(incomingRaw);
+  const incomingUrlSet = new Set(incoming.flatMap(photoUrlsOf));
+  const remoteUrls = remote.flatMap(photoUrlsOf);
+  const missingAny = remoteUrls.some((url) => !incomingUrlSet.has(url));
+  if (!missingAny) return { next: incoming, strippedDeletion: false };
+
+  const usedIncoming = new Set<number>();
+  const findMatch = (rem: RawPhotoReport): number => {
+    const remKey = reportMatchKey(rem);
+    if (remKey) {
+      const idx = incoming.findIndex((inc, i) => !usedIncoming.has(i) && reportMatchKey(inc) === remKey);
+      if (idx >= 0) return idx;
+    }
+    const remPhotos = new Set(photoUrlsOf(rem));
+    if (remPhotos.size > 0) {
+      const idx = incoming.findIndex((inc, i) => !usedIncoming.has(i) && photoUrlsOf(inc).some((u) => remPhotos.has(u)));
+      if (idx >= 0) return idx;
+    }
+    return -1;
+  };
+
+  const merged: RawPhotoReport[] = [];
+  for (const rem of remote) {
+    const remPhotos = photoUrlsOf(rem);
+    const idx = findMatch(rem);
+    if (idx >= 0) {
+      usedIncoming.add(idx);
+      const inc = incoming[idx];
+      const incPhotos = photoUrlsOf(inc);
+      const combined = [...remPhotos, ...incPhotos.filter((u) => !remPhotos.includes(u))];
+      merged.push({ ...rem, ...inc, photos: combined });
+    } else if (remPhotos.length > 0) {
+      merged.push(rem);
+    }
+  }
+  incoming.forEach((inc, i) => {
+    if (!usedIncoming.has(i)) merged.push(inc);
+  });
+
+  return { next: merged, strippedDeletion: true };
+}
+
 /**
  * La misma fusión de tres vías que saveService (Corte 3), pero en el servidor y con la lista blanca del Técnico
  * (SRV-V02, SRV-17): de lo que cambió solo escribe TECHNICIAN_FIELDS; lo demás no se guarda, se trae lo del servidor y
  * vuelve en `plan.locked` para avisarle. No toca dinero, estado ni partidas, ni una orden ya entregada o cancelada.
+ * Además, el Técnico puede agregar fotos pero nunca eliminar fotos ya guardadas.
  */
 export async function saveServiceAsTechnician(
   db: Firestore,
@@ -142,6 +215,20 @@ export async function saveServiceAsTechnician(
     if (locked.length) plan.locked = locked;
 
     const writes: Record<string, unknown> = { ...plan.writes };
+    if (writes.photoReports !== undefined) {
+      const guarded = protectTechnicianPhotos(remoteRaw.photoReports, writes.photoReports);
+      if (guarded.strippedDeletion) {
+        lock('photoReports');
+        if (sameValue(guarded.next, remote.photoReports)) {
+          delete writes.photoReports;
+          delete plan.writes.photoReports;
+        } else {
+          writes.photoReports = guarded.next;
+          plan.writes.photoReports = guarded.next;
+        }
+        if (locked.length) plan.locked = locked;
+      }
+    }
     if (writes.bodyworkStage !== undefined && (serviceLineOf(remoteRaw) !== 'bodywork' || !isStageId(writes.bodyworkStage))) {
       throw new ServiceStateError('Etapa no válida para esta orden.');
     }

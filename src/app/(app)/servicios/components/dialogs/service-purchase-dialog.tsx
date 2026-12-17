@@ -2,9 +2,10 @@
 "use client";
 
 import React, { useState, useCallback, useRef } from "react";
-import { useForm, useFieldArray } from "react-hook-form";
+import { useForm, useFieldArray, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useFormContext } from "react-hook-form";
+import type { z } from "zod";
 import {
   registerPurchaseSchema,
   type RegisterPurchaseFormValues,
@@ -16,12 +17,11 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from "@/components/ui/dialog";
 import {
-  Form, FormControl, FormField, FormItem, FormLabel, FormMessage,
+  Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { DatePicker } from "@/components/ui/date-picker";
 import { Switch } from "@/components/ui/switch";
 import {
   Trash2, Plus, Minus, PackagePlus, Package, ShoppingBag,
@@ -30,12 +30,18 @@ import {
 import { formatCurrency, cn } from "@/lib/utils";
 import { purchaseService } from "@/lib/services";
 import { useToast } from "@/hooks/use-toast";
+import { usePermissions } from "@/hooks/usePermissions";
 import { useAuthContext } from "@/lib/contexts/auth-context";
 import { PURCHASE_PAYMENT_METHODS, isCreditPurchaseMethod } from "@/lib/pos/purchase-math";
 import { PosError, posErrorMessage } from "@/lib/pos/errors";
+import { roundQty } from "@/lib/pos/inventory-math";
+import { dayKeyFromPickerDate, mxDayKey, pickerDateFromDayKey } from "@/lib/date-mx";
 import { InventorySearchDialog } from "@/components/shared/InventorySearchDialog";
 import { ItemDialog, type ItemFormValues } from "@/app/(app)/punto-de-venta/components/dialogs/item-dialog";
+import { DayPickerField } from "@/app/(app)/punto-de-venta/components/dialogs/purchase-meta-dialog";
 import { createInventoryItemFromForm } from "../new-inventory-item";
+
+type PurchaseFormInput = z.input<typeof registerPurchaseSchema>;
 
 // Columnas de la lista de artículos; en pantallas angostas la lista se desplaza a lo ancho dentro del diálogo.
 const ITEM_GRID = "grid min-w-2xl grid-cols-[minmax(0,2fr)_7.5rem_7rem_5.5rem_6.5rem_2.5rem_2.75rem] items-center gap-x-1";
@@ -62,7 +68,9 @@ export function ServicePurchaseDialog({
   onPurchaseRegistered,
 }: ServicePurchaseDialogProps) {
   const { toast } = useToast();
+  const permissions = usePermissions();
   const { currentUser } = useAuthContext();
+  const canCreateItems = permissions.has("inventory:create");
   const { setValue: setServiceFormValue, getValues } = useFormContext<ServiceFormValues>();
 
   const [isSaving, setIsSaving] = useState(false);
@@ -75,12 +83,12 @@ export function ServicePurchaseDialog({
   // Per-item "add to service" toggle
   const [itemToggles, setItemToggles] = useState<boolean[]>([]);
 
-  const form = useForm<RegisterPurchaseFormValues>({
-    resolver: zodResolver(registerPurchaseSchema) as any,
+  const form = useForm<PurchaseFormInput, unknown, RegisterPurchaseFormValues>({
+    resolver: zodResolver(registerPurchaseSchema),
     defaultValues: {
       supplierId: "",
       invoiceId: "",
-      purchaseDate: new Date(),
+      purchaseDate: pickerDateFromDayKey(mxDayKey()),
       items: [],
       paymentMethod: "Efectivo",
       note: "",
@@ -88,9 +96,13 @@ export function ServicePurchaseDialog({
   });
 
   const { fields, append, remove } = useFieldArray({ control: form.control, name: "items" });
-  const watchedItems = form.watch("items");
+  const watchedItems = useWatch({ control: form.control, name: "items" }) ?? [];
+  const watchedPurchaseDate = useWatch({ control: form.control, name: "purchaseDate" });
+  const watchedPaymentMethod = useWatch({ control: form.control, name: "paymentMethod" });
+  const todayKey = mxDayKey();
+  const purchaseDayKey = watchedPurchaseDate instanceof Date ? dayKeyFromPickerDate(watchedPurchaseDate) : todayKey;
   const total = watchedItems.reduce((s, i) => s + (i.quantity || 0) * (i.purchasePrice || 0), 0);
-  const isCredit = isCreditPurchaseMethod(form.watch("paymentMethod"));
+  const isCredit = isCreditPurchaseMethod(watchedPaymentMethod);
 
   // ── Item selection ──────────────────────────────────────────────────────
   const handleItemSelected = useCallback((item: InventoryItem) => {
@@ -107,21 +119,41 @@ export function ServicePurchaseDialog({
 
   // ── Create new inventory item, then add to purchase ──────────────────────
   const handleNewItemSaved = useCallback(async (values: ItemFormValues) => {
+    if (!canCreateItems) {
+      toast({ title: "Sin permiso", description: "No puedes dar de alta artículos.", variant: "destructive" });
+      throw new Error("Sin permiso para crear artículos.");
+    }
+    if (!currentUser) {
+      toast({ title: "Sesión no disponible", description: "Vuelve a iniciar sesión.", variant: "destructive" });
+      throw new Error("Sin sesión.");
+    }
+    if (values.isService) {
+      toast({ title: "Un servicio no se compra", description: "Para agregarlo a la compra, dalo de alta como producto.", variant: "destructive" });
+      throw new Error("Un servicio no se compra.");
+    }
     try {
-      const created = await createInventoryItemFromForm(values);
+      // La existencia entra con la compra: el artículo nace en 0 y lo capturado como stock pasa a la cantidad comprada.
+      const created = await createInventoryItemFromForm(
+        values,
+        { id: currentUser.id, name: currentUser.name },
+        { initialStockZero: true, suppliers },
+      );
+      const quantity = values.stock > 0 ? roundQty(values.stock) : 1;
       append({
         inventoryItemId: created.id,
-        itemName: values.name,
-        quantity: 1,
+        itemName: created.name,
+        quantity,
         purchasePrice: values.costPrice || 0,
         sellingPrice: values.salePrice || 0,
       });
       setItemToggles((prev) => [...prev, true]);
-      toast({ title: "Producto creado y añadido a la compra" });
-    } catch (e: any) {
-      toast({ title: "Error al crear el producto", description: e.message, variant: "destructive" });
+      toast({ title: "Producto creado y añadido a la compra", description: "Su existencia entra al registrar la compra." });
+    } catch (e) {
+      if (!(e instanceof PosError)) console.error(e);
+      toast({ title: "Error al crear el producto", description: posErrorMessage(e, "Intenta de nuevo."), variant: "destructive" });
+      throw e;
     }
-  }, [append, toast]);
+  }, [append, canCreateItems, currentUser, suppliers, toast]);
 
   // ── Quantity helpers ─────────────────────────────────────────────────────
   const adjustQty = (index: number, delta: number) => {
@@ -153,6 +185,10 @@ export function ServicePurchaseDialog({
       toast({ title: "Sesión no disponible", description: "Vuelve a iniciar sesión.", variant: "destructive" });
       return;
     }
+    if (dayKeyFromPickerDate(data.purchaseDate) > mxDayKey()) {
+      form.setError("purchaseDate", { message: "La fecha de compra no puede ser futura." });
+      return;
+    }
     if (savingRef.current) return;
     savingRef.current = true;
     setIsSaving(true);
@@ -169,8 +205,8 @@ export function ServicePurchaseDialog({
       if (serviceItemNames.length > 0) {
         const itemsForService = data.items.filter((_, i) => itemToggles[i] !== false);
         if (itemsForService.length > 0) {
-          const currentSupplies: any[] =
-            getValues(`serviceItems.${targetServiceIndex}.suppliesUsed` as any) || [];
+          const currentSupplies =
+            getValues(`serviceItems.${targetServiceIndex}.suppliesUsed`) ?? [];
           const newSupplies = itemsForService.map((item) => ({
             supplyId: item.inventoryItemId,
             supplyName: item.itemName,
@@ -179,7 +215,7 @@ export function ServicePurchaseDialog({
             sellingPrice: item.sellingPrice,
           }));
           setServiceFormValue(
-            `serviceItems.${targetServiceIndex}.suppliesUsed` as any,
+            `serviceItems.${targetServiceIndex}.suppliesUsed`,
             [...currentSupplies, ...newSupplies],
             { shouldDirty: true }
           );
@@ -245,9 +281,11 @@ export function ServicePurchaseDialog({
                     <Button type="button" variant="outline" size="sm" onClick={() => setIsSearchOpen(true)} className="gap-1.5">
                       <Search className="h-3.5 w-3.5" aria-hidden /> Agregar inventario
                     </Button>
-                    <Button type="button" variant="outline" size="sm" onClick={() => setIsCreateOpen(true)} className="gap-1.5">
-                      <PlusCircle className="h-3.5 w-3.5" aria-hidden /> Crear producto
-                    </Button>
+                    {canCreateItems && (
+                      <Button type="button" variant="outline" size="sm" onClick={() => setIsCreateOpen(true)} className="gap-1.5">
+                        <PlusCircle className="h-3.5 w-3.5" aria-hidden /> Crear producto
+                      </Button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -452,8 +490,13 @@ export function ServicePurchaseDialog({
                       <FormItem>
                         <FormLabel className="type-eyebrow">Fecha *</FormLabel>
                         <FormControl>
-                          <DatePicker date={field.value} onDateChange={(d) => field.onChange(d ?? new Date())}
-                            className="h-control w-full" />
+                          <DayPickerField
+                            value={field.value instanceof Date ? field.value : undefined}
+                            onChange={field.onChange}
+                            maxDayKey={todayKey}
+                            disabled={isSaving}
+                            className="h-control w-full"
+                          />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -505,9 +548,16 @@ export function ServicePurchaseDialog({
                         <FormItem>
                           <FormLabel className="type-eyebrow">Vencimiento *</FormLabel>
                           <FormControl>
-                            <DatePicker date={field.value} onDateChange={field.onChange}
-                              className="h-control w-full" />
+                            <DayPickerField
+                              value={field.value}
+                              onChange={field.onChange}
+                              minDayKey={purchaseDayKey}
+                              placeholder="Elige el día de pago"
+                              disabled={isSaving}
+                              className="h-control w-full"
+                            />
                           </FormControl>
+                          <FormDescription>Fecha mínima: el día de la compra.</FormDescription>
                           <FormMessage />
                         </FormItem>
                       )} />
@@ -559,7 +609,7 @@ export function ServicePurchaseDialog({
         open={isSearchOpen}
         onOpenChange={setIsSearchOpen}
         onItemSelected={handleItemSelected}
-        onNewItemRequest={() => { setIsSearchOpen(false); setIsCreateOpen(true); }}
+        onNewItemRequest={canCreateItems ? () => { setIsSearchOpen(false); setIsCreateOpen(true); } : undefined}
       />
 
       {/* Create new inventory item */}
@@ -568,6 +618,7 @@ export function ServicePurchaseDialog({
         onOpenChange={setIsCreateOpen}
         item={null}
         categories={posCats}
+        suppliers={suppliers}
         onSave={handleNewItemSaved}
       />
     </>

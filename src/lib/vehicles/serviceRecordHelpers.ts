@@ -10,7 +10,7 @@ export const isDeliveredStatus = (status?: string | null) => {
 };
 
 export const getServiceEffectiveDate = (sr: ServiceRecord): Date | null => {
-  const a = sr as any;
+  const a: Record<string, unknown> = sr;
   return parseDate(
     a.deliveryDateTime ??
       a.deliveredAt ??
@@ -22,7 +22,7 @@ export const getServiceEffectiveDate = (sr: ServiceRecord): Date | null => {
 };
 
 export const getServiceMileage = (sr: ServiceRecord): number | null => {
-  const a = sr as any;
+  const a: Record<string, unknown> = sr;
   const candidates = [
     a.mileage,
     a.vehicleMileage,
@@ -43,7 +43,7 @@ export const getServiceMileage = (sr: ServiceRecord): number | null => {
 
 export const pickLatestDeliveredService = (history: ServiceRecord[]) => {
   const rows = history
-    .filter((s) => isDeliveredStatus((s as any).status))
+    .filter((s) => isDeliveredStatus(typeof s.status === "string" ? s.status : null))
     .map((s) => ({
       s,
       date: getServiceEffectiveDate(s),

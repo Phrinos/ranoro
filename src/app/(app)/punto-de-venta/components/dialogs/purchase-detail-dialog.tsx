@@ -69,31 +69,33 @@ const PAYABLE_LABEL: Record<PayableState["status"], string> = {
 
 /** POS-22: todo lo que se capturó en la compra y, si es a crédito, su cuenta por pagar con los abonos. */
 export function PurchaseDetailDialog({ open, onOpenChange, purchase }: Props) {
-  const [payable, setPayable] = useState<PayableLoad>({ status: "none" });
   const [retry, setRetry] = useState(0);
   const payableId = purchase && typeof purchase.payableAccountId === "string" && purchase.payableAccountId ? purchase.payableAccountId : null;
+  const loadKey = open && payableId ? `${payableId}:${retry}` : "";
+  const [loaded, setLoaded] = useState<{ key: string; state: PayableLoad }>({ key: "", state: { status: "none" } });
 
   useEffect(() => {
-    if (!open || !payableId) {
-      setPayable({ status: "none" });
-      return;
-    }
+    if (!loadKey || !payableId) return;
     let cancelled = false;
-    setPayable({ status: "loading" });
     purchaseService
       .getPayable(payableId)
       .then((account) => {
         if (cancelled) return;
-        setPayable(account ? { status: "ready", state: payableState(account), payments: paymentRows(account.payments) } : { status: "missing" });
+        setLoaded({
+          key: loadKey,
+          state: account ? { status: "ready", state: payableState(account), payments: paymentRows(account.payments) } : { status: "missing" },
+        });
       })
       .catch((err: unknown) => {
         console.warn("[compras] no se pudo leer la cuenta por pagar:", err);
-        if (!cancelled) setPayable({ status: "error" });
+        if (!cancelled) setLoaded({ key: loadKey, state: { status: "error" } });
       });
     return () => {
       cancelled = true;
     };
-  }, [open, payableId, retry]);
+  }, [loadKey, payableId]);
+
+  const payable: PayableLoad = !loadKey ? { status: "none" } : loaded.key === loadKey ? loaded.state : { status: "loading" };
 
   if (!purchase) return null;
 

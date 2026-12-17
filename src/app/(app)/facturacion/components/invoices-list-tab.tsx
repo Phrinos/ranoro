@@ -102,12 +102,11 @@ interface CancelDialogProps {
 
 function CancelDialog({ row, onClose, onDone }: CancelDialogProps) {
   const { toast } = useToast();
-  const [motive, setMotive] = useState<CancelMotive>("02");
+  const rowId = row?.invoiceId ?? null;
+  const [motiveState, setMotiveState] = useState<{ id: string | null; value: CancelMotive }>({ id: rowId, value: "02" });
+  const motive: CancelMotive = motiveState.id === rowId ? motiveState.value : "02";
+  const setMotive = (value: CancelMotive) => setMotiveState({ id: rowId, value });
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (row) setMotive("02");
-  }, [row]);
 
   const submit = async () => {
     if (!row || submitting) return;

@@ -163,7 +163,7 @@ const paintWasOrdered = (s: Loose): boolean => {
  * devolución: el campo lo podría escribir a mano alguien con acceso a la orden.
  */
 export function retainedDepositOf(s: Loose): number {
-  if (s.status !== 'Cancelado' || s.depositRefunded === true || !paintWasOrdered(s)) return 0;
+  if (s.status !== 'Cancelado' || s.depositRefunded === true || s.previousStatus === 'Entregado' || !paintWasOrdered(s)) return 0;
   const paid = round2(depositPaymentsOf(s).reduce((sum, p) => sum + Math.max(0, toNumber(p.amount)), 0));
   return round2(Math.min(paid, Math.max(0, toNumber(s.retainedDeposit))));
 }

@@ -29,6 +29,7 @@ import {
   readOptionalText,
 } from '../src/lib/workshop/config.ts';
 import { normalizePhone } from '../src/lib/constants/business.ts';
+import { guardaDeCarril } from './lib/script-base.ts';
 
 const AUTHOR_UID = 'claudio';
 const AUTHOR_NAME = 'Cambios de Claudio';
@@ -73,6 +74,7 @@ if (emulatorHost) {
   if (!projectId.startsWith('demo-')) abortar(`con FIRESTORE_EMULATOR_HOST, GCLOUD_PROJECT debe empezar con "demo-" (es "${projectId}").`);
   initializeApp({ projectId });
 } else {
+  guardaDeCarril('seed-workshop-config');
   const firebaserc = JSON.parse(readFileSync('.firebaserc', 'utf8')) as { projects?: { default?: string } };
   projectId = firebaserc.projects?.default ?? '';
   if (!projectId) abortar('.firebaserc no tiene projects.default.');

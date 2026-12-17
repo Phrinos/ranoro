@@ -3,7 +3,8 @@
 "use client";
 
 import React, { useState, useCallback } from 'react';
-import { useFormContext, useFieldArray } from 'react-hook-form';
+import { useFieldArray, useWatch, type Control } from 'react-hook-form';
+import type { ServiceFormValues } from '@/schemas/service-form';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PlusCircle, Trash2, Minus, Plus, PackagePlus } from 'lucide-react';
@@ -18,7 +19,7 @@ import { ServicePurchaseDialog } from './dialogs/service-purchase-dialog';
 
 interface ServiceSuppliesArrayProps {
   serviceIndex: number;
-  control: any; // O un tipo más específico si tienes uno para todo el formulario
+  control: Control<ServiceFormValues>;
   inventoryItems: InventoryItem[];
   onNewInventoryItemCreated: (formData: InventoryItemFormValues) => Promise<InventoryItem>;
   categories: InventoryCategory[];
@@ -49,9 +50,8 @@ export function ServiceSuppliesArray({
   const [isPurchaseDialogOpen, setIsPurchaseDialogOpen] = useState(false);
   const [newItemSearchTerm, setNewItemSearchTerm] = useState('');
 
-  const { watch } = useFormContext();
-  const serviceItems: any[] = watch('serviceItems') || [];
-  const serviceItemNames = serviceItems.map((item: any, idx: number) => ({
+  const serviceItems = useWatch({ control, name: 'serviceItems' }) ?? [];
+  const serviceItemNames = serviceItems.map((item, idx) => ({
     index: idx,
     label: `Trabajo #${idx + 1}${item?.itemName ? ` – ${item.itemName}` : ''}`,
   }));
@@ -88,7 +88,7 @@ export function ServiceSuppliesArray({
   };
 
   const handleQuantityChange = (supplyIndex: number, delta: number) => {
-    const currentSupply = (fields[supplyIndex] as any);
+    const currentSupply = fields[supplyIndex];
     if (!currentSupply) return;
     const newQuantity = (Number(currentSupply.quantity) || 0) + delta;
     if (newQuantity <= 0) return;
@@ -101,7 +101,7 @@ export function ServiceSuppliesArray({
   };
   
   const handleManualQuantitySet = (supplyIndex: number, value: string) => {
-    const currentSupply = (fields[supplyIndex] as any);
+    const currentSupply = fields[supplyIndex];
     if (!currentSupply) return;
     const newQuantity = Number(value);
     if (isNaN(newQuantity) || newQuantity < 0) return;
@@ -136,7 +136,7 @@ export function ServiceSuppliesArray({
       )}
 
       {fields.map((supplyField, supplyIndex) => {
-        const supplyName = (supplyField as any).supplyName;
+        const supplyName = supplyField.supplyName;
         return (
           <div key={supplyField.id} className="grid grid-cols-12 items-center gap-2 rounded-md border bg-card p-2">
             <div className={nameCell}>
@@ -145,7 +145,7 @@ export function ServiceSuppliesArray({
 
             {canViewCosts && (
               <div className={costCell}>
-                <p className="text-sm font-semibold tabular-nums">{formatCurrency((supplyField as any).unitPrice || 0)}</p>
+                <p className="text-sm font-semibold tabular-nums">{formatCurrency(supplyField.unitPrice || 0)}</p>
               </div>
             )}
 
@@ -166,7 +166,7 @@ export function ServiceSuppliesArray({
                 <Input
                   type="number" step="any" min="0.001"
                   size="sm"
-                  value={(supplyField as any).quantity ?? ''}
+                  value={supplyField.quantity ?? ''}
                   onChange={(e) => handleManualQuantitySet(supplyIndex, e.target.value)}
                   containerClassName="w-14 shrink-0 [&_input]:px-1 [&_input]:text-center [&_input]:tabular-nums"
                   disabled={isReadOnly}
@@ -188,7 +188,7 @@ export function ServiceSuppliesArray({
             </div>
 
             <div className={totalCell}>
-              <p className="text-sm font-bold tabular-nums">{formatCurrency(((supplyField as any).quantity || 0) * ((supplyField as any).unitPrice || 0))}</p>
+              <p className="text-sm font-bold tabular-nums">{formatCurrency((supplyField.quantity || 0) * (supplyField.unitPrice || 0))}</p>
             </div>
 
             <div className={removeCell}>
@@ -231,8 +231,8 @@ export function ServiceSuppliesArray({
         open={isNewItemDialogOpen}
         onOpenChange={setIsNewItemDialogOpen}
         onSave={handleNewItemSaved}
-        item={{ name: newItemSearchTerm } as any}
-        categories={categories as any}
+        item={{ name: newItemSearchTerm }}
+        categories={categories}
         suppliers={suppliers}
       />
 

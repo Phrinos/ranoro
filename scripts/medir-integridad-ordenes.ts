@@ -9,6 +9,7 @@ import { initializeApp, cert, applicationDefault } from 'firebase-admin/app';
 import { getFirestore, FieldPath, Timestamp } from 'firebase-admin/firestore';
 import type { CollectionReference, Query, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { formatInTimeZone } from 'date-fns-tz';
+import { guardaDeCarril } from './lib/script-base.ts';
 
 const TZ = 'America/Mexico_City';
 const PAGE_SIZE = 500;
@@ -47,6 +48,7 @@ function connect(): Connection {
     return { projectId, mode: 'emulador', credentials: `emulador ${emulatorHost}` };
   }
 
+  guardaDeCarril('medir-integridad-ordenes');
   let projectId = '';
   try {
     const rc = JSON.parse(readFileSync(new URL('.firebaserc', ROOT), 'utf8')) as { projects?: { default?: unknown } };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { KeyRound, Loader2 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -28,38 +28,37 @@ export function FacturapiConfigTab() {
   const { toast } = useToast();
   const [state, setState] = useState<KeyState | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [secretKey, setSecretKey] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async (isCancelled: () => boolean) => {
-    setLoadFailed(false);
-    try {
-      const res = await getBillingConfigAction(await getIdTokenOrThrow());
-      if (isCancelled()) return;
-      if (res.success) {
-        setState({ keyMode: res.keyMode, testKeysAllowed: res.testKeysAllowed });
-      } else {
-        setLoadFailed(true);
-        toast({ title: "Error", description: res.error, variant: "destructive" });
-      }
-    } catch (e) {
-      if (isCancelled()) return;
-      setLoadFailed(true);
-      toast({
-        title: "Error",
-        description: e instanceof Error ? e.message : "No se pudo cargar la configuración.",
-        variant: "destructive",
-      });
-    }
-  }, [toast]);
-
   useEffect(() => {
     let cancelled = false;
-    void load(() => cancelled);
+    (async () => {
+      try {
+        const res = await getBillingConfigAction(await getIdTokenOrThrow());
+        if (cancelled) return;
+        if (res.success) {
+          setState({ keyMode: res.keyMode, testKeysAllowed: res.testKeysAllowed });
+          setLoadFailed(false);
+        } else {
+          setLoadFailed(true);
+          toast({ title: "Error", description: res.error, variant: "destructive" });
+        }
+      } catch (e) {
+        if (cancelled) return;
+        setLoadFailed(true);
+        toast({
+          title: "Error",
+          description: e instanceof Error ? e.message : "No se pudo cargar la configuración.",
+          variant: "destructive",
+        });
+      }
+    })();
     return () => {
       cancelled = true;
     };
-  }, [load]);
+  }, [attempt, toast]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -107,7 +106,7 @@ export function FacturapiConfigTab() {
           ) : loadFailed ? (
             <div className="flex items-center gap-3">
               <span className="text-sm text-muted-foreground">No se pudo consultar.</span>
-              <Button type="button" variant="outline" size="sm" onClick={() => void load(() => false)}>
+              <Button type="button" variant="outline" size="sm" onClick={() => { setLoadFailed(false); setAttempt((n) => n + 1); }}>
                 Reintentar
               </Button>
             </div>

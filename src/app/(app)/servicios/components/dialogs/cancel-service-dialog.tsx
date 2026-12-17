@@ -1,7 +1,7 @@
 // src/app/(app)/servicios/components/dialogs/cancel-service-dialog.tsx
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { AlertTriangle, Ban, Loader2 } from "lucide-react";
 import {
   AlertDialog,
@@ -33,18 +33,20 @@ interface CancelServiceDialogProps {
 
 /** «Cancelar orden» (SRV-11): un solo flujo, motivo obligatorio y textos que dicen lo que de verdad pasa. */
 export function CancelServiceDialog({ open, onOpenChange, delivered, isQuote, deposit, onConfirm }: CancelServiceDialogProps) {
+  const [prevOpen, setPrevOpen] = useState(open);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
+  if (open !== prevOpen) {
+    setPrevOpen(open);
     if (open) setReason("");
-  }, [open]);
+  }
 
   const what = isQuote ? "la cotización" : "la orden";
   const description = delivered
     ? "La orden ya se entregó y cobró. Pasará a Cancelado: cada cobro y comisión de caja recibe hoy un contra-asiento (nada se borra) y los insumos regresan al inventario."
     : `${isQuote ? "La cotización" : "La orden"} pasará a Cancelado y se conserva en el historial.${deposit && deposit.deposit > 0 ? "" : " No mueve caja ni inventario."}`;
-  const depositNotice = depositCancellationText(deposit);
+  const depositNotice = depositCancellationText(deposit, delivered);
 
   const confirm = async (event: React.MouseEvent) => {
     event.preventDefault();
@@ -103,8 +105,11 @@ export function CancelServiceDialog({ open, onOpenChange, delivered, isQuote, de
 }
 
 /** Lo que pasa con el anticipo al cancelar (D31), en palabras para el asesor; null sin anticipo. */
-export function depositCancellationText(deposit: DepositCancellation | null | undefined): string | null {
+export function depositCancellationText(deposit: DepositCancellation | null | undefined, delivered = false): string | null {
   if (!deposit || !(deposit.deposit > 0)) return null;
+  if (delivered && deposit.refund) {
+    return `Al cancelar una orden entregada se anula la venta completa: también se devolverá el anticipo de ${formatCurrency(deposit.deposit)} con contra-asiento en caja.`;
+  }
   if (deposit.refund) return `Se devolverá el anticipo de ${formatCurrency(deposit.deposit)} con contra-asiento en caja.`;
   return `El anticipo de ${formatCurrency(deposit.retained)} no se devuelve: la pintura ya se pidió. Cuenta como ingreso del taller hoy.`;
 }

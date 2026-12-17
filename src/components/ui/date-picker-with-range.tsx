@@ -87,11 +87,12 @@ export function DatePickerWithRange({ className, date, onDateChange }: DatePicke
           <Separator orientation="vertical" />
           <div className="p-2">
             <Calendar
-                onChange={(value: any) => {
-                  if (Array.isArray(value) && value.length === 2) {
-                    setDate({ from: value[0], to: value[1] });
+                onChange={(value) => {
+                  if (Array.isArray(value)) {
+                    setDate({ from: value[0] ?? undefined, to: value[1] ?? undefined });
                   } else {
-                    setDate({ from: value, to: value });
+                    const selected = value ?? undefined;
+                    setDate({ from: selected, to: selected });
                   }
                 }}
                 value={date?.from && date.to ? [date.from, date.to] : date?.from}

@@ -87,6 +87,36 @@ function CutCard({ cut }: { cut: DailyCut }) {
               );
             })}
           </div>
+          {(cut.expectedCash != null || cut.openingFloat != null) && (
+            <div className="grid grid-cols-2 gap-2 rounded-md border bg-background p-2.5 text-xs sm:grid-cols-4">
+              <div>
+                <p className="type-eyebrow">Fondo inicial</p>
+                <p className="font-semibold tabular-nums">{formatCurrency(cut.openingFloat ?? 0)}</p>
+              </div>
+              <div>
+                <p className="type-eyebrow">Efectivo esperado</p>
+                <p className="font-semibold tabular-nums">{formatCurrency(cut.expectedCash ?? 0)}</p>
+              </div>
+              {cut.countedCash != null && (
+                <div>
+                  <p className="type-eyebrow">Contado</p>
+                  <p className="font-semibold tabular-nums">{formatCurrency(cut.countedCash)}</p>
+                </div>
+              )}
+              {cut.cashDifference != null && (
+                <div>
+                  <p className="type-eyebrow">Diferencia</p>
+                  <p className={cn("font-semibold tabular-nums", cut.cashDifference === 0 ? "text-success" : cut.cashDifference > 0 ? "text-info" : "text-destructive")}>
+                    {cut.cashDifference === 0
+                      ? "Cuadrado"
+                      : cut.cashDifference > 0
+                        ? `+${formatCurrency(cut.cashDifference)}`
+                        : `−${formatCurrency(Math.abs(cut.cashDifference))}`}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
           {cut.bySource && Object.keys(cut.bySource).length > 0 && (
             <div className="space-y-1">
               <p className="type-eyebrow">Por concepto</p>

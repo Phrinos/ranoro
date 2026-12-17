@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildMovementRows,
+  cashCutExpectation,
   cashSourceLabel,
   cutDrift,
   isDepositCashTx,
+  isDepositExcessCashTx,
   isDepositRefundCashTx,
   movementTotals,
   summarizeCashDay,
   summarizeDepositCash,
   summarizeMonth,
 } from '@/lib/finance-reports';
+import { retainedDepositOf } from '@/lib/finance-metrics';
 import { buildReversalData } from '@/lib/finance-reversal';
 import { mxDayKey, mxDayRange, mxMonthRange } from '@/lib/date-mx';
 
@@ -442,5 +445,70 @@ describe('rótulo del anticipo en caja (D30–D31)', () => {
       collected: 1000, collectedCount: 1, refunded: 1000, refundedCount: 1,
     });
     expect(summarizeDepositCash([])).toEqual({ collected: 0, collectedCount: 0, refunded: 0, refundedCount: 0 });
+  });
+
+  it('devolución de excedente de anticipo (__deposit_excess) se rotula aparte y su reversa no cuenta como devolución', () => {
+    const excess = {
+      id: 'emu-cr-x__deposit_excess',
+      date: depAt,
+      type: 'Salida',
+      amount: 300,
+      origin: 'service',
+      relatedType: 'Servicio',
+      relatedId: 'emu-cr-x',
+      paymentMethod: 'Efectivo',
+      concept: 'Devolución de excedente de anticipo - Servicio #EMU-0110',
+    };
+    const excessRev = { ...buildReversalData(excess, { reason: 'Cancelada', actor: { id: 'a', name: 'A' } }), id: 'emu-cr-x__deposit_excess__rev' };
+    expect(isDepositExcessCashTx(excess)).toBe(true);
+    expect(isDepositExcessCashTx(excessRev)).toBe(false);
+    expect(cashSourceLabel(excess)).toBe('Devolución de excedente');
+    expect(cashSourceLabel(excessRev)).toBe('Reversa');
+    expect(summarizeDepositCash([anticipo, excess, excessRev])).toEqual({
+      collected: 1000, collectedCount: 1, refunded: 300, refundedCount: 1,
+    });
+  });
+
+  it('cancelar una orden ya Entregada nunca retiene el anticipo en métricas (anula la venta completa)', () => {
+    const cancelledDelivered = {
+      status: 'Cancelado',
+      previousStatus: 'Entregado',
+      paint: { orderedAt: '2026-12-01T18:00:00.000Z' },
+      payments: [{ kind: 'deposit', method: 'Efectivo', amount: 2000 }],
+      retainedDeposit: 2000,
+    };
+    expect(retainedDepositOf(cancelledDelivered)).toBe(0);
+  });
+});
+
+describe('H19: fondo de caja y efectivo esperado en el corte del día', () => {
+  it('esperado = fondo inicial + neto de efectivo; calcula cuadrado, sobrante y faltante', () => {
+    expect(cashCutExpectation({ openingFloat: 1500, cashNet: 1910, countedCash: 3410 })).toEqual({
+      openingFloat: 1500,
+      expectedCash: 3410,
+      countedCash: 3410,
+      cashDifference: 0,
+    });
+    expect(cashCutExpectation({ openingFloat: 1500, cashNet: 1910, countedCash: 3460.5 })).toEqual({
+      openingFloat: 1500,
+      expectedCash: 3410,
+      countedCash: 3460.5,
+      cashDifference: 50.5,
+    });
+    expect(cashCutExpectation({ openingFloat: 1500, cashNet: 1910, countedCash: 3300 })).toEqual({
+      openingFloat: 1500,
+      expectedCash: 3410,
+      countedCash: 3300,
+      cashDifference: -110,
+    });
+  });
+
+  it('sin efectivo contado deja diferencia en null y sanea fondos negativos a 0', () => {
+    expect(cashCutExpectation({ openingFloat: -200, cashNet: 500, countedCash: null })).toEqual({
+      openingFloat: 0,
+      expectedCash: 500,
+      countedCash: null,
+      cashDifference: null,
+    });
   });
 });

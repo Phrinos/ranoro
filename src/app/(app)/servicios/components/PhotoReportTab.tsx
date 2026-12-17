@@ -22,9 +22,13 @@ const MAX_PHOTOS_PER_REPORT = 20;
 export function PhotoReportTab({
   category = 'service',
   bare = false,
+  isReadOnly = false,
+  canDelete = true,
 }: {
   category?: 'service' | 'reception';
   bare?: boolean;
+  isReadOnly?: boolean;
+  canDelete?: boolean;
 }) {
   const { control, watch, setValue } = useFormContext<ServiceFormValues>();
   const serviceId = watch('id');
@@ -65,16 +69,18 @@ export function PhotoReportTab({
           <div key={field.id} className="space-y-3 rounded-lg border bg-background p-3 sm:p-4">
             <div className="flex items-center justify-between gap-2">
               <h4 className="text-base font-bold">Reporte {number}</h4>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-touch text-destructive hover:bg-destructive-soft hover:text-destructive md:size-control"
-                onClick={() => remove(index)}
-                aria-label={`Eliminar reporte ${number}`}
-              >
-                <Trash2 className="h-4 w-4" aria-hidden />
-              </Button>
+              {!isReadOnly && canDelete && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-touch text-destructive hover:bg-destructive-soft hover:text-destructive md:size-control"
+                  onClick={() => remove(index)}
+                  aria-label={`Eliminar reporte ${number}`}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden />
+                </Button>
+              )}
             </div>
 
             <FormField
@@ -117,21 +123,25 @@ export function PhotoReportTab({
               </ul>
             )}
 
-            <PhotoUploader
-              reportIndex={index}
-              serviceId={serviceId || ''}
-              onUploadComplete={(_target, url) => onPhotoUploaded(index, url)}
-              photosLength={photos.length}
-              maxPhotos={MAX_PHOTOS_PER_REPORT}
-            />
+            {!isReadOnly && (
+              <PhotoUploader
+                reportIndex={index}
+                serviceId={serviceId || ''}
+                onUploadComplete={(_target, url) => onPhotoUploaded(index, url)}
+                photosLength={photos.length}
+                maxPhotos={MAX_PHOTOS_PER_REPORT}
+              />
+            )}
           </div>
         );
       })}
 
-      <Button type="button" variant="outline" className="h-touch w-full sm:w-auto md:h-control" onClick={handleAddReport}>
-        <PlusCircle className="mr-2 h-4 w-4" aria-hidden />
-        Nuevo reporte fotográfico
-      </Button>
+      {!isReadOnly && (
+        <Button type="button" variant="outline" className="h-touch w-full sm:w-auto md:h-control" onClick={handleAddReport}>
+          <PlusCircle className="mr-2 h-4 w-4" aria-hidden />
+          Nuevo reporte fotográfico
+        </Button>
+      )}
     </div>
   );
 

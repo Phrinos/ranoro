@@ -12,21 +12,31 @@ export type PhotoUrlState = { status: "loading" } | { status: "ready"; url: stri
 /** La URL de cada foto, en el mismo orden; una foto que no carga no tumba las demás. */
 export function useQuotePhotoUrls(photos: ReadonlyArray<QuotePhoto>): PhotoUrlState[] {
   const key = photos.map((p) => p.path).join("|");
-  const [urls, setUrls] = useState<PhotoUrlState[]>(() => photos.map(() => ({ status: "loading" })));
+  const [loaded, setLoaded] = useState<{ key: string; urls: PhotoUrlState[] }>({ key: "", urls: [] });
 
   useEffect(() => {
     let cancelled = false;
     const paths = key ? key.split("|") : [];
-    setUrls(paths.map(() => ({ status: "loading" })));
+    const base = (): PhotoUrlState[] => paths.map(() => ({ status: "loading" }));
     paths.forEach((path, index) => {
       quoteRequestService
         .quotePhotoUrl(path)
         .then((url) => {
-          if (!cancelled) setUrls((prev) => prev.map((s, i) => (i === index ? { status: "ready", url } : s)));
+          if (cancelled) return;
+          setLoaded((prev) => {
+            const list = prev.key === key ? [...prev.urls] : base();
+            list[index] = { status: "ready", url };
+            return { key, urls: list };
+          });
         })
         .catch((e: unknown) => {
           console.error("[solicitudes] foto sin URL:", e instanceof Error ? e.message : String(e));
-          if (!cancelled) setUrls((prev) => prev.map((s, i) => (i === index ? { status: "error" } : s)));
+          if (cancelled) return;
+          setLoaded((prev) => {
+            const list = prev.key === key ? [...prev.urls] : base();
+            list[index] = { status: "error" };
+            return { key, urls: list };
+          });
         });
     });
     return () => {
@@ -34,7 +44,7 @@ export function useQuotePhotoUrls(photos: ReadonlyArray<QuotePhoto>): PhotoUrlSt
     };
   }, [key]);
 
-  return urls;
+  return loaded.key === key ? loaded.urls : photos.map(() => ({ status: "loading" }));
 }
 
 export function QuotePhotoThumb({ state, alt, link = true }: { state: PhotoUrlState | undefined; alt: string; link?: boolean }) {

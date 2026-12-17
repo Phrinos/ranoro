@@ -100,7 +100,7 @@ export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBa
     updateGroup({ services: group.services.map(svc => ({ ...svc, components: svc.components.filter(c => c.partId !== id) })) });
   };
 
-  const updatePartField = (id: string, field: keyof VehiclePart, value: any) => {
+  const updatePartField = <K extends keyof VehiclePart>(id: string, field: K, value: VehiclePart[K]) => {
     updateGroup({ parts: group.parts.map(p => p.id === id ? { ...p, [field]: value } : p) });
   };
 
@@ -121,7 +121,7 @@ export function GroupDetail({ group: initialGroup, oils, partTypes, onSave, onBa
 
   const removeService = (id: string) => updateGroup({ services: group.services.filter(s => s.id !== id) });
 
-  const updateServiceField = (id: string, field: keyof ServiceTemplate, value: any) => {
+  const updateServiceField = <K extends keyof ServiceTemplate>(id: string, field: K, value: ServiceTemplate[K]) => {
     updateGroup({ services: group.services.map(s => s.id === id ? { ...s, [field]: value } : s) });
   };
 
@@ -521,7 +521,7 @@ function AddComponentRow({ parts, oils, onAdd }: { parts: VehiclePart[]; oils: O
   return (
     <div className="border border-dashed rounded-lg p-2 bg-zinc-50/50 space-y-1.5">
       <div className="flex gap-1.5 items-center flex-wrap">
-        <Select value={type} onValueChange={(v: any) => setType(v)}>
+        <Select value={type} onValueChange={(v) => { if (v === "part" || v === "oil" || v === "") setType(v); }}>
           <SelectTrigger className="h-7 text-xs bg-white w-32"><SelectValue placeholder="+ Insumo" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="part">Refacción</SelectItem>

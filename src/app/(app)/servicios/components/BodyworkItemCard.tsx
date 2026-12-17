@@ -25,6 +25,7 @@ import { useAuthContext } from "@/lib/contexts/auth-context";
 import { serviceAbilities } from "@/lib/service-permissions";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { ServiceSuppliesArray } from "./ServiceSuppliesArray";
+import { treatmentChangePatch } from "../lib/bodywork-items";
 
 const PROMO_PRICE = PROMO.pricePerPanelMXN;
 
@@ -111,11 +112,22 @@ export function BodyworkItemCard({
   };
 
   const handleTreatmentChange = (next: string) => {
-    setValue(`${base}.treatment`, next as ServiceFormValues["serviceItems"][number]["treatment"], dirty);
-    setValue(`${base}.name`, getTreatment(next)?.label ?? "", dirty);
-    if (!isPromoEligible(next) && getValues(`${base}.promoApplied`)) {
+    const patch = treatmentChangePatch(
+      {
+        promoApplied: getValues(`${base}.promoApplied`),
+        sellingPrice: getValues(`${base}.sellingPrice`),
+      },
+      next,
+    );
+    setValue(`${base}.treatment`, patch.treatment, dirty);
+    setValue(`${base}.name`, patch.name, dirty);
+    if (patch.clearPromo) {
       setValue(`${base}.promoApplied`, false, dirty);
       setValue(`${base}.listPrice`, null, dirty);
+    }
+    if (patch.clearSellingPrice) {
+      // H36: el precio fijo de la promoción se limpia al cambiar a un tratamiento no elegible para obligar a cotizarlo.
+      setValue(`${base}.sellingPrice`, null as unknown as number, dirty);
     }
   };
 

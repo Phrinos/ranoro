@@ -6,7 +6,7 @@ import { useFormContext, useWatch } from "react-hook-form";
 import { AlertTriangle } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { formatCurrency } from "@/lib/utils";
-import type { Payment } from "@/types";
+import type { Payment, ServiceItem } from "@/types";
 import { serviceMetrics } from "@/lib/finance-metrics";
 import { parseMoney, round2, splitIva } from "@/lib/money";
 import { depositPaid } from "@/lib/bodywork-flow";
@@ -19,7 +19,7 @@ import { depositPaid } from "@/lib/bodywork-flow";
  */
 export function ServiceSummary({ showProfit = false, savedPayments }: { showProfit?: boolean; savedPayments?: Payment[] }) {
   const { control } = useFormContext();
-  const items = useWatch({ control, name: "serviceItems" }) as any[] | undefined;
+  const items = useWatch({ control, name: "serviceItems" }) as ServiceItem[] | undefined;
   const formPayments = useWatch({ control, name: "payments" }) as Payment[] | undefined;
   const watchedPayments = savedPayments ?? formPayments;
   const status = useWatch({ control, name: "status" }) as string | undefined;
@@ -68,13 +68,15 @@ export function ServiceSummary({ showProfit = false, savedPayments }: { showProf
       </dl>
 
       <div className="mt-4 flex items-baseline justify-between gap-3 border-t pt-3">
-        <span className="text-sm font-semibold">{showDeposit ? "Por cobrar al entregar" : "Total de la orden"}</span>
-        <span className="type-figure text-2xl">{formatCurrency(showDeposit ? balance : totalAmount)}</span>
+        <span className="text-sm font-semibold">
+          {showDeposit ? (balance < 0 ? "Excedente a devolver" : "Por cobrar al entregar") : "Total de la orden"}
+        </span>
+        <span className="type-figure text-2xl">{formatCurrency(showDeposit ? Math.abs(balance) : totalAmount)}</span>
       </div>
       {showDeposit && balance < 0 && (
         <p className="mt-2 flex items-start gap-1.5 text-xs font-medium text-warning">
           <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
-          El anticipo es mayor que el total: corrige las piezas antes de entregar.
+          El anticipo supera el total: la diferencia se devolverá al cliente en caja al entregar.
         </p>
       )}
 

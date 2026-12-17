@@ -115,7 +115,7 @@ export function VehicleDialog({
       dialogContentClassName="sm:max-w-3xl"
     >
       <FormProvider {...methods}>
-        <form id="vehicle-form" onSubmit={handleSubmit(handleSubmitForm)}>
+        <form id="vehicle-form" onSubmit={(e) => void handleSubmit(handleSubmitForm)(e)}>
           <VehicleForm />
         </form>
       </FormProvider>

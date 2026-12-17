@@ -8,6 +8,7 @@ import {
   ServiceStateError,
   isFinalStatus,
   protectFinalState,
+  shouldAuditServiceSave,
   type ServiceWritePlan,
 } from '@/lib/service-record';
 
@@ -135,6 +136,7 @@ describe('estados finales protegidos (SRV-V03, D27)', () => {
 
   describe('carrocería: el guardado no se salta el camino antes del ingreso (Corte 21)', () => {
     const deposit = { payments: [{ kind: 'deposit', method: 'Efectivo', amount: 2000 }], depositAmount: 2000 };
+    const readyPaint = { paint: { orderedAt: '2026-12-01T18:00:00.000Z', receivedAt: '2026-12-02T18:00:00.000Z' } };
     const bw = (extra: Record<string, unknown>) => ({ serviceLine: 'bodywork', ...extra });
     const save = (status: string, remote: Record<string, unknown> | null) =>
       protectFinalState(plan({ status } as ServiceWritePlan['writes']), remote);
@@ -147,9 +149,10 @@ describe('estados finales protegidos (SRV-V03, D27)', () => {
       expect(() => protectFinalState(plan({ status: 'En Taller', serviceLine: 'bodywork' } as ServiceWritePlan['writes']), null)).toThrow(ServiceStateError);
     });
 
-    it('con anticipo entra a En Taller desde Autorizado o desde la cita de ingreso', () => {
-      expect(save('En Taller', bw({ status: 'Autorizado', ...deposit })).writes).toEqual({ status: 'En Taller' });
-      expect(save('En Taller', bw({ status: 'Agendado', appointmentKind: 'intake', ...deposit })).writes).toEqual({ status: 'En Taller' });
+    it('con anticipo y materiales recibidos entra a En Taller desde Autorizado o desde la cita de ingreso; sin pintura se bloquea', () => {
+      expect(() => save('En Taller', bw({ status: 'Autorizado', ...deposit }))).toThrow(/Falta recibir la pintura/);
+      expect(save('En Taller', bw({ status: 'Autorizado', ...deposit, ...readyPaint })).writes).toEqual({ status: 'En Taller' });
+      expect(save('En Taller', bw({ status: 'Agendado', appointmentKind: 'intake', ...deposit, ...readyPaint })).writes).toEqual({ status: 'En Taller' });
     });
 
     it('la valoración se agenda y se cancela libremente antes del anticipo', () => {
@@ -196,5 +199,53 @@ describe('guardado del Técnico desde el cliente (SRV-V02): el cuerpo de la Serv
     expect(result.plan.locked).toEqual(['customerSignatureDelivery']);
     expect(result.plan.pulls).toContain('customerSignatureDelivery');
     expect(result.plan.writes).toEqual({ notes: 'Se cambió la masilla' });
+  });
+
+  it('H22: si el servidor descartó todo lo que mandó el Técnico no se registra un auditLog de edición', () => {
+    expect(
+      shouldAuditServiceSave({
+        created: false,
+        plan: { writes: {} },
+      }),
+    ).toBe(false);
+    expect(
+      shouldAuditServiceSave({
+        created: false,
+        plan: { writes: { bodyworkStage: 'paint_booth' } },
+      }),
+    ).toBe(true);
+    expect(
+      shouldAuditServiceSave({
+        created: true,
+        plan: { writes: {} },
+      }),
+    ).toBe(true);
+  });
+
+  it('el Técnico puede agregar fotos pero nunca borrar fotos existentes (protectTechnicianPhotos)', async () => {
+    vi.doMock('server-only', () => ({}));
+    const { protectTechnicianPhotos } = await import('@/lib/server/service-orders');
+    const existing = [
+      { id: 'r1', category: 'before', panel: 'hood', title: 'Cofre · antes', photos: ['https://x/1.jpg', 'https://x/2.jpg'] },
+      { id: 'r2', category: 'reception', title: 'Recepción', photos: ['https://x/3.jpg'] },
+    ];
+
+    // Solo agregar una foto nueva y un reporte nuevo → permitido sin bloqueo.
+    const added = protectTechnicianPhotos(existing, [
+      { ...existing[0], photos: ['https://x/1.jpg', 'https://x/2.jpg', 'https://x/4.jpg'] },
+      existing[1],
+      { id: 'r3', category: 'after', panel: 'hood', title: 'Cofre · después', photos: ['https://x/5.jpg'] },
+    ]);
+    expect(added.strippedDeletion).toBe(false);
+    expect(added.next).toHaveLength(3);
+
+    // Intenta quitar una foto del reporte r1 y eliminar el reporte r2 entero, agregando otra foto nueva.
+    const deleted = protectTechnicianPhotos(existing, [
+      { id: 'r1', category: 'before', panel: 'hood', title: 'Cofre · antes', photos: ['https://x/1.jpg', 'https://x/6.jpg'] },
+    ]);
+    expect(deleted.strippedDeletion).toBe(true);
+    expect(deleted.next).toHaveLength(2);
+    expect(deleted.next[0].photos).toEqual(['https://x/1.jpg', 'https://x/2.jpg', 'https://x/6.jpg']);
+    expect(deleted.next[1]).toEqual(existing[1]);
   });
 });

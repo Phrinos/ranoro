@@ -2,7 +2,7 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -39,8 +39,9 @@ export function StockAdjustDialog({ open, onOpenChange, item, onConfirm }: Props
     if (open && item) form.reset({ counted: item.stock, reason: "" });
   }, [open, item, form]);
 
-  const counted = Number(form.watch("counted"));
-  const delta = item && Number.isFinite(counted) && form.watch("counted") !== "" ? roundQty(counted - item.stock) : null;
+  const rawCounted = useWatch({ control: form.control, name: "counted" });
+  const counted = Number(rawCounted);
+  const delta = item && Number.isFinite(counted) && rawCounted !== "" ? roundQty(counted - item.stock) : null;
 
   const onSubmit = async (values: StockAdjustValues) => {
     if (!item) return;

@@ -151,15 +151,25 @@ export const partsReady = (record: Loose | null | undefined): boolean =>
 
 export const materialsReady = (record: Loose | null | undefined): boolean => paintReceived(record) && partsReady(record);
 
+/** Mínimo de caracteres del motivo al ingresar un vehículo por excepción sin pintura o piezas recibidas. */
+export const MIN_INTAKE_OVERRIDE_REASON = 5;
+
+/** Materiales pendientes antes del ingreso (pintura y/o piezas de reemplazo); vacío si ya llegó todo. */
+export function missingMaterialsBlockers(record: Loose | null | undefined): string[] {
+  const out: string[] = [];
+  if (!paintReceived(record)) out.push('Falta recibir la pintura.');
+  const pending = replacementItems(record).filter((item) => supplyStatusOf(item) !== 'recibida').length;
+  if (pending > 0) out.push(pending === 1 ? 'Falta recibir 1 pieza de reemplazo.' : `Faltan recibir ${pending} piezas de reemplazo.`);
+  return out;
+}
+
 /** Lo que falta para poder proponer el ingreso (D32), en palabras para el asesor; vacío si ya se puede. */
 export function intakeBlockers(record: Loose | null | undefined): string[] {
   const out: string[] = [];
   if (!isBodyworkOrder(record)) return ['El ingreso con anticipo solo aplica a órdenes de carrocería.'];
   if (record?.status !== 'Autorizado') out.push('La orden debe estar en Autorizado (anticipo registrado y sin cita de ingreso).');
   if (!hasDeposit(record)) out.push('Falta registrar el anticipo.');
-  if (!paintReceived(record)) out.push('Falta recibir la pintura.');
-  const pending = replacementItems(record).filter((item) => supplyStatusOf(item) !== 'recibida').length;
-  if (pending > 0) out.push(pending === 1 ? 'Falta recibir 1 pieza de reemplazo.' : `Faltan recibir ${pending} piezas de reemplazo.`);
+  out.push(...missingMaterialsBlockers(record));
   return out;
 }
 
@@ -236,8 +246,14 @@ export function bodyworkTransitionError(record: Loose | null | undefined, next: 
     case 'Autorizado':
       if (!deposit) return 'Registra el anticipo: eso pasa la orden a Autorizado.';
       return current === 'Agendado' ? 'Para quitar la cita de ingreso usa «Retirar propuesta de ingreso».' : null;
-    case 'En Taller':
-      return deposit ? null : 'Registra el anticipo antes de pasar la orden a En Taller.';
+    case 'En Taller': {
+      if (!deposit) return 'Registra el anticipo antes de pasar la orden a En Taller.';
+      const missing = missingMaterialsBlockers(record);
+      if (missing.length > 0) {
+        return `${missing.join(' ')} Para ingresar sin materiales listos usa «Registrar ingreso hoy» con motivo.`;
+      }
+      return null;
+    }
     default:
       return null;
   }
@@ -262,5 +278,9 @@ export interface DepositCancellation {
 export function depositCancellation(record: Loose | null | undefined): DepositCancellation {
   const deposit = depositPaid(record);
   if (!(deposit > 0)) return { deposit: 0, refund: false, retained: 0 };
+  // Cancelar una orden ya entregada anula la venta completa (incluye el anticipo), aunque la pintura se haya pedido.
+  if (record?.status === 'Entregado' || record?.previousStatus === 'Entregado') {
+    return { deposit, refund: true, retained: 0 };
+  }
   return paintOrderedAt(record) ? { deposit, refund: false, retained: deposit } : { deposit, refund: true, retained: 0 };
 }

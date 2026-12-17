@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { formatCurrency, cn } from "@/lib/utils";
@@ -12,7 +13,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { Scissors, CheckCircle2 } from "lucide-react";
 import { NetAmount } from "@/components/finance/figures";
 import { formatDayKey } from "@/lib/date-mx";
-import type { CashDaySummary } from "@/lib/finance-reports";
+import { cashCutExpectation, type CashDaySummary } from "@/lib/finance-reports";
 import { financeService, FinanceError } from "@/lib/services/finance.service";
 import type { User } from "@/types";
 
@@ -30,8 +31,20 @@ const METHOD_LABELS = { cash: "Efectivo", card: "Tarjeta", transfer: "Transferen
 export function DailyCutDialog({ open, onOpenChange, dayKey, preview, currentUser }: Props) {
   const { toast } = useToast();
   const permissions = usePermissions();
+  const [openingFloatRaw, setOpeningFloatRaw] = useState("");
+  const [countedCashRaw, setCountedCashRaw] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const parsedFloat = openingFloatRaw.trim() === "" ? 0 : Number(openingFloatRaw);
+  const parsedCounted = countedCashRaw.trim() === "" ? null : Number(countedCashRaw);
+  const invalidFloat = !Number.isFinite(parsedFloat) || parsedFloat < 0;
+  const invalidCounted = parsedCounted !== null && (!Number.isFinite(parsedCounted) || parsedCounted < 0);
+  const expectation = cashCutExpectation({
+    openingFloat: invalidFloat ? 0 : parsedFloat,
+    cashNet: preview.cash.net,
+    countedCash: invalidCounted ? null : parsedCounted,
+  });
 
   const handleSave = async () => {
     if (!currentUser) {
@@ -42,9 +55,17 @@ export function DailyCutDialog({ open, onOpenChange, dayKey, preview, currentUse
       toast({ title: "Sin permiso", description: "No puedes cerrar el corte de caja.", variant: "destructive" });
       return;
     }
+    if (invalidFloat || invalidCounted) {
+      toast({ title: "Revisa los montos del arqueo", description: "El fondo y el efectivo contado deben ser mayores o iguales a $0.", variant: "destructive" });
+      return;
+    }
     setSaving(true);
     try {
-      const saved = await financeService.closeDailyCut(dayKey, { id: currentUser.id, name: currentUser.name, role: currentUser.role }, notes);
+      const saved = await financeService.closeDailyCut(
+        dayKey,
+        { id: currentUser.id, name: currentUser.name, role: currentUser.role },
+        { notes, openingFloat: parsedFloat, countedCash: parsedCounted },
+      );
       const changed = saved.income !== preview.income || saved.expenses !== preview.expenses || saved.count !== preview.count;
       toast({
         title: "Corte cerrado",
@@ -52,6 +73,8 @@ export function DailyCutDialog({ open, onOpenChange, dayKey, preview, currentUse
           ? `Se guardó con los datos del servidor: neto ${formatCurrency(saved.net)} (${saved.count} movimientos).`
           : `Corte del ${formatDayKey(dayKey, "dd 'de' MMMM yyyy")}: neto ${formatCurrency(saved.net)}.`,
       });
+      setOpeningFloatRaw("");
+      setCountedCashRaw("");
       setNotes("");
       onOpenChange(false);
     } catch (e) {
@@ -102,6 +125,71 @@ export function DailyCutDialog({ open, onOpenChange, dayKey, preview, currentUse
             })}
           </div>
 
+          <div className="rounded-md border p-3 text-sm space-y-3">
+            <p className="type-eyebrow">Arqueo de efectivo</p>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label htmlFor="cut-opening-float" className="text-xs">Fondo inicial ($)</Label>
+                <Input
+                  id="cut-opening-float"
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step="0.01"
+                  placeholder="0.00"
+                  value={openingFloatRaw}
+                  onChange={(e) => setOpeningFloatRaw(e.target.value)}
+                  disabled={saving}
+                  className="mt-1 text-right tabular-nums"
+                  aria-invalid={invalidFloat}
+                />
+              </div>
+              <div>
+                <Label htmlFor="cut-counted-cash" className="text-xs">Efectivo contado (opcional)</Label>
+                <Input
+                  id="cut-counted-cash"
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step="0.01"
+                  placeholder="Al contar caja…"
+                  value={countedCashRaw}
+                  onChange={(e) => setCountedCashRaw(e.target.value)}
+                  disabled={saving}
+                  className="mt-1 text-right tabular-nums"
+                  aria-invalid={invalidCounted}
+                />
+              </div>
+            </div>
+            <dl className="space-y-1 border-t pt-2 text-xs">
+              <div className="flex items-center justify-between">
+                <dt className="text-muted-foreground">Efectivo esperado (fondo + neto efectivo)</dt>
+                <dd className="font-semibold tabular-nums text-foreground">{formatCurrency(expectation.expectedCash)}</dd>
+              </div>
+              {expectation.cashDifference !== null && (
+                <div className="flex items-center justify-between">
+                  <dt className="text-muted-foreground">Diferencia (contado − esperado)</dt>
+                  <dd
+                    className={cn(
+                      "font-semibold tabular-nums",
+                      expectation.cashDifference === 0
+                        ? "text-success"
+                        : expectation.cashDifference > 0
+                          ? "text-info"
+                          : "text-destructive",
+                    )}
+                  >
+                    {expectation.cashDifference === 0
+                      ? "Cuadrado ($0.00)"
+                      : expectation.cashDifference > 0
+                        ? `Sobrante +${formatCurrency(expectation.cashDifference)}`
+                        : `Faltante −${formatCurrency(Math.abs(expectation.cashDifference))}`}
+                  </dd>
+                </div>
+              )}
+            </dl>
+          </div>
+
           <p className="text-sm text-muted-foreground text-center">
             {preview.count} movimientos. Al cerrar se vuelven a leer del servidor.
           </p>
@@ -121,7 +209,7 @@ export function DailyCutDialog({ open, onOpenChange, dayKey, preview, currentUse
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancelar</Button>
-          <Button onClick={handleSave} disabled={saving}>
+          <Button onClick={handleSave} disabled={saving || invalidFloat || invalidCounted}>
             <CheckCircle2 className="mr-2 h-4 w-4" />
             {saving ? "Guardando…" : "Cerrar corte"}
           </Button>

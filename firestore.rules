@@ -74,13 +74,20 @@ service cloud.firestore {
       return request.resource.data.get(field, '') == request.auth.uid;
     }
 
+    function signedByMap(field, key) {
+      let m = request.resource.data.get(field, null);
+      return m is map && m.get(key, '') == request.auth.uid;
+    }
+
     // Una lista que solo crece por el final con una entrada firmada por quien escribe.
     function appendsOneOwnEntry(field, uidKey) {
-      let before = resource.data.get(field, []);
+      let raw = resource.data.get(field, []);
+      let before = raw is list ? raw : [];
       let after = request.resource.data.get(field, []);
       return after is list
         && after.size() == before.size() + 1
         && (before.size() == 0 || after[0:before.size()] == before)
+        && after[before.size()] is map
         && after[before.size()].get(uidKey, '') == request.auth.uid;
     }
 
@@ -198,7 +205,12 @@ service cloud.firestore {
       allow read: if isAnyRole();
       allow create: if isStaff()
         && !request.resource.data.keys().hasAny(invoiceFields())
-        && !isFinalStatus(request.resource.data.get('status', ''));
+        && !isFinalStatus(request.resource.data.get('status', ''))
+        && (isSuperAdmin() || (
+          (!('depositByUid' in request.resource.data) || signedBy('depositByUid'))
+          && (!('deliveredByUid' in request.resource.data) || signedBy('deliveredByUid'))
+          && (!('intakeOverride' in request.resource.data) || signedByMap('intakeOverride', 'byUid'))
+        ));
       allow update: if (
           isStaff()
           && areImmutableFieldsUnchanged(invoiceFields())
@@ -206,6 +218,10 @@ service cloud.firestore {
           && (isSuperAdmin() || (
             staffOrderStatusOk()
             && (!hasText(resource.data, 'folio') || areImmutableFieldsUnchanged(['folio']))
+            // Anticipo, entrega e ingreso por excepción siempre firmados por quien escribe (SHARED-10).
+            && (!changedKeys().hasAny(['depositByUid']) || signedBy('depositByUid'))
+            && (!changedKeys().hasAny(['deliveredByUid']) || signedBy('deliveredByUid'))
+            && (!changedKeys().hasAny(['intakeOverride']) || signedByMap('intakeOverride', 'byUid'))
           ))
         ) || (
           isTechnician()
@@ -224,8 +240,8 @@ service cloud.firestore {
         'folio', 'serviceLine', 'status', 'subStatus', 'bodyworkStage', 'promisedDeliveryDate', 'promisedBusinessDays',
         'promiseStartedAt', 'customerName', 'serviceAdvisorName', 'serviceAdvisorSignatureDataUrl', 'vehicleIdentifier',
         'serviceDate', 'receptionDateTime', 'deliveryDateTime', 'appointmentDateTime', 'appointmentStatus',
-        'appointmentKind', 'serviceItems', 'totalCost', 'depositAmount', 'depositPaidAt', 'recommendations',
-        'vehicleConditions', 'customerItems', 'fuelLevel', 'photoReports', 'customerSignatureReception',
+        'appointmentKind', 'serviceItems', 'totalCost', 'depositAmount', 'depositPaidAt', 'depositOutcome',
+        'recommendations', 'vehicleConditions', 'customerItems', 'fuelLevel', 'photoReports', 'customerSignatureReception',
         'customerSignatureDelivery',
         'mileage', 'nextServiceInfo', 'safetyInspection',
         'serviceId', 'isPublic', 'createdAt', 'updatedAt'
@@ -304,9 +320,18 @@ service cloud.firestore {
     }
 
     // ─── Inventario, compras y proveedores ────────────────────────────
+    // Archivar firma `archivedBy`; restaurar lo limpia con `null` (SHARED-10).
     match /inventoryItems/{id} {
       allow read: if isAnyRole();
-      allow create, update: if isStaff();
+      allow create: if isStaff()
+        && (isSuperAdmin()
+          || request.resource.data.get('archivedBy', null) == null
+          || signedByMap('archivedBy', 'userId'));
+      allow update: if isSuperAdmin()
+        || (isStaff()
+          && (!writtenKeys().hasAny(['archivedBy'])
+              || request.resource.data.get('archivedBy', null) == null
+              || signedByMap('archivedBy', 'userId')));
       allow delete: if isSuperAdmin();
     }
 
@@ -315,10 +340,10 @@ service cloud.firestore {
       allow write: if isStaff();
     }
 
-    // Bitácora de existencias: se agrega, no se reescribe.
+    // Bitácora de existencias: se agrega firmada por quien escribe (SHARED-10), no se reescribe.
     match /inventoryMovements/{id} {
       allow read: if isStaff();
-      allow create: if isStaff();
+      allow create: if isStaff() && signedBy('userId');
       allow update, delete: if isSuperAdmin();
     }
 
@@ -328,18 +353,36 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
-    // Una compra cancelada no se revive (solo el Superadministrador).
+    // Una compra nace Completada y firmada; una cancelada no se revive (solo el Superadministrador), anular exige motivo
+    // y firma, y toda edición con `updatedBy` va firmada por quien escribe (SHARED-10).
     match /purchases/{id} {
       allow read: if isStaff();
-      allow create: if isStaff();
+      allow create: if isStaff()
+        && signedByMap('createdBy', 'userId')
+        && request.resource.data.get('status', '') == 'Completado';
       allow update: if isSuperAdmin()
-        || (isStaff() && (resource.data.get('status', '') != 'Cancelado' || areImmutableFieldsUnchanged(['status'])));
+        || (isStaff()
+          && areImmutableFieldsUnchanged(['createdBy'])
+          && (resource.data.get('status', '') != 'Cancelado' || areImmutableFieldsUnchanged(['status']))
+          && (request.resource.data.get('status', '') != 'Cancelado'
+              || resource.data.get('status', '') == 'Cancelado'
+              || (signedBy('voidedByUid') && hasText(request.resource.data, 'voidReason')))
+          && (!changedKeys().hasAny(['voidedByUid'])
+              || (resource.data.get('status', '') != 'Cancelado' && signedBy('voidedByUid')))
+          && (!changedKeys().hasAny(['updatedBy']) || signedByMap('updatedBy', 'userId')));
       allow delete: if isSuperAdmin();
     }
 
+    // Los pagos a proveedor (`payments`) solo se anexan al final y firmados por quien paga (SHARED-10).
     match /payableAccounts/{id} {
       allow read: if isStaff();
-      allow create, update: if isStaff();
+      allow create: if isStaff()
+        && (isSuperAdmin()
+          || (request.resource.data.get('payments', []) is list
+              && request.resource.data.get('payments', []).size() == 0));
+      allow update: if isSuperAdmin()
+        || (isStaff()
+          && (!changedKeys().hasAny(['payments']) || appendsOneOwnEntry('payments', 'userId')));
       allow delete: if isSuperAdmin();
     }
 

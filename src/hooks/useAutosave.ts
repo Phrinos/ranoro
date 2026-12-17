@@ -2,12 +2,12 @@
 "use client";
 
 import { useEffect, useRef, useCallback, useState } from "react";
-import type { UseFormReturn } from "react-hook-form";
+import type { FieldValues, UseFormReturn } from "react-hook-form";
 import { registerLeaveGuard } from "@/lib/leave-guard";
 
 export type AutosaveStatus = "idle" | "saving" | "saved" | "error" | "unsaved" | "blocked";
 
-interface UseAutosaveOptions<T extends Record<string, any>> {
+interface UseAutosaveOptions<T extends FieldValues> {
   form: UseFormReturn<T>;
   /**
    * Persiste los valores actuales sin navegar. Devuelve los valores que quedaron guardados (los nuevos defaults del
@@ -17,8 +17,13 @@ interface UseAutosaveOptions<T extends Record<string, any>> {
   onSave: (values: T) => Promise<T | void | null>;
   /** Interval in ms between autosaves (default: 30000 = 30s) */
   interval?: number;
-  /** Whether autosave is enabled (disable for read-only, or before first hydration) */
+  /** Whether autosave & leave-guard tracking are enabled (disable for read-only, or before first hydration) */
   enabled?: boolean;
+  /**
+   * Dispara guardados automáticos en el intervalo y al cerrar pestaña (default: true). Con `false` (p. ej. un borrador
+   * nuevo en `/servicios/nuevo`, H04), sigue avisando de cambios sin guardar al salir pero nunca crea la orden en silencio.
+   */
+  autoSave?: boolean;
   /** Esquema mínimo: si devuelve false, el autoguardado espera (estado «blocked») y no escribe nada. */
   canSave?: (values: T) => boolean;
 }
@@ -52,14 +57,15 @@ export function cloneFormValues<V>(value: V): V {
   return value;
 }
 
-export function useAutosave<T extends Record<string, any>>({
+export function useAutosave<T extends FieldValues>({
   form,
   onSave,
   interval = 30_000,
   enabled = true,
+  autoSave = true,
   canSave,
 }: UseAutosaveOptions<T>): UseAutosaveReturn {
-  const [status, setStatus] = useState<AutosaveStatus>("idle");
+  const [rawStatus, setStatus] = useState<AutosaveStatus>("idle");
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
   const savingRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -74,16 +80,15 @@ export function useAutosave<T extends Record<string, any>>({
   const { formState: { isDirty, dirtyFields } } = form;
   const hasUnsavedChanges = isDirty && Object.keys(dirtyFields).length > 0;
 
-  // Update status when form becomes dirty
-  useEffect(() => {
-    if (hasUnsavedChanges && (status === "saved" || status === "idle")) {
-      setStatus("unsaved");
-    }
-    // Quedó limpio por un guardado que no hizo el hook (p. ej. al resolver un conflicto): ya no hay nada pendiente.
-    if (!hasUnsavedChanges && (status === "unsaved" || status === "blocked")) {
-      setStatus(lastSavedAt ? "saved" : "idle");
-    }
-  }, [hasUnsavedChanges, status, lastSavedAt]);
+  // Derivado del estado sucio del formulario (incluye limpiezas externas como resolver un conflicto).
+  const status: AutosaveStatus =
+    hasUnsavedChanges && (rawStatus === "saved" || rawStatus === "idle")
+      ? "unsaved"
+      : !hasUnsavedChanges && (rawStatus === "unsaved" || rawStatus === "blocked")
+        ? lastSavedAt
+          ? "saved"
+          : "idle"
+        : rawStatus;
 
   const markSaved = useCallback(() => {
     setLastSavedAt(new Date());
@@ -124,7 +129,7 @@ export function useAutosave<T extends Record<string, any>>({
 
   // Interval autosave
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !autoSave) return;
 
     timerRef.current = setInterval(() => {
       if (hasUnsavedChanges && !savingRef.current) {
@@ -135,7 +140,7 @@ export function useAutosave<T extends Record<string, any>>({
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [enabled, interval, hasUnsavedChanges, performSave]);
+  }, [enabled, autoSave, interval, hasUnsavedChanges, performSave]);
 
   // Warn on page unload if there are unsaved changes
   useEffect(() => {
@@ -144,14 +149,13 @@ export function useAutosave<T extends Record<string, any>>({
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       if (hasUnsavedChanges) {
         e.preventDefault();
-        // Trigger a save attempt
-        performSave();
+        if (autoSave) performSave();
       }
     };
 
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [enabled, hasUnsavedChanges, performSave]);
+  }, [enabled, autoSave, hasUnsavedChanges, performSave]);
 
   // El menú pregunta antes de navegar mientras haya cambios pendientes (la navegación interna no dispara beforeunload).
   useEffect(() => {

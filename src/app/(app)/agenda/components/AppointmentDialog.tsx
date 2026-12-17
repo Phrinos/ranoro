@@ -59,14 +59,33 @@ function QuoteOption({ quote }: { quote: ServiceRecord }) {
   );
 }
 
-export function AppointmentDialog({
-  open,
+export function AppointmentDialog(props: AppointmentDialogProps) {
+  const { open, onOpenChange, appointment, defaultDayKey, defaultTime = APPOINTMENT_SLOTS[0], returnFocusRef } = props;
+  const bodyKey = `${appointment?.id ?? "new"}|${defaultDayKey}|${defaultTime}`;
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="max-w-5xl w-[95vw] max-h-[90vh] overflow-hidden p-0 border-0 shadow-2xl rounded-2xl flex flex-col bg-muted"
+        onCloseAutoFocus={(e) => {
+          const el = returnFocusRef?.current;
+          if (el && el.isConnected) {
+            e.preventDefault();
+            el.focus();
+          }
+        }}
+      >
+        {open ? <AppointmentDialogBody key={bodyKey} {...props} /> : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function AppointmentDialogBody({
   onOpenChange,
   appointment,
   defaultDayKey,
   defaultTime = APPOINTMENT_SLOTS[0],
   serviceTypes = [],
-  returnFocusRef,
 }: AppointmentDialogProps) {
   const { toast } = useToast();
   const canManage = usePermissions().has("agenda:manage");
@@ -74,15 +93,19 @@ export function AppointmentDialog({
   const closures = config.closedDates;
   const isEdit = !!appointment;
   const isTemporalEdit = isEdit && appointment?.vehicleId === TEMPORAL_VEHICLE_ID;
+  const legacy = appointment ? parseVehicleIdentifier(appointment.vehicleIdentifier) : { make: "", model: "", year: "" };
+  const initialInstant = appointment ? parseAnyDate(appointment.appointmentDateTime) : null;
+  const initialParts = initialInstant ? appointmentParts(initialInstant) : null;
+  const needsVehicleFetch = Boolean(appointment?.vehicleId && appointment.vehicleId !== TEMPORAL_VEHICLE_ID);
 
   // Vehículo
-  const [plateQuery, setPlateQuery] = useState("");
+  const [plateQuery, setPlateQuery] = useState(appointment?.licensePlate || "");
   const [searchResults, setSearchResults] = useState<Vehicle[]>([]);
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [autoSearch, setAutoSearch] = useState(false);
-  const [loadingVehicle, setLoadingVehicle] = useState(false);
+  const [loadingVehicle, setLoadingVehicle] = useState(needsVehicleFetch);
   const [vehicleMissing, setVehicleMissing] = useState(false);
   const [vehicleLoadFailed, setVehicleLoadFailed] = useState(false);
   const [prevQuotes, setPrevQuotes] = useState<ServiceRecord[]>([]);
@@ -91,22 +114,23 @@ export function AppointmentDialog({
   const quotesSeq = useRef(0);
 
   // Vehículo temporal
-  const [tempMake, setTempMake] = useState("");
-  const [tempModel, setTempModel] = useState("");
-  const [tempYear, setTempYear] = useState("");
-  const [tempName, setTempName] = useState("");
-  const [tempPhone, setTempPhone] = useState("");
+  const [tempMake, setTempMake] = useState(appointment ? asText(appointment.vehicleMake) || legacy.make : "");
+  const [tempModel, setTempModel] = useState(appointment ? asText(appointment.vehicleModel) || legacy.model : "");
+  const [tempYear, setTempYear] = useState(appointment ? asText(appointment.vehicleYear) || legacy.year : "");
+  const [tempName, setTempName] = useState(appointment?.ownerName || "");
+  const [tempPhone, setTempPhone] = useState(appointment?.ownerPhone || "");
 
   // Cita
-  const [dateStr, setDateStr] = useState("");
-  const [timeStr, setTimeStr] = useState<string>(defaultTime);
-  const [originalDayKey, setOriginalDayKey] = useState<string | undefined>(undefined);
-  const [originalTime, setOriginalTime] = useState<string | undefined>(undefined);
-  const [status, setStatus] = useState<Appointment["status"]>("Pendiente");
-  const [appointmentKind, setAppointmentKind] = useState<AppointmentKind>("valuation");
-  const [singleServiceType, setSingleServiceType] = useState<string>("");
-  const [notes, setNotes] = useState("");
-  const [selectedQuoteId, setSelectedQuoteId] = useState<string>(NO_QUOTE);
+  const [dateStr, setDateStr] = useState(initialParts?.dayKey ?? defaultDayKey);
+  const [timeStr, setTimeStr] = useState<string>(initialParts?.time ?? defaultTime);
+  const originalDayKey = initialParts?.dayKey;
+  const originalTime = initialParts?.time;
+  const [status, setStatus] = useState<Appointment["status"]>(appointment?.status ?? "Pendiente");
+  // La cita que se agenda a mano es casi siempre la de valoración; el ingreso lo propone el taller desde la orden.
+  const [appointmentKind, setAppointmentKind] = useState<AppointmentKind>(appointment ? appointmentKindOf(appointment) : "valuation");
+  const [singleServiceType, setSingleServiceType] = useState<string>(appointment?.serviceTypeLabels?.[0] || "");
+  const [notes, setNotes] = useState(appointment?.notes || "");
+  const [selectedQuoteId, setSelectedQuoteId] = useState<string>(appointment?.relatedQuoteId || NO_QUOTE);
   const [isSaving, setIsSaving] = useState(false);
   const savingRef = useRef(false);
 
@@ -127,95 +151,34 @@ export function AppointmentDialog({
     } finally {
       if (seq === quotesSeq.current) setLoadingQuotes(false);
     }
-  }, [toast]);
+  }, [toast, setSelectedQuoteId]);
 
+  const initialVehicleId = needsVehicleFetch ? appointment?.vehicleId : undefined;
   useEffect(() => {
-    if (!open) return;
+    if (!initialVehicleId) return;
     let cancelled = false;
-    searchSeq.current += 1;
-    quotesSeq.current += 1;
-
-    setSelectedVehicle(null);
-    setSearchResults([]);
-    setIsSearching(false);
-    setAutoSearch(false);
-    setVehicleMissing(false);
-    setVehicleLoadFailed(false);
-    setPrevQuotes([]);
-    setLoadingQuotes(false);
-    setIsSaving(false);
-    savingRef.current = false;
-
-    if (appointment) {
-      const legacy = parseVehicleIdentifier(appointment.vehicleIdentifier);
-      setTempMake(asText(appointment.vehicleMake) || legacy.make);
-      setTempModel(asText(appointment.vehicleModel) || legacy.model);
-      setTempYear(asText(appointment.vehicleYear) || legacy.year);
-      setTempName(appointment.ownerName || "");
-      setTempPhone(appointment.ownerPhone || "");
-      setPlateQuery(appointment.licensePlate || "");
-      setHasSearched(false);
-
-      const instant = parseAnyDate(appointment.appointmentDateTime);
-      const parts = instant ? appointmentParts(instant) : null;
-      setDateStr(parts?.dayKey ?? defaultDayKey);
-      setTimeStr(parts?.time ?? defaultTime);
-      setOriginalDayKey(parts?.dayKey);
-      setOriginalTime(parts?.time);
-      setStatus(appointment.status);
-      setAppointmentKind(appointmentKindOf(appointment));
-      setSingleServiceType(appointment.serviceTypeLabels?.[0] || "");
-      setNotes(appointment.notes || "");
-      setSelectedQuoteId(appointment.relatedQuoteId || NO_QUOTE);
-
-      if (appointment.vehicleId && appointment.vehicleId !== TEMPORAL_VEHICLE_ID) {
-        setLoadingVehicle(true);
-        vehicleService
-          .getVehicleById(appointment.vehicleId)
-          .then((v) => {
-            if (cancelled) return;
-            if (v) {
-              setSelectedVehicle(v);
-              void loadQuotes(v.id, false);
-            } else {
-              setVehicleMissing(true);
-            }
-          })
-          .catch((e) => {
-            console.error("Error cargando el vehículo de la cita:", e);
-            if (!cancelled) setVehicleLoadFailed(true);
-          })
-          .finally(() => {
-            if (!cancelled) setLoadingVehicle(false);
-          });
-      } else {
-        setLoadingVehicle(false);
-      }
-    } else {
-      setPlateQuery("");
-      setHasSearched(false);
-      setLoadingVehicle(false);
-      setDateStr(defaultDayKey);
-      setTimeStr(defaultTime);
-      setOriginalDayKey(undefined);
-      setOriginalTime(undefined);
-      setStatus("Pendiente");
-      // La cita que se agenda a mano es casi siempre la de valoración; el ingreso lo propone el taller desde la orden.
-      setAppointmentKind("valuation");
-      setSingleServiceType("");
-      setNotes("");
-      setSelectedQuoteId(NO_QUOTE);
-      setTempMake("");
-      setTempModel("");
-      setTempYear("");
-      setTempName("");
-      setTempPhone("");
-    }
-
+    vehicleService
+      .getVehicleById(initialVehicleId)
+      .then((v) => {
+        if (cancelled) return;
+        if (v) {
+          setSelectedVehicle(v);
+          void loadQuotes(v.id, false);
+        } else {
+          setVehicleMissing(true);
+        }
+      })
+      .catch((e) => {
+        console.error("Error cargando el vehículo de la cita:", e);
+        if (!cancelled) setVehicleLoadFailed(true);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingVehicle(false);
+      });
     return () => {
       cancelled = true;
     };
-  }, [open, appointment, defaultDayKey, defaultTime, loadQuotes]);
+  }, [initialVehicleId, loadQuotes]);
 
   const handleSelectVehicle = useCallback((v: Vehicle) => {
     setSelectedVehicle(v);
@@ -227,16 +190,16 @@ export function AppointmentDialog({
     setAutoSearch(false);
     setSelectedQuoteId(NO_QUOTE);
     void loadQuotes(v.id, true);
-  }, [loadQuotes]);
+  }, [loadQuotes, setPlateQuery, setHasSearched, setAutoSearch, setSelectedQuoteId]);
 
-  const clearVehicle = useCallback(() => {
+  const clearVehicle = () => {
     quotesSeq.current += 1;
     setSelectedVehicle(null);
     setHasSearched(false);
     setPrevQuotes([]);
     setLoadingQuotes(false);
     setSelectedQuoteId(NO_QUOTE);
-  }, []);
+  };
 
   const handleSearch = useCallback(async (isManual: boolean) => {
     const q = normalizePlate(plateQuery);
@@ -261,7 +224,7 @@ export function AppointmentDialog({
     } finally {
       if (seq === searchSeq.current) setIsSearching(false);
     }
-  }, [plateQuery, handleSelectVehicle, toast]);
+  }, [plateQuery, handleSelectVehicle, toast, setHasSearched]);
 
   useEffect(() => {
     if (!autoSearch || selectedVehicle || hasSearched) return;
@@ -334,17 +297,7 @@ export function AppointmentDialog({
   const quoteNotListed = selectedQuoteId !== NO_QUOTE && !prevQuotes.some((q) => q.id === selectedQuoteId);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="max-w-5xl w-[95vw] max-h-[90vh] overflow-hidden p-0 border-0 shadow-2xl rounded-2xl flex flex-col bg-muted"
-        onCloseAutoFocus={(e) => {
-          const el = returnFocusRef?.current;
-          if (el && el.isConnected) {
-            e.preventDefault();
-            el.focus();
-          }
-        }}
-      >
+    <>
         <div className="bg-card px-6 py-4 border-b border-border flex items-center justify-between z-10 shrink-0">
           <div>
             <DialogTitle className="text-xl font-black flex items-center gap-2.5 text-foreground">
@@ -664,7 +617,6 @@ export function AppointmentDialog({
           </div>
 
         </div>
-      </DialogContent>
-    </Dialog>
+    </>
   );
 }

@@ -1,7 +1,7 @@
 // src/app/(app)/servicios/[id]/page.tsx
 "use client";
 
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui/toast";
 import { useRouter, useParams, useSearchParams, notFound } from "next/navigation";
@@ -22,7 +22,7 @@ import { BODYWORK_TREATMENT_REQUIRED, serviceAutosaveSchema, serviceFormSchema, 
 import type { PaymentDetailsFormValues } from "@/schemas/payment-details-form-schema";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { FormProvider, useForm, type FieldErrors, type SubmitErrorHandler, type Resolver } from "react-hook-form";
+import { FormProvider, useForm, useWatch, type FieldErrors, type SubmitErrorHandler, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { doc, collection } from "firebase/firestore";
 import { db } from "@/lib/firebaseClient";
@@ -31,7 +31,7 @@ import { PaymentDetailsDialog } from "@/components/shared/PaymentDetailsDialog";
 import { RequirePermission } from "@/components/auth/RequirePermission";
 import { useAuthContext } from "@/lib/contexts/auth-context";
 import { usePermissions } from "@/hooks/usePermissions";
-import { serviceAbilities, isSuperAdminRole } from "@/lib/service-permissions";
+import { serviceAbilities, isSuperAdminRole, TECHNICIAN_FIELDS } from "@/lib/service-permissions";
 import { displayServiceFolio } from "@/lib/service-folio";
 import { withSuspense } from "@/lib/withSuspense";
 import { formatCurrency } from "@/lib/utils";
@@ -43,7 +43,9 @@ import {
   hydrateServiceRecord,
   isFinalStatus,
   recordToPayload,
+  shouldAuditServiceSave,
   toServicePayload,
+  type PlannedField,
   type SaveMode,
 } from "@/lib/service-record";
 import { createServiceSaveQueue, SaveBlockedError } from "@/lib/service-save-queue";
@@ -71,6 +73,8 @@ type LooseSetValue = (name: string, value: unknown, options?: { shouldDirty?: bo
 
 /** Lo que el anticipo, la propuesta de ingreso y su retiro mueven en la orden y el formulario muestra. */
 const FLOW_FIELDS = ["status", "appointmentDateTime"] as const;
+/** Lo que «Entregar y cobrar» mueve en la orden y debe reflejarse de inmediato en el editor (C19-ETAPA-TRAS-COBRO). */
+const COMPLETION_FIELDS: readonly PlannedField[] = ["status", "bodyworkStage", "nextServiceInfo"];
 
 const ITEM_ERROR_FIELDS = ["name", "itemName", "sellingPrice"] as const;
 // En carrocería el tipo (`name`) es el tratamiento: su error es el de elegir tratamiento.
@@ -189,14 +193,19 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
   const conflictEpochRef = useRef(0);
   const [conflict, setConflict] = useState<{ result: SaveServiceResult; mode: SaveMode } | null>(null);
 
-  const actor = currentUser ? { id: currentUser.id, name: currentUser.name ?? "" } : null;
+  const actor = useMemo(
+    () => (currentUser ? { id: currentUser.id, name: currentUser.name ?? "" } : null),
+    [currentUser],
+  );
   const canSave = isEditMode ? abilities.edit : abilities.create;
   const actorRef = useRef(actor);
-  actorRef.current = actor;
+  useEffect(() => {
+    actorRef.current = actor;
+  }, [actor]);
 
   // ── Form ──
   const methods = useForm<ServiceFormValues>({
-    resolver: zodResolver(serviceFormSchema) as Resolver<ServiceFormValues, any>,
+    resolver: zodResolver(serviceFormSchema) as Resolver<ServiceFormValues>,
     mode: "onSubmit",
     reValidateMode: "onChange",
     shouldUnregister: false,
@@ -214,18 +223,20 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
 
   // Al crear la orden (autoguardado o «Guardar»): folio RNR del servidor y, si viene de la Agenda, liga la cita.
   const onCreatedRef = useRef<(record: ServiceRecord) => void>(() => {});
-  onCreatedRef.current = (record) => {
-    requestServiceFolio(record.id)
-      .then((folio) => {
-        if (folio) setAssignedFolio(folio);
-      })
-      .catch(() => toast({ title: "La orden se guardó sin folio", description: "Se asignará al volver a abrirla." }));
-    if (appointmentId) {
-      agendaService
-        .updateAppointment(appointmentId, { relatedServiceId: record.id })
-        .catch(() => toast({ title: "No se pudo ligar la cita a la orden", variant: "destructive" }));
-    }
-  };
+  useEffect(() => {
+    onCreatedRef.current = (record) => {
+      requestServiceFolio(record.id)
+        .then((folio) => {
+          if (folio) setAssignedFolio(folio);
+        })
+        .catch(() => toast({ title: "La orden se guardó sin folio", description: "Se asignará al volver a abrirla." }));
+      if (appointmentId) {
+        agendaService
+          .updateAppointment(appointmentId, { relatedServiceId: record.id })
+          .catch(() => toast({ title: "No se pudo ligar la cita a la orden", variant: "destructive" }));
+      }
+    };
+  }, [appointmentId, toast]);
   // El Técnico guarda por la Server Action con su lista blanca (SRV-V02); la fila lee la bandera al ejecutar.
   const technicianMode = abilities.technicianSave && !abilities.create;
   const technicianSaveRef = useRef(technicianMode);
@@ -239,8 +250,9 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
     usersRef.current = users;
   }, [users]);
   const [savesInFlight, setSavesInFlight] = useState(0);
-  const [saveQueue] = useState(() =>
-    createServiceSaveQueue({
+  const saveQueueRef = useRef<ReturnType<typeof createServiceSaveQueue> | null>(null);
+  const getSaveQueue = useCallback(() => {
+    saveQueueRef.current ??= createServiceSaveQueue({
       getValues: () => methods.getValues() as Record<string, unknown>,
       setField: (field, value) => (methods.setValue as unknown as LooseSetValue)(field, value, { shouldDirty: false }),
       getDefaults: () => ({ ...(methods.formState.defaultValues ?? {}) }) as Record<string, unknown>,
@@ -270,8 +282,9 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
       },
       getUsers: () => usersRef.current,
       onPendingChange: setSavesInFlight,
-    })
-  );
+    });
+    return saveQueueRef.current;
+  }, [methods, toast]);
 
   // ── Hydrate form when data arrives (y otra vez cuando llegan los usuarios) ──
   const lastHydrationKey = useRef<string>("");
@@ -280,12 +293,12 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
     const key = `${initialData.id}|u=${users.length}`;
     if (lastHydrationKey.current === key) return;
     methods.reset(hydrateServiceRecord(initialData, users));
-    saveQueue.load(isEditMode ? { record: initialData, base: recordToPayload(initialData) } : null);
+    getSaveQueue().load(isEditMode ? { record: initialData, base: recordToPayload(initialData) } : null);
     lastHydrationKey.current = key;
-  }, [initialData, users, methods, isEditMode, saveQueue]);
+  }, [initialData, users, methods, isEditMode, getSaveQueue]);
 
   // ── Sync advisor name when id changes ──
-  const advisorId = methods.watch("serviceAdvisorId");
+  const advisorId = useWatch({ control: methods.control, name: "serviceAdvisorId" });
   useEffect(() => {
     if (!users.length || !advisorId) return;
     const u = users.find((x) => x.id === advisorId);
@@ -363,20 +376,23 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serviceId, currentUserId]);
 
-  // En vivo, después del getDoc (QA H-4 del Corte 21): la tarjeta «Antes del ingreso», los estados que ofrece el selector
-  // y la promesa siguen a la orden de Firestore cuando el cliente confirma en su portal u otra sesión cobra el anticipo.
-  // Solo se refresca el espejo de lo guardado; el formulario y la fila de guardados no se tocan (al guardar decide la
-  // mezcla de tres vías). `savedStatus` tampoco: de él salen la solo lectura y el autoguardado, y una entrega o
-  // cancelación de otra sesión no debe apagarlos con cambios sin guardar en pantalla. Un error o un documento borrado
-  // no cambian lo que ya se ve.
+  // En vivo, después del getDoc (QA H-4 del Corte 21 + H23): la tarjeta «Antes del ingreso», los estados que ofrece el
+  // selector, la promesa y los campos que guarda el Técnico (etapa, fotos, subestado, notas técnicas) siguen en vivo a
+  // Firestore. `syncRemote` corre en la fila de guardados y solo aplica campos que el usuario local NO ha tocado, para
+  // no pisar cambios sin guardar ni entrar en carreras con guardados en vuelo. `savedStatus` no se toca aquí: de él salen
+  // la solo lectura y el autoguardado, y una entrega o cancelación ajena no debe apagarlos con cambios sin guardar en
+  // pantalla. Un error o un documento borrado no cambian lo que ya se ve.
   const loadedOrderId = initialData?.id ?? null;
   useEffect(() => {
     if (!serviceId || loadedOrderId !== serviceId) return;
     return serviceService.onServiceRecordUpdate(serviceId, (fresh) => {
       setSavedRecord(fresh);
       setBodyworkMeta(pickBodyworkMeta(fresh));
+      void getSaveQueue().syncRemote(fresh, TECHNICIAN_FIELDS, (_applied, defaults) => {
+        methods.reset(defaults as ServiceFormValues, { keepValues: true, keepErrors: true });
+      });
     });
-  }, [serviceId, loadedOrderId]);
+  }, [serviceId, loadedOrderId, getSaveQueue, methods]);
 
   // Catálogos para las partidas: no bloquean el primer pintado.
   useEffect(() => {
@@ -439,11 +455,11 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
 
   /** Guardado explícito (estado y cita incluidos), en la fila. Deja como defaults lo que quedó guardado. */
   const saveExplicit = useCallback(async (): Promise<SaveServiceResult> => {
-    const { result, defaults } = await saveQueue.run("explicit");
+    const { result, defaults } = await getSaveQueue().run("explicit");
     methods.reset(defaults as ServiceFormValues, { keepValues: true, keepErrors: true });
     if (!result) throw new Error("No se pudo guardar la orden.");
     return result;
-  }, [saveQueue, methods]);
+  }, [getSaveQueue, methods]);
 
   // Lo demás ya se guardó; los campos en conflicto esperan a que el usuario elija versión.
   const showConflict = useCallback((result: SaveServiceResult, mode: SaveMode) => {
@@ -502,11 +518,13 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
       lastConflictRef.current = "";
       const saved = await withFolio(result.record);
 
-      adminService.logAudit(
-        isEditMode ? "Editar" : "Crear",
-        `${isEditMode ? "Actualizó" : "Creó"} el servicio #${displayServiceFolio(saved)} para ${saved.vehicleIdentifier} con un total de ${formatCurrency(saved.totalCost || 0)}.`,
-        { entityType: "Servicio", entityId: saved.id, userId: actor.id, userName: actor.name }
-      );
+      if (shouldAuditServiceSave(result)) {
+        adminService.logAudit(
+          isEditMode ? "Editar" : "Crear",
+          `${isEditMode ? "Actualizó" : "Creó"} el servicio #${displayServiceFolio(saved)} para ${saved.vehicleIdentifier} con un total de ${formatCurrency(saved.totalCost || 0)}.`,
+          { entityType: "Servicio", entityId: saved.id, userId: actor.id, userName: actor.name }
+        );
+      }
 
       if (isEditMode) {
         // Con campos bloqueados ya salió «No se guardaron algunos cambios»: sin aviso de éxito contradictorio.
@@ -531,7 +549,7 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
    */
   const handleQuietSave = useCallback(async (): Promise<ServiceFormValues | null> => {
     const epoch = conflictEpochRef.current;
-    const { result, defaults, skipped } = await saveQueue.run("autosave");
+    const { result, defaults, skipped } = await getSaveQueue().run("autosave");
     if (skipped === "blocked") return null;
     if (result?.plan.conflicts.length) {
       if (epoch === conflictEpochRef.current) showConflict(result, "autosave");
@@ -539,17 +557,21 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
       lastConflictRef.current = "";
     }
     return defaults as ServiceFormValues;
-  }, [saveQueue, showConflict]);
+  }, [getSaveQueue, showConflict]);
 
   // ── Autosave ──
   const currentStatus = savedStatus ?? initialData?.status;
   const isClosed = isFinalStatus(currentStatus);
+  // H04: en `/servicios/nuevo`, antes del primer «Guardar», no se crea la cotización en silencio ni se consume folio;
+  // el aviso de cambios sin guardar al salir sí queda activo.
+  const hasPersistedOrder = isEditMode || savedRecord !== null;
 
   const autosave = useAutosave({
     form: methods,
     onSave: handleQuietSave,
     interval: 30_000,
     enabled: canSave && !isClosed && !isLoading && !!initialData?.id,
+    autoSave: hasPersistedOrder,
     canSave: (values) => serviceAutosaveSchema.safeParse(values).success,
   });
 
@@ -573,10 +595,10 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
   };
 
   const handleNewInventoryItem = useCallback(async (values: InventoryItemFormValues): Promise<InventoryItem> => {
-    const created = await createInventoryItemFromForm(values);
+    const created = await createInventoryItemFromForm(values, actorRef.current, { suppliers });
     setInventoryItems((prev) => [...prev, created]);
     return created;
-  }, []);
+  }, [suppliers]);
 
   // Guarda de forma explícita (estado y firmas incluidos) y cobra sobre lo que quedó en Firestore.
   const handleDeliverAndCharge = () => {
@@ -623,7 +645,7 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
     conflictEpochRef.current += 1;
 
     if (choice === "server") {
-      await saveQueue.acceptRemote(fields, result.synced, () => {
+      await getSaveQueue().acceptRemote(fields, result.synced, () => {
         const serverForm: Record<string, unknown> = { ...hydrateServiceRecord(result.synced, users) };
         const defaults: Record<string, unknown> = { ...(methods.formState.defaultValues ?? {}) };
         const setFormField = methods.setValue as unknown as LooseSetValue;
@@ -636,14 +658,14 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
       return;
     }
 
-    void saveQueue.acceptRemote(fields, result.synced);
+    void getSaveQueue().acceptRemote(fields, result.synced);
     const schema = mode === "explicit" ? serviceFormSchema : serviceAutosaveSchema;
     if (!schema.safeParse(methods.getValues()).success) {
       toast({ title: "Revisa el formulario", description: "Corrige lo marcado y vuelve a guardar para conservar tus cambios." });
       return;
     }
     try {
-      const { result: again, defaults, skipped } = await saveQueue.run(mode);
+      const { result: again, defaults, skipped } = await getSaveQueue().run(mode);
       methods.reset(defaults as ServiceFormValues, { keepValues: true, keepErrors: true });
       if (again?.plan.conflicts.length) {
         showConflict(again, mode);
@@ -665,9 +687,11 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
       return;
     }
     try {
-      const { record: delivered } = await serviceService.completeService({
+      const { record: delivered, excessRefunded } = await serviceService.completeService({
         serviceId: service.id,
         payments: details.payments ?? [],
+        refundMethod: details.refundMethod,
+        refundFolio: details.refundFolio,
         nextServiceInfo: pickNextServiceInfo(details.nextServiceInfo, methods.getValues("nextServiceInfo" as never)),
         actor,
       });
@@ -675,8 +699,26 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
       setSavedStatus("Entregado");
       setSavedRecord(record);
       setBodyworkMeta(pickBodyworkMeta(record));
+      await getSaveQueue().acceptRemote([...COMPLETION_FIELDS], record, () => {
+        const serverForm: Record<string, unknown> = { ...hydrateServiceRecord(record, usersRef.current) };
+        const defaults: Record<string, unknown> = { ...(methods.formState.defaultValues ?? {}) };
+        const setFormField = methods.setValue as unknown as LooseSetValue;
+        for (const field of [...COMPLETION_FIELDS, "deliveryDateTime"] as const) {
+          if (serverForm[field] !== undefined) {
+            setFormField(field, serverForm[field], { shouldDirty: false });
+            defaults[field] = serverForm[field];
+          }
+        }
+        methods.reset(defaults as ServiceFormValues, { keepValues: true, keepErrors: true });
+      });
       setIsPaymentDialogOpen(false);
-      toast({ title: "Servicio Completado" });
+      toast({
+        title: "Servicio Completado",
+        description:
+          excessRefunded > 0
+            ? `Se registró en caja la devolución de ${formatCurrency(excessRefunded)} por excedente de anticipo.`
+            : undefined,
+      });
       handleShowShareDialog(record, "/servicios?tab=activos");
     } catch (e) {
       if (e instanceof ServiceOrderError && e.code === "ALREADY_DELIVERED") {
@@ -770,7 +812,7 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
       const dirty = methods.formState.dirtyFields as Record<string, unknown>;
       const fields = FLOW_FIELDS.filter((field) => !dirty[field]);
       if (fields.length === 0) return Promise.resolve();
-      return saveQueue.acceptRemote(fields, fresh, () => {
+      return getSaveQueue().acceptRemote(fields, fresh, () => {
         const serverForm: Record<string, unknown> = { ...hydrateServiceRecord(fresh, usersRef.current) };
         const defaults: Record<string, unknown> = { ...(methods.formState.defaultValues ?? {}) };
         const setFormField = methods.setValue as unknown as LooseSetValue;
@@ -781,7 +823,7 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
         methods.reset(defaults as ServiceFormValues, { keepValues: true, keepErrors: true });
       });
     },
-    [saveQueue, methods]
+    [getSaveQueue, methods]
   );
 
   /** Relee la orden después de una acción del servidor; null si no se pudo (el aviso lo da quien llama). */
@@ -946,6 +988,40 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
     }
   };
 
+  const handleForceIntake = async (reason: string): Promise<boolean> => {
+    if (!orderId || !actor || !canManageIntake) {
+      toast({ title: "Sin permiso", description: "Tu rol no puede registrar el ingreso.", variant: "destructive" });
+      return false;
+    }
+    if (hasPendingChanges) {
+      toast({ title: "Guarda la orden primero", description: "Guarda los cambios antes de registrar el ingreso.", variant: "destructive" });
+      return false;
+    }
+    try {
+      await serviceService.forceBodyworkIntake(orderId, { reason }, actor);
+      const fresh = await refreshSavedOrder(orderId);
+      if (fresh) {
+        await getSaveQueue().acceptRemote(["status", "bodyworkStage", "receptionDateTime", "appointmentDateTime"], fresh, () => {
+          const serverForm: Record<string, unknown> = { ...hydrateServiceRecord(fresh, usersRef.current) };
+          const defaults: Record<string, unknown> = { ...(methods.formState.defaultValues ?? {}) };
+          const setFormField = methods.setValue as unknown as LooseSetValue;
+          for (const field of ["status", "bodyworkStage", "receptionDateTime", "appointmentDateTime"] as const) {
+            setFormField(field, serverForm[field], { shouldDirty: false });
+            defaults[field] = serverForm[field];
+          }
+          methods.reset(defaults as ServiceFormValues, { keepValues: true, keepErrors: true });
+        });
+      }
+      toast({ title: "Ingreso registrado hoy", description: "La orden pasó a En Taller y arrancaron los 7 días hábiles." });
+      if (!fresh) notifyStaleOrder();
+      return true;
+    } catch (e) {
+      if (e instanceof ServiceOrderError) void refreshSavedOrder(orderId);
+      toast({ title: "No se registró el ingreso", description: e instanceof Error ? e.message : undefined, variant: "destructive" });
+      return false;
+    }
+  };
+
   const handleReschedulePromise = async (input: { extraBusinessDays: number; reason: string }) => {
     if (!initialData?.id || !actor || !canManagePromise) {
       toast({ title: "Sin permiso", description: "Tu rol no puede cambiar la fecha compromiso.", variant: "destructive" });
@@ -1069,6 +1145,7 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
         presetVehicleId={presetVehicleId}
         canChangeStatus={!technicianMode}
         lockOrderData={technicianMode}
+        canDeletePhotos={!technicianMode}
         lockItems={isClosed || technicianMode}
         showProfit={abilities.viewProfits}
         isReadOnly={isReadOnly}
@@ -1099,6 +1176,7 @@ function ServicioEditorPage({ serviceId }: { serviceId: string | null }) {
               onPaintChange={handlePaintChange}
               onProposeIntake={handleProposeIntake}
               onWithdrawIntake={handleWithdrawIntake}
+              onForceIntake={handleForceIntake}
               onShowReceipt={handleShowReceipt}
             />
           ) : null

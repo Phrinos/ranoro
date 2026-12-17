@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -32,10 +32,10 @@ export function BillingForm({ onSubmit, initialValues, serverErrors, submitting 
     resolver: zodResolver(billingCustomerSchema),
     defaultValues: initialValues ?? EMPTY_VALUES,
   });
-  const { control, watch, setValue, getValues, setError } = form;
+  const { control, setValue, getValues, setError } = form;
 
-  const rfc = watch('rfc');
-  const taxSystem = watch('taxSystem');
+  const rfc = useWatch({ control, name: 'rfc' });
+  const taxSystem = useWatch({ control, name: 'taxSystem' });
   const persona = detectarTipoPersona(normalizeRfc(rfc));
 
   const regimes = useMemo(
